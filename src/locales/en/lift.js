@@ -67,7 +67,7 @@ export default {
   'lift.tip.rideTime': 'Ride',
   'lift.upgraded': '{name} upgraded to {type} (−{cost})', 'lift.moved': '{name}: stations moved (−{cost})',
   'lift.saturated': '{name} is overloaded ({n} skiers waiting)',
-  'lift.queues': 'Queues', 'lift.queues.hint': 'Show / hide queue labels', 'lift.queue.label': '{name}: {n} waiting, ~{wait} s',
+  'lift.queues': 'Queues', 'lift.queues.hint': 'Show / hide queue labels', 'lift.queue.label': '{name}: {n} waiting, {wait}',
   'lift.tool.apply': 'Apply', 'lift.tool.moveTitle': 'Move stations',
   'lift.tool.movePick': 'Click a station, then its new spot. Enter = apply, Esc = cancel.',
   'lift.tool.moveDrop': 'Click the new spot for the station.',
@@ -75,4 +75,7 @@ export default {
   'lift.reason.notHigher': 'Not an upgrade',
   'lift.reason.stationOnPiste': 'A station cannot sit on a run (10 m)',
   'lift.reason.overPiste': 'A ground lift cannot cross a run',
+
+  // Lift model
+  'lift.saturatedCritical': '{name} is overloaded: it is the only way to {sector}!',
 };

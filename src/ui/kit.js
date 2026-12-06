@@ -2,6 +2,7 @@
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
 import { el } from './dom.js';
 import { t } from '../core/i18n.js';
+import { waitMinutes } from '../config/balance.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
@@ -163,6 +164,8 @@ export function fmtSeconds(s) {
   if (s < 60) return `${s} s`;
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
 }
+/** a lift wait (s-sim) as "≈ X min" in felt minutes: the single wait format used everywhere */
+export function fmtWait(s) { return t('ui.wait', { n: waitMinutes(s) }); }
 export function fmtMeters(m) {
   if (m >= 1000) return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
   return `${Math.round(m)} m`;

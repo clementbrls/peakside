@@ -7,7 +7,7 @@ import { WEATHER, PISTE, LIFTS, TIME } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import {
   startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
-  rollTemp, tempAt,
+  rollTemp, tempAt, snowDatum,
 } from './snow.js';
 
 /** @typedef {'sunny'|'cloudy'|'snow'|'storm'} WeatherId */
@@ -103,23 +103,41 @@ export class WeatherSystem {
     const maxH = this.game.terrain ? this.game.terrain.maxHeight : 0;
     if (!Array.isArray(w.snowBands) || !w.snowBands.length) w.snowBands = bandsFromVillage(w.villageDepthCm, maxH); // old saves
     else extendBands(w.snowBands, maxH);
-    w.villageDepthCm = w.snowBands[0];
+    w.villageDepthCm = depthAtBands(w.snowBands, snowDatum()); // the climate reference (start village)
     return w.snowBands;
   }
 
-  /** lowest / highest altitude of a piste (runtime polyline; else terrain at its control points) */
+  /**
+   * "Snow altitude" of every polyline point of a piste runtime: altitude + exposure shift (north faces hold their
+   * snow, south faces lose it first). Cached per polyline array (rebuilt with the piste).
+   * @returns {Float32Array}
+   */
+  pisteSnowY(rt) {
+    const a = rt.polyline;
+    if (rt._snowY && rt._snowYSrc === a) return rt._snowY;
+    const n = (a.length / 3) | 0, out = new Float32Array(n), ter = this.game.terrain;
+    for (let i = 0; i < n; i++) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      out[i] = Math.max(0, y) + (ter && ter.aspectShiftAt ? ter.aspectShiftAt(x, z, 12) : 0);
+    }
+    rt._snowY = out; rt._snowYSrc = a;
+    return out;
+  }
+
+  /** lowest / highest "snow altitude" of a piste (altitude + exposure; runtime polyline, else its control points) */
   pisteRange(p) {
     const g = this.game;
     const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
     let lo = Infinity, hi = -Infinity;
     if (rt && rt.polyline && rt.polyline.length >= 3) {
-      const a = rt.polyline;
-      for (let i = 1; i < a.length; i += 3) { const y = a[i]; if (y < lo) lo = y; if (y > hi) hi = y; }
+      const a = rt.polyline, sy = this.pisteSnowY(rt);
+      for (let i = 0; i < sy.length; i++) { const y = sy[i]; if (y < lo) lo = y; if (y > hi) hi = y; }
     } else if (g.terrain && g.terrain.heightAt && p.points && p.points.length) {
-      for (const q of p.points) { const y = g.terrain.heightAt(q.x, q.z); if (y < lo) lo = y; if (y > hi) hi = y; }
+      const asp = g.terrain.aspectShiftAt ? (x, z) => g.terrain.aspectShiftAt(x, z) : () => 0;
+      for (const q of p.points) { const y = g.terrain.heightAt(q.x, q.z) + asp(q.x, q.z); if (y < lo) lo = y; if (y > hi) hi = y; }
     }
     if (!(lo <= hi)) { lo = 0; hi = 0; }
-    return { low: Math.max(0, lo), high: Math.max(0, hi) };
+    return { low: lo, high: hi };
   }
 
   /** recompute p.snowDepth (bottom) and p.snowTop from the profile + the piste's layer (no closing logic) */
@@ -162,7 +180,7 @@ export class WeatherSystem {
   _newSeason() {
     const s = this.game.state, w = s.weather;
     w.snowBands = startBands(this.game.terrain ? this.game.terrain.maxHeight : 0);
-    w.villageDepthCm = w.snowBands[0];
+    w.villageDepthCm = depthAtBands(w.snowBands, snowDatum()); // the climate reference (start village)
     w.freshSnowCm = 0;
     w.today = this._nextWeather('cloudy');
     w.forecast = [];
@@ -214,7 +232,7 @@ export class WeatherSystem {
     }
     L.melted = stepNatural(bands[0], 0, day).melt;
     stepBands(bands, day);
-    w.villageDepthCm = bands[0];
+    w.villageDepthCm = depthAtBands(bands, snowDatum());
 
     // 3. next day: Markov step + forecast roll + temperature (persistent anomaly: warm / cold spells)
     w.today = w.forecast.length ? w.forecast[0] : this._nextWeather(ended);

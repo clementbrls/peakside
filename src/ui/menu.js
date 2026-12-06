@@ -5,6 +5,7 @@ import { icon, starIcon } from './icons.js';
 import { openModal, confirmModal, closeAllModals } from './kit.js';
 import { openSettings } from './settingsPanel.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
+import { isProcedural, normalizeSeed, randomSeed, SEED_MAX } from '../world/procgen.js';
 import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
 import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
@@ -64,7 +65,7 @@ export function buildSlotList(o) {
       : el('div', { class: 'slot-thumb empty', html: icon(info.exists ? 'piste' : 'building', 26) });
     const meta = info.exists
       ? el('div', { class: 'slot-meta' }, [
-        el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
+        el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.mapSeed ? ` #${info.mapSeed}` : ''}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
         el('div', { class: 'slot-sub', text: `${t('panel.slot.when', { season: info.season, day: info.day })} · ${fmtMoney(info.money || 0)}` }),
         info.outdated
           ? el('div', { class: 'slot-sub dim', text: `${t('panel.slot.outdated')} · ${fmtDate(info.savedAt)}`, title: t('panel.slot.outdatedHint') })
@@ -116,6 +117,7 @@ export function showMainMenu(root, h) {
   let view = 'home'; // home | new | load
   let selected = MAPS[0].id;
   let sandbox = false;
+  let seed = randomSeed(); // procedural map ("Vallée inconnue")
   let error = '';
   let quality = h.quality;
   const wrap = el('div', { class: 'menu-root' });
@@ -130,7 +132,7 @@ export function showMainMenu(root, h) {
   wrap.append(card);
   root.append(wrap);
 
-  function start(mapId) { close(); h.onStart(mapId, { sandbox }); }
+  function start(mapId) { close(); h.onStart(mapId, { sandbox, ...(isProcedural(getMap(mapId)) ? { seed } : {}) }); }
   function cont(state) { if (state) { close(); h.onContinue?.(state); } }
 
   function logo() {
@@ -191,6 +193,18 @@ export function showMainMenu(root, h) {
       ]));
     }
     card.append(grid);
+    if (isProcedural(getMap(selected))) {
+      // procedural map: seed field + "New seed" (same seed = same valley)
+      const inp = el('input', { type: 'number', class: 'seed-input', min: '1', max: String(SEED_MAX), step: '1', value: String(seed), 'aria-label': t('ui.menu.seed') });
+      inp.oninput = () => { if (inp.value !== '') seed = normalizeSeed(inp.value); };
+      inp.onchange = () => { seed = normalizeSeed(inp.value); inp.value = String(seed); };
+      card.append(el('div', { class: 'menu-opts menu-seed' }, [
+        el('label', { text: t('ui.menu.seed') }),
+        inp,
+        el('button', { class: 'btn', text: `🎲 ${t('ui.menu.newSeed')}`, onclick: () => { seed = randomSeed(); inp.value = String(seed); } }),
+        el('span', { class: 'dim', text: t('ui.menu.seedHint') }),
+      ]));
+    }
     const sb = el('input', { type: 'checkbox', id: 'sandbox-cb' });
     sb.checked = sandbox;
     sb.onchange = () => { sandbox = sb.checked; render(); };

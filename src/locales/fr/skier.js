@@ -81,4 +81,15 @@ export default {
   'skier.compliment.powder': 'De la poudreuse !',
   'skier.compliment.cozy': 'Station accueillante et bien décorée',
   'skier.compliment.lesson': 'Cours de ski au top',
+
+  // Choix de remontée, files, secteurs, retour au village
+  'skier.thought.wentElsewhere': 'Trop de monde au {name}, je prends le {alt}.',
+  'skier.thought.switchedQueue': 'Ça n’avance pas, je file au {alt} !',
+  'skier.thought.newSector': 'Allons découvrir {sector} !',
+  'skier.thought.lapping': 'Encore un tour sur {name}, je l’adore !',
+  'skier.thought.trapTop': 'Que des pistes trop dures là-haut, je ne monte pas.',
+  'skier.thought.homeRush': 'Il faut rentrer à {village} avant la fermeture !',
+  'skier.thought.missedReturn': 'Raté la dernière remontée vers {village}, retour en navette…',
+  'skier.thought.fastQueue': 'La file du {name} avance vite en fait !',
+  'skier.thought.carpetPractice': 'Encore un tour de tapis et je me lance !',
 };

@@ -18,6 +18,10 @@ import { DemolishTool } from '../input/tools/demolishTool.js';
 import { PisteTool } from '../input/tools/pisteTool.js';
 import { LiftTool } from '../input/tools/liftTool.js';
 import { BuildTool } from '../input/tools/buildTool.js';
+import { ZonesTool } from '../input/tools/zonesTool.js';
+import { resolveMap } from '../world/procgen.js';
+import { ZoneSystem } from '../sim/zones.js';
+import { ZoneOverlay } from '../entities/zoneOverlay.js';
 
 import { PisteSystem } from '../entities/pistes.js';
 import { LiftSystem } from '../entities/lifts.js';
@@ -32,15 +36,20 @@ import { WeatherSystem } from '../sim/weather.js';
 import { ObjectivesSystem } from '../sim/objectives.js';
 import { AudioSystem } from '../audio/audio.js';
 import { UISystem } from '../ui/ui.js';
+import { liftReport, flowReport } from '../sim/liftReport.js';
+import { setSnowDatum } from '../sim/snow.js';
 
 /**
  * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
- * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, uiRoot?: HTMLElement}} opts
+ * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, uiRoot?: HTMLElement}} opts
+ *   seed: procedural map seed of a new game (src/world/procgen.js)
  */
 export function createGame(mapIdOrState, opts = {}) {
   const loaded = typeof mapIdOrState === 'object' && mapIdOrState !== null;
-  const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox });
-  const map = getMap(state.mapId);
+  const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox, seed: opts.seed });
+  // the procedural map is resolved with the seed of the game (state.mapSeed): seed + seeded village
+  const map = resolveMap(getMap(state.mapId), state.mapSeed);
+  setSnowDatum(map.snowDatum || 0); // low valley below the climate reference (procedural map); 0 elsewhere
   if (!map) throw new Error(`Unknown map "${state.mapId}"`);
   const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';
   const quality = { id: qid, ...QUALITY_PRESETS[qid] };
@@ -63,6 +72,7 @@ export function createGame(mapIdOrState, opts = {}) {
   // ---- systems, in documented order
   game.clock = new Clock(game);
   game.terrain = new Terrain(game);
+  game.zones = new ZoneSystem(game); // land ownership (maps with zones); installs the terrain tint hook
   game.trees = new Trees(game);
   game.scenery = new Scenery(game);
   game.cameraCtl = new CameraController(game);
@@ -88,6 +98,11 @@ export function createGame(mapIdOrState, opts = {}) {
   game.tools.register('building', new BuildTool(game, 'building'));
   game.tools.register('lodging', new BuildTool(game, 'lodging'));
   game.tools.register('decoration', new BuildTool(game, 'decoration'));
+  // land purchase: only on maps with zones in play (the toolbar shows the button when game.tools.get('zones') exists)
+  if (game.zones.enabled) {
+    game.zoneOverlay = new ZoneOverlay(game);
+    game.tools.register('zones', new ZonesTool(game));
+  }
 
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
@@ -96,6 +111,8 @@ export function createGame(mapIdOrState, opts = {}) {
     game.audio, game.ui, game.tools,
   ];
   for (const s of initOrder) s.init?.();
+  game.zones.init();
+  game.zoneOverlay?.init();
   if (loaded) {
     // terrain & trees already replay state in init()
     for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.economy, game.weather,
@@ -121,6 +138,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.pistes.tick?.(dt, simDt);
     game.buildings.tick?.(dt, simDt);
     game.decorations.tick?.(dt, simDt);
+    game.zoneOverlay?.tick(dt);
     game.snowGuns.tick(dt, simDt);
     game.scenery.update(dt, simDt);
     game.cameraCtl.update(dt);
@@ -128,6 +146,10 @@ export function createGame(mapIdOrState, opts = {}) {
     game.ui.update?.(dt, simDt);
     game.audio.update?.(dt, simDt);
   };
+
+  // lift model telemetry (console): __peakside.liftReport() / __peakside.flowReport()
+  game.liftReport = (opts) => liftReport(game, opts);
+  game.flowReport = (opts) => flowReport(game, opts);
 
   game.render = () => renderer.render(scene, camera);
 
@@ -141,7 +163,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.dispose = () => {
     const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
-      game.cameraCtl, game.trees, game.terrain];
+      game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), game.zones, game.trees, game.terrain];
     for (const s of order) {
       try { s.dispose?.(); } catch (e) { console.error('[game] dispose failed', e); }
     }

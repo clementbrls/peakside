@@ -76,7 +76,7 @@ function start(mapOrState, opts) {
   requestAnimationFrame(() => setTimeout(() => {
     try {
       renderer = createRenderer();
-      game = createGame(mapOrState, { renderer, quality, sandbox: opts?.sandbox, uiRoot });
+      game = createGame(mapOrState, { renderer, quality, sandbox: opts?.sandbox, seed: opts?.seed, uiRoot });
       game.events.on('game:quit', () => openMenu());
       // pause menu -> Load / Import: tear the current game down and start the given saved state
       game.events.on('game:load', (st) => { if (st && typeof st === 'object') { destroyGame(); start(st, {}); } });

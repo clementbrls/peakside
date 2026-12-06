@@ -26,6 +26,41 @@ const AIGUILLE_HOMES = [
   { x: 1050, z: 270, rot: 0, nameKey: 'map.aiguille.village.3' },
 ];
 
+// Named places (lift model, LIFT_MODEL §5 step 2): labels for the base areas ("sectors") that hold no village; the
+// nearest unused one within 0.3 x map size names a sector. Labels only: no terrainVersion bump.
+const AREAS = {
+  petitbois: [
+    { x: 750, z: 250, nameKey: 'map.petitbois.area.1' }, // Combe de l'Envers
+    { x: 750, z: 640, nameKey: 'map.petitbois.area.2' }, // Tête du Bois
+    { x: 380, z: 1000, nameKey: 'map.petitbois.area.3' }, // Combe de l'Ouest
+    { x: 1120, z: 1000, nameKey: 'map.petitbois.area.4' }, // Combe de l'Est
+  ],
+  valmeleze: [
+    { x: 820, z: 600, nameKey: 'map.valmeleze.area.1' }, // Pointe de Mélèze
+    { x: 1550, z: 620, nameKey: 'map.valmeleze.area.2' }, // Col d'Or
+    { x: 1440, z: 1350, nameKey: 'map.valmeleze.area.3' }, // Crête d'Or
+    { x: 1740, z: 1000, nameKey: 'map.valmeleze.area.4' }, // Combe d'Or
+    { x: 450, z: 1150, nameKey: 'map.valmeleze.area.5' }, // L'Ubac
+    { x: 1250, z: 1000, nameKey: 'map.valmeleze.area.6' }, // L'Épaule
+  ],
+  aiguille: [
+    { x: 1050, z: 1750, nameKey: 'map.aiguille.area.1' }, // Grande Combe
+    { x: 1950, z: 1700, nameKey: 'map.aiguille.area.2' }, // Le Vallon
+    { x: 1500, z: 520, nameKey: 'map.aiguille.area.3' }, // Glacier de l'Envers
+    { x: 1525, z: 1500, nameKey: 'map.aiguille.area.4' }, // Le Plateau
+    { x: 720, z: 770, nameKey: 'map.aiguille.area.5' }, // Col de l'Envers
+    { x: 1500, z: 900, nameKey: 'map.aiguille.area.6' }, // L'Aiguille
+  ],
+  troishameaux: [
+    { x: 1446, z: 638, nameKey: 'map.troishameaux.area.1' }, // Roc des Trois
+    { x: 1480, z: 936, nameKey: 'map.troishameaux.area.2' }, // Plan du Roc
+    { x: 1918, z: 1707, nameKey: 'map.troishameaux.area.3' }, // Col du Villard
+    { x: 680, z: 1208, nameKey: 'map.troishameaux.area.4' }, // Balcon des Arolles
+    { x: 1586, z: 302, nameKey: 'map.troishameaux.area.5' }, // Plateau de la Lauze
+    { x: 1250, z: 1630, nameKey: 'map.troishameaux.area.6' }, // Combe de Saint-Ours
+  ],
+};
+
 // `terrainVersion`: bump it whenever the terrain of a map changes (design, size, cell, seed, villages): saves made
 // on another terrain version cannot be loaded (src/core/save.js shows them as "old map version").
 // Budgets: (size / cell + 1)^2 <= ~130k terrain vertices; ~7k / 11k / 14k firs (treeSpacing + forestCover).
@@ -36,6 +71,7 @@ export const MAPS = [
     difficulty: 1,
     size: 1500, cell: 4.4,         // heightmap spacing in meters (341^2 = 117k vertices)
     terrainVersion: 2,
+    areas: AREAS.petitbois,
     seed: 1337,
     terrain: {
       // Designed landforms (src/world/heightgen.js): the Tête du Bois (~265 m), a rounded hill skiable on both
@@ -74,6 +110,7 @@ export const MAPS = [
     difficulty: 2,
     size: 2100, cell: 6,           // 351^2 = 123k vertices
     terrainVersion: 2,
+    areas: AREAS.valmeleze,
     seed: 4242,
     terrain: {
       // Two parallel valleys (~545 m relief). Main valley: sunny gentle east flank with shoulders, shady steep
@@ -111,6 +148,7 @@ export const MAPS = [
     difficulty: 3,
     size: 2900, cell: 8.5,         // 342^2 = 117k vertices
     terrainVersion: 2,
+    areas: AREAS.aiguille,
     seed: 9001,
     terrain: {
       // Alpine massif (~940 m relief) skiable on three faces, one village each: the Grande Combe (south-west,
@@ -149,6 +187,7 @@ export const MAPS = [
     difficulty: 3,
     size: 2900, cell: 8.5,         // 342^2 = 117k vertices
     terrainVersion: 2,
+    areas: AREAS.troishameaux,
     seed: 7303,
     terrain: {
       // Three valleys around the Roc des Trois (~800 m relief), one village each (several "pieds de pistes"):
@@ -182,6 +221,60 @@ export const MAPS = [
       { rep: 84, km: 27.5, visitors: 1800 },
     ],
     unlock: { map: 'valmeleze', stars: 2 },
+  },
+  {
+    // Vallée inconnue: terrain generated from a seed (src/world/procgen.js), a different alpine valley every game.
+    // A big map: a low valley (village "en bas", below the snowline) along the south edge, a steep forested step and a
+    // snowy plateau village where the game starts, the skiable mountain above. The player starts owning only the land
+    // around the plateau village and buys the rest tile by tile (src/sim/zones.js); the valley village is linked
+    // later with an access lift.
+    id: 'procedural',
+    nameKey: 'map.procedural.name', descKey: 'map.procedural.desc',
+    difficulty: 2,
+    procedural: true,              // resolveMap(map, state.mapSeed) gives the seeded copy (seed, homes, snowDatum) played
+    size: 3600, cell: 10.5,        // 344^2 = 118k vertices
+    terrainVersion: 1,             // bump when the generator changes: an old seed would give another terrain
+    seed: 2026,                    // default seed (dev tools); every game stores its own in state.mapSeed
+    terrain: {
+      // seeded: low valley, step (~470-570 m), plateau, main valley + combes, side valley, summit crest with peaks,
+      // back valley (~1250-1500 m relief in all)
+      relief: 1400,
+      shape: 'procedural',
+      roughness: 0.6,
+      cliffs: 0.3,
+      valleyFloor: 0.12,
+    },
+    home: { x: 1500, z: 3330, rot: 0 }, // placeholder: the villages of a seed are computed by resolveMap()
+    treeDensity: 0.5,
+    treeSpacing: 11.4,             // big map: coarser candidate grid (same fir budget as the 2900 m maps)
+    treeline: 0.66,                // share of the relief (src/world/trees.js): forest in the valley and on the step
+    forestCover: 0.22,             // budget ~14k firs
+    treeScale: 1.25,
+    startMoney: 170000,
+    market: 1100,
+    refLen: 3800,
+    rewardScale: 1.8,
+    missionVisitors: [120, 600],
+    stars: [
+      { rep: 35, km: 1.2, visitors: 90 },
+      { rep: 48, km: 3.4, visitors: 260 },
+      { rep: 60, km: 7.0, visitors: 480 },
+      { rep: 72, km: 12.0, visitors: 760 },
+      { rep: 84, km: 18.0, visitors: 1080 },
+    ],
+    unlock: null,                  // always available
+    // Land purchase (Cities: Skylines style), see src/sim/zones.js and docs/GDD.md "Terrains à acheter".
+    zones: {
+      grid: 12,                    // 12 x 12 tiles of 300 m
+      start: { left: 1, right: 1, up: 2, down: 1 }, // owned at start: tiles around the plateau village (3 x 4)
+      basePrice: 18000,            // price = basePrice x (1 + growth x tiles already bought) x interest, rounded to 1 k
+      growth: 0.2,
+      vertRef: 260,                // interest = clamp(0.6 + skiable vertical drop of the tile / vertRef, 0.6, 1.9)
+      snowMargin: 120,             // "skiable": only the part above snowDatum - snowMargin counts (low valley = cheap)
+      interestMin: 0.6,
+      interestMax: 1.9,
+      starGate: [0, 0, 1, 2, 2, 3], // stars needed by ring distance (tiles) from the start area; last = beyond (valley village: ring 4)
+    },
   },
 ];
 

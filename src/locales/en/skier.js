@@ -78,4 +78,15 @@ export default {
   'skier.compliment.powder': 'Fresh powder!',
   'skier.compliment.cozy': 'Welcoming, nicely decorated resort',
   'skier.compliment.lesson': 'Excellent ski lessons',
+
+  // Lift choice, queues, sectors, way home
+  'skier.thought.wentElsewhere': 'Too busy at {name}, I’ll take {alt}.',
+  'skier.thought.switchedQueue': 'This line isn’t moving, off to {alt}!',
+  'skier.thought.newSector': 'Let’s go explore {sector}!',
+  'skier.thought.lapping': 'One more lap on {name}, I love it!',
+  'skier.thought.trapTop': 'Only runs too hard up there, I’m not going up.',
+  'skier.thought.homeRush': 'Must get back to {village} before closing!',
+  'skier.thought.missedReturn': 'Missed the last lift to {village}, shuttle bus home…',
+  'skier.thought.fastQueue': 'The line at {name} moves fast after all!',
+  'skier.thought.carpetPractice': 'One more go on the carpet and I’m ready!',
 };

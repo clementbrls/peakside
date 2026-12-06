@@ -1,7 +1,8 @@
 // Station dock panel: stars & next-star requirements, missions, key stats, top complaints/compliments.
 import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { kv, section, progressRow, bar, fmtKm, fmtPct, topFeedback, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { DomainView } from './domainStats.js';
 import { t } from '../core/i18n.js';
 import { LIFTS, BUILDINGS } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
@@ -22,6 +23,20 @@ export class StationPanel {
   static titleKey() { return 'ui.panel.station'; }
 
   _build() {
+    // tabs: overview (stars, stats, advice, missions) | ski area statistics (OpenSkiMap-like)
+    const outer = this.body;
+    this._tab = 'overview';
+    this.domain = new DomainView(this.game);
+    this.body = el('div', { class: 'station-overview' });
+    const tabs = seg([{ id: 'overview', label: t('dom.tab.overview') }, { id: 'domain', label: t('dom.tab.domain') }], this._tab, (id) => {
+      this._tab = id;
+      this.body.hidden = id !== 'overview';
+      this.domain.root.hidden = id !== 'domain';
+      if (id === 'domain') this.domain.refresh();
+    });
+    this.domain.root.hidden = true;
+    outer.append(el('div', { class: 'station-tabs' }, [tabs]), this.body, this.domain.root);
+
     // --- stars
     this.starsRow = el('div', { class: 'stars-big' });
     this.repLine = el('div', { class: 'rep-line' });
@@ -56,6 +71,14 @@ export class StationPanel {
       this.investNote,
       el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kVis.root, this.kBest.root, this.kMood.root, this.kSnow.root]),
     ]));
+
+    // --- queues (lift model KPIs: today's waits, turned away, missed returns, comfortable capacity)
+    this.kAvgWait = kv(t('panel.station.avgWait'));
+    this.kQShare = kv(t('panel.station.queueShare'));
+    this.kBalks = kv(t('panel.station.balks'));
+    this.kMissed = kv(t('panel.station.missed'));
+    this.kCap = kv(t('panel.station.capacity'));
+    this.body.append(section(t('panel.station.queues'), el('div', { class: 'kvs' }, [this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
 
     // --- advice
     this.adviceBox = el('ul', { class: 'advice-list' });
@@ -117,6 +140,7 @@ export class StationPanel {
     this._acc += dt;
     if (this._acc < REFRESH) return;
     this._acc = 0;
+    if (this._tab === 'domain') { this.domain.refresh(); return; }
     const g = this.game, s = g.state;
 
     // stars
@@ -169,6 +193,19 @@ export class StationPanel {
     this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, s.stats.today.visitors)));
     const td = s.stats.today;
     this.kMood.set(td.moodCount > 0 ? fmtPct(td.moodSum / td.moodCount / 100) : '\u2014');
+
+    // queues (stats.today.lift may be missing -> 0)
+    const tl = td.lift || {};
+    this.kAvgWait.set(tl.rides > 0 ? fmtWait(tl.waitSum / tl.rides) : '—');
+    this.kQShare.set(tl.presenceSum > 0 ? fmtPct(Math.min(1, (tl.waitSum || 0) / tl.presenceSum)) : '—');
+    this.kBalks.set(fmtNumber(tl.balks || 0));
+    this.kMissed.set(fmtNumber(tl.missedReturns || 0));
+    const cap = typeof g.lifts?.comfortCapacity === 'function' ? Math.round(g.lifts.comfortCapacity() || 0) : 0;
+    this.kCap.root.hidden = !(cap > 0);
+    if (cap > 0) {
+      this.kCap.set(t('panel.station.capacityVal', { visitors: fmtNumber(td.visitors), cap: fmtNumber(cap) }));
+      this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
+    }
 
     // advice (from today's complaints + network state)
     const adv = computeAdvice(g, { limit: 4 });

@@ -17,6 +17,7 @@ export default {
   'ui.tool.lodging': 'Lodging', 'ui.tool.decoration': 'Decor', 'ui.tool.demolish': 'Demolish',
   'ui.overlay.slope': 'Slope', 'ui.overlay.snow': 'Snow',
   'ui.panel.station': 'Resort', 'ui.panel.finances': 'Finances', 'ui.panel.bank': 'Bank', 'ui.panel.menu': 'Menu',
+  'ui.wait': '≈ {n} min',
   'ui.requiresStars': 'Requires {n} ★',
   'ui.demolish.confirm': 'Demolish "{name}"?',
   'ui.demolish.confirmBtn': 'Demolish',
@@ -61,4 +62,12 @@ export default {
   'ui.report.details': 'Details',
   'ui.report.hideDetails': 'Hide details',
   'ui.report.missionsDone': 'Missions completed: {n}',
+  // toolbar asset drawer (item cards)
+  'ui.card.flow': 'Throughput', 'ui.card.maxLen': 'Max length', 'ui.card.maxRise': 'Max rise', 'ui.card.comfort': 'Comfort',
+  'ui.card.upkeep': 'Upkeep', 'ui.card.perMeter': 'Per metre', 'ui.card.wind': 'Closes in high wind',
+  'ui.card.capacity': 'Capacity', 'ui.card.capacityVal': '{n} guests', 'ui.card.serves': 'Serves', 'ui.card.mood': 'Mood', 'ui.card.radius': 'Radius',
+  'ui.card.unlock': 'Unlocks at {n} ★', 'ui.card.free': 'Free', 'ui.card.hover': 'Hover a card for details.',
+  'ui.need.cold': 'Warm-up', 'ui.need.hunger': 'Food', 'ui.need.gear': 'Gear', 'ui.need.lesson': 'Lessons',
+  'ui.drawer.close': 'Close',
+  'ui.drawer.sub.lift': 'Pick a lift to build', 'ui.drawer.sub.building': 'Services for your skiers', 'ui.drawer.sub.decoration': 'A little charm for the resort',
 };

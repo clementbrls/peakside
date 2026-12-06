@@ -5,9 +5,10 @@
 // Movement follows the navigation graph (src/sim/graph.js). Rendering = two InstancedMeshes (upright / seated).
 import * as THREE from 'three';
 import {
-  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE,
+  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, waitMinutes,
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
+import { dayLiftStats } from '../core/state.js';
 import { INF } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
@@ -28,8 +29,7 @@ const E_NONE = 0, E_PISTE = 1, E_LIFT = 2, E_WALK = 3;
 const WAVELENGTH = [34, 26, 20, 15];     // S-turn wavelength (m) by level
 const SCALE = 2.0;                        // skiers are drawn ~1.8x oversized to read from the RTS camera (builder-game style)
 const SEAT_DY = 0;                        // seated model origin = seat point returned by lifts.positionAt
-const PATIENCE = 150;                     // sim seconds in a queue before giving up
-const QUEUE_SPEED = 3;
+const QUEUE_SPEED = 3;                    // queue shuffle speed (m/s); patience & thresholds: QUEUE (config/balance.js)
 const MAX_STEP = 0.5;
 
 // bright, saturated-pastel jackets: they must pop against white snow and dark firs
@@ -51,7 +51,12 @@ const EMOTE_FOR = {
   fullHouse: EM_ANGRY, nothingForMe: EM_ANGRY, liftClosed: EM_ANGRY, leavingSad: EM_ANGRY, broke: EM_ANGRY, liftRemoved: EM_ANGRY, impatient: EM_ANGRY,
   noFood: EM_HUNGRY, noCafe: EM_COLD, badSnow: EM_COLD, storm: EM_COLD,
   tired: EM_TIRED, tooEasy: EM_TIRED, tbarHard: EM_TIRED,
+  // lift model (LIFT_MODEL §5 step 7); wentElsewhere / switchedQueue: no bubble (neutral)
+  newSector: EM_WOW, fastQueue: EM_WOW, lapping: EM_HAPPY, carpetPractice: EM_HAPPY,
+  trapTop: EM_ANGRY, missedReturn: EM_ANGRY, homeRush: EM_TIRED,
 };
+const NOISE_SPAN = CHOICE.NOISE[1] - CHOICE.NOISE[0];
+function popcount(v) { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
 const EMOTE_LIFE = 2.5;   // s on screen
 const EMOTE_GAP = 20;     // s between two bubbles of the same skier
 const EMOTE_MAX = 14;     // bubbles on screen at once (excluding "lost" ones)
@@ -83,6 +88,7 @@ class Agent {
     this.view = { id: 0, name: '', level: 0, levelName: '', mood: 0, hunger: 0, cold: 0, fatigue: 0, budget: 0, activity: '', thoughts: [], x: 0, y: 0, z: 0, pos: { x: 0, y: 0, z: 0 } };
     this.x = 0; this.y = 0; this.z = 0; this.yaw = 0; this.pitch = 0; this.roll = 0;
     this.vis = false; this.sit = false;
+    this.recentPistes = new Int32Array(8);
     this.reset();
   }
 
@@ -101,6 +107,12 @@ class Agent {
     this.queueLiftId = null; this.queueEnterTime = 0;
     this.thoughts.length = 0; this.said.clear();
     this.emote = -1; this.emoteStart = 0; this.emoteUntil = 0; this.emoteNext = 0;
+    // lift model (LIFT_MODEL §3.2): own village, explorer taste, beginner confidence, sectors seen (bits), favourite
+    // lift, queue behaviour (abandons / ban / balks / patience / perceived wait), end-of-day return
+    this.home = -1; this.explore = 0.5; this.conf = 1; this.visited = 0; this.favLift = 0; this.favGain = 0;
+    this.abandons = 0; this.banLift = 0; this.banUntil = 0; this.balkN = 0; this.balkFrom = 0; this.hasOther = false;
+    this.returning = false; this.missed = false; this.recentPistes.fill(0); this.rpI = 0;
+    this.patience = 0; this.switchT = 0; this.perceived = 0; this.lapMood0 = 0; this.runLift = 0; this.rides = 0;
   }
 }
 
@@ -128,6 +140,10 @@ export class SkierSystem {
     this._stamp = null; this._stampN = 0;
     this._followPos = { x: 0, y: 0, z: 0 };
     this.stats = { spawned: 0, virtual: 0, runs: 0, rides: 0, meals: 0, stuck: 0, gone: 0 };
+    // per-day flow telemetry (flowReport): real agents gone today, their rides, sectors seen, explorers
+    this.flow = { gone: 0, rides: 0, seen2: 0, explorers: 0, explorersSeen2: 0, balks: 0, switches: 0, abandons: 0, homeRush: 0, missed: 0, shuttle: 0 };
+    this._waitOf = (id) => { const r = this.game.lifts.getRuntime(id); return r ? r.waitEma : 0; };
+    this._hungerK = 1;
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -272,6 +288,12 @@ export class SkierSystem {
     a.yaw = rng() * TAU;
     a.state = ST_TICKET;
     a.timer = 1 + rng() * 3;
+    // lift model profile (rng draws appended after the historical ones, fixed order: explore, then conf for beginners)
+    a.explore = rng();
+    a.conf = a.level === 0 && rng() < CHOICE.FIRST_TIMERS ? 0 : 1;
+    a.home = gr.homeIndexOf(node);
+    const sec = gr.sectorOf(node);
+    if (sec >= 0) a.visited = 1 << (sec & 31);
     a.vis = true;
     this.stats.spawned++;
     return a;
@@ -300,6 +322,8 @@ export class SkierSystem {
   beginDay() {
     this.virtualToday = 0;
     this.virtualLeave.length = 0;
+    const f = this.flow;
+    for (const k in f) f[k] = 0;
   }
 
   /** day end: everybody leaves; virtual visitors are credited with the average mood of the real ones */
@@ -342,22 +366,36 @@ export class SkierSystem {
     const g = this.game;
     if (!a || !a.active) return;
     const rt = g.lifts.getRuntime(liftId);
+    const prevLift = a.lastLift;
     a.state = ST_RIDE; a.eKind = E_LIFT; a.eLift = liftId; a.lastLift = liftId;
     a.sit = !!(rt && !rt.def.ground);
     a.vis = true;
+    a.balkN = 0;
     this.stats.rides++;
+    a.rides++;
     const M = SKIER.MOOD;
     const wait = a.waitTime || 0;
-    const over = wait - M.queueFreeSeconds;
+    // tolerated wait grows with the ride (LIFT_MODEL §3.4): free = 8 + 0.12 x rideTime (~15 s for a 60 s ride)
+    const free = QUEUE.FREE_BASE + QUEUE.FREE_RIDE * (rt ? rt.rideTime : 60);
+    const over = wait - free;
     if (over > 0) {
       a.mood += M.queuePerSecond * over;
       if (over > 3) {
-        this._think(a, 'longQueue', false, { name: this._liftName(liftId), minutes: Math.max(1, Math.round(wait * MIN_PER_S)) });
+        this._think(a, 'longQueue', false, { name: this._liftName(liftId), minutes: Math.max(1, waitMinutes(wait)) });
         this._note(a, 'complaints', 'queue:' + liftId);
       }
+    } else if (a.perceived > 10 && wait < 0.5 * a.perceived && g.rng() < 0.3) {
+      this._think(a, 'fastQueue', true, { name: this._liftName(liftId) });
     }
+    a.perceived = 0;
     if (rt) {
       const def = rt.def;
+      if (rt.type === 'carpet' && a.level === 0 && a.conf < 1) {
+        a.conf = Math.min(1, a.conf + CHOICE.CONF_CARPET);
+        if (a.conf < 1 && g.rng() < 0.25) this._think(a, 'carpetPractice', true);
+      } else if (liftId === prevLift && liftId === a.favLift && g.rng() < 0.25) {
+        this._think(a, 'lapping', true, { name: this._liftName(liftId) });
+      }
       a.mood += M.liftComfort * def.comfort;
       if (a.level === 0 && rt.type === 'tbar') {
         a.mood += M.beginnerOnTbar;
@@ -368,6 +406,7 @@ export class SkierSystem {
       if (def.comfort >= 3 && g.rng() < 0.2) this._note(a, 'compliments', 'greatLift:' + liftId);
     }
     a.mood = clamp(a.mood, 0, 100);
+    a.lapMood0 = a.mood; a.runLift = liftId; // favourite lift: mood gained from boarding to the end of the run
   }
 
   // ------------------------------------------------------------------ per-frame
@@ -375,6 +414,10 @@ export class SkierSystem {
     if (simDt > 0 && this.active > 0) {
       const sdt = Math.min(simDt, MAX_STEP);
       this.simClock += simDt;
+      const st = this.game.state;
+      dayLiftStats(st).presenceSum += simDt * this.active;
+      const mn = st.time.minutes, L = CHOICE.LUNCH;
+      this._hungerK = mn >= L.from && mn < L.to ? L.hunger : 1; // lunch dip in the lines (LIFT_MODEL §3.2)
       // virtual visitors going home
       const vl = this.virtualLeave;
       for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
@@ -392,7 +435,7 @@ export class SkierSystem {
     const g = this.game;
     // needs
     if (!a.inside) {
-      a.hunger += SKIER.HUNGER_RATE * dt;
+      a.hunger += SKIER.HUNGER_RATE * this._hungerK * dt;
       const w = g.state.weather;
       let cold = SKIER.COLD_RATE * dt;
       const temp = w.tempBase - 0.006 * a.y;
@@ -489,14 +532,11 @@ export class SkierSystem {
         this._backToNode(a);
         return;
       }
-      if (lifts.simTime - a.queueEnterTime > PATIENCE) {
-        lifts.dequeue(a.eLift, a);
-        a.mood = clamp(a.mood + SKIER.MOOD.queuePerSecond * (PATIENCE - SKIER.MOOD.queueFreeSeconds), 0, 100);
-        this._think(a, 'impatient', false);
-        this._note(a, 'complaints', 'queue:' + a.eLift);
-        a.leaving = true;
-        this._backToNode(a);
-        return;
+      const waited = lifts.simTime - a.queueEnterTime;
+      if (waited > a.patience) { this._abandonQueue(a, rt, waited); return; }
+      if (a.goal === G_NONE && !a.leaving && (a.switchT -= 1) <= 0) {
+        a.switchT = QUEUE.SWITCH_EVERY;
+        if (this._trySwitch(a, rt)) return;
       }
     }
     const idx = lifts.queueIndex(a.eLift, a);
@@ -522,6 +562,80 @@ export class SkierSystem {
     a.y = g.terrain.heightAt(a.x, a.z);
   }
 
+  /**
+   * Waited longer than the personal patience (LIFT_MODEL §3.4): mood cost of the time spent + 3, "impatient", then a
+   * NEW choice from the lift bottom with this lift banned for a while (no more leaving the resort at once). The second
+   * abandon of the day sends the skier home with FEDUP_CHANCE.
+   */
+  _abandonQueue(a, rt, waited) {
+    const g = this.game, lifts = g.lifts, id = a.eLift;
+    lifts.dequeue(id, a);
+    lifts.noteAbandon(id);
+    this.flow.abandons++;
+    const free = QUEUE.FREE_BASE + QUEUE.FREE_RIDE * rt.rideTime;
+    a.mood = clamp(a.mood + SKIER.MOOD.queuePerSecond * Math.max(0, waited - free) - 3, 0, 100);
+    this._think(a, 'impatient', false);
+    this._note(a, 'complaints', 'queue:' + id);
+    a.abandons++;
+    a.banLift = id; a.banUntil = this.simClock + QUEUE.BAN_SECONDS;
+    a.perceived = 0;
+    if (a.abandons >= QUEUE.FEDUP_ABANDONS && g.rng() < QUEUE.FEDUP_CHANCE) a.leaving = true;
+    this._toLiftBottom(a, id);
+  }
+
+  /** leave a queue / a balked lift: back at the bottom station node, choosing again shortly */
+  _toLiftBottom(a, liftId) {
+    const gr = this.game.graph;
+    const ei = gr.liftEdgeOf(liftId);
+    a.eKind = E_NONE; a.plan = -1; a.pitch = 0; a.roll = 0;
+    a.node = ei >= 0 ? gr.edges[ei].from : gr.nearestNode(a.x, a.z, 120);
+    a.state = ST_CHOOSE; a.timer = 0.2 + this.game.rng() * 0.3;
+  }
+
+  /**
+   * Queue switching (LIFT_MODEL §3.4): with more than SWITCH_MIN_LEFT s still to wait, move to a parallel lift of
+   * `val.alts` whose expected wait x SWITCH_RATIO is shorter. Reads at most 3 alternatives; no allocation.
+   */
+  _trySwitch(a, rt) {
+    const g = this.game, gr = g.graph, lifts = g.lifts;
+    const ei = gr.liftEdgeOf(a.eLift);
+    const val = ei >= 0 ? gr.edges[ei].val : null;
+    if (!val || !val.alts.length) return false;
+    const left = lifts.remainingWait(a.eLift, a);
+    if (left <= QUEUE.SWITCH_MIN_LEFT) return false;
+    const L = a.level, minutes = g.state.time.minutes;
+    const plan0 = this._planFactor(a, gr.edges[ei].to, minutes);
+    let best = 0, bw = left;
+    for (let i = 0; i < val.alts.length; i++) {
+      const id = val.alts[i];
+      if (id === a.banLift && this.simClock < a.banUntil) continue;
+      const r2 = lifts.getRuntime(id);
+      if (!r2 || !this._liftUsable(r2)) continue;
+      // only a real alternative FOR THIS SKIER: a way down at his level, similar value, no worse way home
+      const ek = gr.liftEdgeOf(id), e2 = ek >= 0 ? gr.edges[ek] : null, v2 = e2 ? e2.val : null;
+      if (!v2 || v2.trap[L] || v2.vSki[L] < 0.5 * val.vSki[L]) continue;
+      if (this._planFactor(a, e2.to, minutes) < 0.9 * plan0) continue;
+      const w2 = lifts.estimatedWait(id) * QUEUE.SWITCH_RATIO;
+      if (w2 < bw) { bw = w2; best = id; }
+    }
+    if (!best) return false;
+    const ej = gr.liftEdgeOf(best);
+    if (ej < 0) return false;
+    const from = a.eLift;
+    lifts.dequeue(from, a);
+    lifts.noteSwitch(from);
+    this.flow.switches++;
+    this._think(a, 'switchedQueue', false, { alt: this._liftName(best) });
+    // walk (straight, alternatives are <= 150 m apart) to the other bottom station, then queue there
+    const e = gr.edges[ej], to = gr.nodes[e.from];
+    a.node = gr.edges[ei].from;
+    a.plan = ej; a.eKind = E_WALK; a.state = ST_WALK;
+    a.toKey = to.key; a.toNode = e.from;
+    a.wx = to.x + (g.rng() - 0.5) * 2; a.wz = to.z + (g.rng() - 0.5) * 2;
+    a.wspeed = SKIER.WALK_SPEED;
+    return true;
+  }
+
   _stepRide(a, dt) {
     const g = this.game, lifts = g.lifts;
     const rt = lifts.getRuntime(a.eLift);
@@ -536,6 +650,8 @@ export class SkierSystem {
       if (n < 0) n = gr.nearestNode(a.x, a.z, 60);
       a.eKind = E_NONE;
       a.node = n;
+      const sec = gr.sectorOf(n);
+      if (sec >= 0) a.visited |= 1 << (sec & 31);
       a.state = ST_CHOOSE; a.timer = 0.2 + g.rng() * 0.8;
       return;
     }
@@ -634,7 +750,7 @@ export class SkierSystem {
   }
 
   _startGoal(a, goal) {
-    a.goal = goal;
+    a.goal = goal; a.balkFrom = 0;
     a.plan = -1;
     return this._followRoute(a);
   }
@@ -654,13 +770,26 @@ export class SkierSystem {
     const gr = this.game.graph;
     const node = gr.nodes[a.node];
     if (!node) return false;
+    let r;
     if (a.goal === G_HOME) {
-      if (node.kind === 'home') { this._finishHome(a); return true; }
+      // LIFT_MODEL §3.5: back to the OWN village (passing through others); multi-source only as a fallback
+      const own = a.home >= 0 && !a.missed;
+      if (own) {
+        r = gr.routeHome(a.home, a.level, a.node);
+        if (!(a.node < r.dist.length && r.dist[a.node] < INF_HALF)) { this._missReturn(a); r = gr.routeTo('home'); }
+      } else r = gr.routeTo('home');
+      if (node.kind === 'home' && (!own || a.missed || gr.homeIdxOfNode(a.node) === a.home)) {
+        if (a.returning && !a.leaving && !a.missed && this.game.state.time.minutes < TIME.LAST_RIDE_MIN) {
+          // back home in time (morning / midday return): go on skiing on this side
+          a.returning = false; a.goal = G_NONE; a.state = ST_CHOOSE; a.timer = 0.3;
+          return true;
+        }
+        this._finishHome(a); return true;
+      }
     } else if (node.kind === 'building' && this._matches(node.btype, a.goal)) {
       this._enterBuilding(a, node);
       return true;
-    }
-    const r = gr.routeTo(GOAL_KIND[a.goal]);
+    } else r = gr.routeTo(GOAL_KIND[a.goal]);
     const e = a.node < r.next.length ? r.next[a.node] : -1;
     if (e < 0 || r.dist[a.node] > INF_HALF) {
       if (a.goal === G_HOME) this._goStuck(a);
@@ -669,6 +798,28 @@ export class SkierSystem {
     }
     this._takeEdge(a, e);
     return true;
+  }
+
+  /**
+   * No way back to the own village any more (its lifts stopped, or the line was too long): if that way existed with
+   * the lifts running, it is a "missed return": the skier goes to the nearest village and takes the shuttle (mood,
+   * named thought, complaint on the bottleneck lift = largest average wait of the way back, day stats). Otherwise
+   * (network changed, never had a way back) he simply goes to any village.
+   */
+  _missReturn(a) {
+    const g = this.game, gr = g.graph;
+    a.missed = true;
+    const liftId = gr.homeBottleneck(a.home, a.node, this._waitOf);
+    if (!liftId) return;
+    a.mood = clamp(a.mood + CHOICE.SHUTTLE_MOOD, 0, 100);
+    this._think(a, 'missedReturn', false, { village: gr.homeName(a.home) });
+    this._note(a, 'complaints', 'missedReturn:' + liftId);
+    const day = dayLiftStats(g.state);
+    day.missedReturns++;
+    day.missedBy[liftId] = (day.missedBy[liftId] || 0) + 1;
+    day.missedVillage[a.home] = (day.missedVillage[a.home] || 0) + 1;
+    g.lifts.noteMissedReturn(liftId);
+    this.flow.missed++;
   }
 
   _enterBuilding(a, node) {
@@ -716,6 +867,7 @@ export class SkierSystem {
         if (a.budget >= price) {
           a.budget -= price; g.economy.earn(price, 'school'); g.buildings.recordSale(a.bid, price);
           a.mood += def.mood;
+          if (a.level === 0) a.conf = Math.min(1, a.conf + CHOICE.CONF_LESSON);
           this._think(a, 'lessonDone', true);
           this._note(a, 'compliments', 'lesson');
         }
@@ -820,6 +972,22 @@ export class SkierSystem {
       else if (st.time.minutes >= TIME.LAST_RIDE_MIN) a.leaving = true;
       else if (a.mood <= 10) { a.leaving = true; this._think(a, 'leavingSad', false); }
     }
+    // way back to the own village (LIFT_MODEL §3.5): when it needs a lift and takes (with its lines) about the time
+    // left before 16:30, head back now. Checked at every decision (a cross-valley round trip can exceed a whole
+    // day at this time scale, so waiting for RETURN_FROM would strand them); from RETURN_FROM on the day ends at the
+    // village, before that the skier goes on skiing on his own side.
+    if (!a.leaving && a.home >= 0) {
+      if (a.returning && a.goal === G_HOME) { this._followRoute(a); return; }
+      const tLeft = (TIME.LAST_RIDE_MIN - st.time.minutes) / MIN_PER_S;
+      const tBack = gr.routeHome(a.home, a.level, a.node).dist[a.node];
+      if (tBack > 0 && tBack < INF_HALF && tBack * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN >= tLeft && gr.homeRouteUsesLift(a.home, a.node, a.level)) {
+        a.returning = true;
+        if (st.time.minutes >= CHOICE.RETURN_FROM) a.leaving = true;
+        this.flow.homeRush++;
+        this._think(a, 'homeRush', false, { village: gr.homeName(a.home) });
+        if (!a.leaving) { a.goal = G_HOME; a.plan = -1; a.balkFrom = 0; this._followRoute(a); return; }
+      }
+    }
     if (a.leaving) { this._startLeaving(a); return; }
 
     // needs
@@ -852,43 +1020,46 @@ export class SkierSystem {
       }
     }
 
-    // pick the next piste / lift
+    // pick the next piste / lift (LIFT_MODEL §3.3: pleasure per minute for lifts, fit x anticipation for pistes)
     const n = this._gather(a, node);
     if (n === 0) { a.leaving = true; this._startLeaving(a, true); return; }
-    let bestFit = -2, total = 0;
-    const lifts = g.lifts, E = gr.edges;
+    const L = a.level, lifts = g.lifts, E = gr.edges;
+    const minutes = st.time.minutes;
+    // pass 1: is there a compatible piste here (mixed node), a carpet (first-timers)?
+    let hasPiste = false, hasCarpet = false;
     for (let i = 0; i < n; i++) {
       const e = E[this._ce[i]];
-      let fit, w;
+      if (e.kind === 'piste') { if (FIT[L][e.difficulty] >= 0 && gr.exitAt(e.to, L)) hasPiste = true; }
+      else if (a.conf < 1) { const rt = lifts.getRuntime(e.liftId); if (rt && rt.type === 'carpet') hasCarpet = true; }
+    }
+    let total = 0, useful = 0, trapSeen = 0;
+    for (let i = 0; i < n; i++) {
+      const e = E[this._ce[i]];
+      let w;
       if (e.kind === 'piste') {
-        fit = FIT[a.level][e.difficulty];
-        w = CHOICE_WEIGHT[fit];
-        if (e.pisteId === a.lastPiste && !(e.s0 > 0 && Math.abs(e.s0 - a.es1) < 1)) w *= 0.35;
-        const q = this._pisteQuality(e.pisteId);
-        w *= 0.7 + 0.3 * q;
+        w = this._scorePiste(a, e, L);
+        if (FIT[L][e.difficulty] >= 0) useful++;
       } else {
-        fit = gr.liftFitness(e, a.level);
-        w = CHOICE_WEIGHT[fit];
-        const rt = lifts.getRuntime(e.liftId);
-        w /= 1 + lifts.estimatedWait(e.liftId) / 45;
-        if (rt) {
-          if (a.level === 0 && !rt.def.beginnerFriendly) w *= 0.25;
-          w *= 1 + 0.08 * rt.def.comfort;
-        }
-        if (e.liftId === a.lastLift) w *= 0.8;
+        w = this._scoreLift(a, e, L, this._cc[i], hasPiste, hasCarpet, minutes);
+        const val = e.val;
+        if (val && val.trap[L]) { if (val.vW > 0) trapSeen = e.liftId; } else if (!val || val.vSki[L] > 0) useful++;
       }
-      if (fit > bestFit) bestFit = fit;
       w /= 1 + this._cc[i] / 40;
-      w *= 0.6 + 0.8 * rng();
+      w *= CHOICE.NOISE[0] + NOISE_SPAN * rng();
       this._cwt[i] = w;
       total += w;
     }
-    // nothing at my level: sometimes give up for the day
-    if (bestFit <= -1 && a.runs >= 0) {
-      const pLeave = bestFit <= -2 ? 0.55 : 0.2;
-      if (rng() < pLeave) {
+    // "another option" (balking allowed, normal patience) = at least 2 candidates within 15 % of the best weight
+    let wMax = 0, nGood = 0;
+    for (let i = 0; i < n; i++) if (this._cwt[i] > wMax) wMax = this._cwt[i];
+    for (let i = 0; i < n; i++) if (this._cwt[i] >= 0.15 * wMax) nGood++;
+    a.hasOther = useful >= 2 && nGood >= 2;
+    // nothing at my level here (no compatible piste, every lift a trap / useless): sometimes give up for the day
+    if (useful === 0 && a.runs >= 0) {
+      if (rng() < 0.4) {
         a.leaving = true;
-        this._think(a, 'nothingForMe', false);
+        if (trapSeen) this._think(a, 'trapTop', false);
+        else this._think(a, 'nothingForMe', false);
         this._note(a, 'complaints', 'tooHard');
         this._startLeaving(a);
         return;
@@ -898,7 +1069,94 @@ export class SkierSystem {
     let r = rng() * total, pick = 0;
     for (let i = 0; i < n; i++) { r -= this._cwt[i]; if (r <= 0) { pick = i; break; } pick = i; }
     const ei = this._ce[pick], wi = this._cw[pick];
+    const pe = E[ei];
+    // thoughts about the choice (named, so the player knows where to act)
+    if (a.balkFrom) {
+      const alt = pe.kind === 'lift' ? this._liftName(pe.liftId) : this._pisteName(pe.pisteId);
+      if (pe.kind !== 'lift' || pe.liftId !== a.balkFrom) this._think(a, 'wentElsewhere', false, { name: this._liftName(a.balkFrom), alt });
+      a.balkFrom = 0;
+    }
+    if (pe.kind === 'lift') {
+      const val = pe.val;
+      if (val && val.baseTop >= 0 && !(a.visited & (1 << (val.baseTop & 31))) && a.explore > 0.5 && rng() < 0.3) {
+        this._think(a, 'newSector', true, { sector: gr.sectorName(val.baseTop) });
+      }
+    } else if (trapSeen && L === 0 && rng() < 0.15) this._think(a, 'trapTop', false);
+    if (pe.kind !== 'lift') a.balkN = 0;
     if (wi >= 0) { a.plan = ei; this._takeEdge(a, wi); } else { a.plan = -1; this._takeEdge(a, ei); }
+  }
+
+  /**
+   * "Plan" factor of a lift top (LIFT_MODEL §3.3/3.5): a top from which the way home needs a lift loses its appeal
+   * when that way (with its lines) no longer fits in the time left, with the margins of the return trigger. Skiing
+   * down to the village is always possible, so tops with a lift-free way home keep 1.
+   */
+  _planFactor(a, top, minutes) {
+    if (a.home < 0) return 1;
+    const gr = this.game.graph;
+    const back = gr.routeHome(a.home, a.level, top).dist[top];
+    if (back >= INF_HALF) return CHOICE.PLAN_NO_WAY_BACK;
+    if (!(back > 0) || !gr.homeRouteUsesLift(a.home, top, a.level)) return 1;
+    const slack = (TIME.LAST_RIDE_MIN - minutes) / MIN_PER_S - back * (1 + CHOICE.RETURN_MARGIN_PCT) - CHOICE.RETURN_MARGIN;
+    return slack >= 60 ? 1 : slack > 0 ? Math.max(0.05, slack / 60) : CHOICE.PLAN_NO_WAY_BACK;
+  }
+
+  /** piste weight: CHOICE_WEIGHT[fit] x snow, x anticipation of what follows, x dead end, x novelty, x plan (§3.3) */
+  _scorePiste(a, e, L) {
+    const gr = this.game.graph;
+    const fit = FIT[L][e.difficulty];
+    let w = CHOICE_WEIGHT[fit];
+    if (e.pisteId === a.lastPiste && !(e.s0 > 0 && Math.abs(e.s0 - a.es1) < 1)) w *= 0.35;
+    w *= 0.7 + 0.3 * this._pisteQuality(e.pisteId);
+    w *= 0.6 + 0.4 * Math.min(1, (Math.max(0, -e.dy) + gr.vDownAt(e.to, L)) / 150);
+    if (!gr.exitAt(e.to, L)) w *= 0.05;
+    const rp = a.recentPistes;
+    let seen = false;
+    for (let k = 0; k < 8; k++) if (rp[k] === e.pisteId) { seen = true; break; }
+    if (!seen) w *= 1 + 0.3 * a.explore;
+    // a piste down into a valley from which the way home needs a lift: same "Plan" as a lift top
+    return w * this._planFactor(a, e.to, this.game.state.time.minutes);
+  }
+
+  /**
+   * lift weight = (pleasure per second / RATE_REF)^SHARPNESS x trap x mixed node (LIFT_MODEL §3.3). The wait is the one
+   * the skier SEES (line length, not throughput), without the per-skier noise of §3.4 (that one is drawn at the line).
+   */
+  _scoreLift(a, e, L, walk, hasPiste, hasCarpet, minutes) {
+    const g = this.game, gr = g.graph, lifts = g.lifts;
+    const rt = lifts.getRuntime(e.liftId);
+    const val = e.val;
+    if (!rt || !val) { // no value card yet (should not happen): historical fit weight
+      return CHOICE_WEIGHT[gr.liftFitness(e, L)] / (1 + lifts.estimatedWait(e.liftId) / 45);
+    }
+    // a trap (no way down at my level from the top) is scored like the lift looks to everybody (vW) x CHOICE.TRAP,
+    // so it stays ~50x less attractive than a real option at any time of the day
+    const trap = val.trap[L];
+    const V = trap ? val.vW : val.vSki[L];
+    let w;
+    if (!(V > 0)) w = 0.001;
+    else {
+      const def = rt.def;
+      const N = rt.queue.length;
+      const tSeen = N * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W);
+      const T = CHOICE.WALK_AV * walk + CHOICE.WAIT_AV * tSeen + rt.rideTime * (1 - CHOICE.COMFORT_RIDE * def.comfort) + val.tDown[L];
+      let u = V / Math.max(1, T);
+      const vis = a.visited, ex = a.explore;
+      u *= 1 + ex * ((val.baseTop >= 0 && !(vis & (1 << (val.baseTop & 31))) ? CHOICE.NOVEL_TOP : 0)
+        + CHOICE.NEW_BASES * Math.min(1, popcount(val.basesAhead[L] & ~vis) / 3));
+      if (minutes < CHOICE.MORNING_END) { const vm = gr.vSkiMax[L]; if (vm > 0) u *= 1 + CHOICE.MORNING_UP * V / vm; }
+      u *= this._planFactor(a, e.to, minutes);
+      u *= 1 + 0.06 * def.comfort;
+      if (L === 0 && !def.beginnerFriendly) u *= 0.3;
+      if (hasCarpet) u *= rt.type === 'carpet' ? CHOICE.CARPET_BOOST : Math.max(0.1, a.conf);
+      if (e.liftId === a.favLift) u *= 1 + CHOICE.FAV * (1 - ex);
+      else if (e.liftId === a.lastLift) u *= 1 - CHOICE.REPEAT_EXPLORER * ex;
+      w = Math.pow(u / CHOICE.RATE_REF, CHOICE.SHARPNESS);
+      if (hasPiste) w *= CHOICE.MIXED_LIFT;
+      if (trap) w *= CHOICE.TRAP;
+    }
+    if (e.liftId === a.banLift && this.simClock < a.banUntil) w *= 0.001;
+    return w;
   }
 
   _startLeaving(a, noExit) {
@@ -908,14 +1166,15 @@ export class SkierSystem {
       if (a.mood >= 70 && g.rng() < 0.4) this._think(a, 'leavingHappy', true);
       else if (a.mood < 35 && g.rng() < 0.5) this._think(a, 'leavingSad', false);
     }
-    a.goal = G_HOME; a.plan = -1;
+    a.goal = G_HOME; a.plan = -1; a.balkFrom = 0;
     void noExit;
     this._followRoute(a);
   }
 
   _finishHome(a) {
     const g = this.game;
-    if (a.lodgeId) {
+    if (a.missed) this.flow.shuttle++;
+    else if (a.lodgeId) {
       const d = g.buildings.doorPosition(a.lodgeId, _tmp);
       if (d) {
         const dist = Math.hypot(d.x - a.x, d.z - a.z);
@@ -1047,10 +1306,45 @@ export class SkierSystem {
       a.cx = cx; a.cz = cz;
       a.vis = true;
     } else {
+      if (!this._joinLine(a, e)) return;
       a.eKind = E_LIFT; a.state = ST_QUEUE;
-      a.eLift = e.liftId; a.checkT = 1;
+      a.eLift = e.liftId; a.checkT = 1; a.switchT = QUEUE.SWITCH_EVERY;
       g.lifts.enqueue(e.liftId, a);
     }
+  }
+
+  /**
+   * At the bottom station (LIFT_MODEL §3.4): perceived wait Tp = N x (0.7/thr + 0.3) x lognormal(0.25) against the
+   * personal patience Pmax. Tp > Pmax -> the skier balks (rt.balks), bans the lift for BAN_SECONDS and chooses again
+   * (at most 2 balks in a row, and only with another option). Skiers heading somewhere (home, food...) never balk nor
+   * give up. Returns false when the skier balked.
+   */
+  _joinLine(a, e) {
+    const g = this.game, lifts = g.lifts;
+    const rt = lifts.getRuntime(e.liftId);
+    a.perceived = 0;
+    if (!rt || a.goal !== G_NONE || a.leaving) { a.patience = Infinity; return true; }
+    const L = a.level, val = e.val;
+    const tp = rt.queue.length * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W)
+      * Math.exp(QUEUE.PERCEIVE_SIGMA * g.rng.gaussian(0, 1));
+    const V = val ? val.vSki[L] : 120;
+    const noAlt = !a.hasOther;
+    let p = QUEUE.PATIENCE_BASE * clamp(Math.pow(Math.max(0, V) / 120, 0.4), 0.6, 1.8) * QUEUE.PATIENCE_LEVEL[L]
+      * (noAlt ? QUEUE.PATIENCE_NO_ALT : 1) * (a.returning ? QUEUE.PATIENCE_RETURN : 1) * (0.75 + 0.5 * clamp(a.mood, 0, 100) / 100);
+    p = clamp(p, QUEUE.PATIENCE_MIN, QUEUE.PATIENCE_MAX);
+    if (tp > p && !noAlt && a.balkN < 2) {
+      a.balkN++;
+      lifts.noteBalk(e.liftId);
+      this.flow.balks++;
+      a.banLift = e.liftId; a.banUntil = this.simClock + QUEUE.BAN_SECONDS;
+      a.balkFrom = e.liftId;
+      a.node = e.from; a.eKind = E_NONE; a.plan = -1;
+      a.state = ST_CHOOSE; a.timer = 0.2;
+      return false;
+    }
+    a.balkN = 0;
+    a.patience = p; a.perceived = tp;
+    return true;
   }
 
   _finishRun(a) {
@@ -1059,7 +1353,11 @@ export class SkierSystem {
     const id = a.ePiste;
     this.stats.runs++;
     a.runs++;
+    if (a.lastPiste !== id) { a.recentPistes[a.rpI] = id; a.rpI = (a.rpI + 1) & 7; }
     a.lastPiste = id;
+    const sec = g.graph.sectorOf(a.toNode);
+    if (sec >= 0) a.visited |= 1 << (sec & 31);
+    if (a.level === 0 && a.eDiff === 0 && a.conf < 1) a.conf = Math.min(1, a.conf + CHOICE.CONF_GREEN);
     g.pistes.recordPass(id);
     const prt = g.pistes.getRuntime(id);
     const frac = prt ? clamp((a.es1 - a.es0) / Math.max(1, prt.length), 0.1, 1) : 1;
@@ -1090,6 +1388,7 @@ export class SkierSystem {
       this._note(a, 'complaints', 'badSnow');
     } else if (q > 0.92 && fit >= 1 && g.rng() < 0.15) this._note(a, 'compliments', 'greatSnow');
     a.mood = clamp(a.mood, 0, 100);
+    if (a.runLift && a.mood - a.lapMood0 > a.favGain) { a.favGain = a.mood - a.lapMood0; a.favLift = a.runLift; }
     // arrive at the node at the bottom of the segment
     a.eKind = E_NONE;
     this._resolveArrival(a);
@@ -1104,6 +1403,10 @@ export class SkierSystem {
     if (count) {
       const today = g.state.stats.today;
       today.moodSum += a.mood; today.moodCount++;
+      const f = this.flow, seen2 = popcount(a.visited) >= 2;
+      f.gone++; f.rides += a.rides;
+      if (seen2) f.seen2++;
+      if (a.explore > 0.5) { f.explorers++; if (seen2) f.explorersSeen2++; }
     }
     this.stats.gone++;
     a.active = false; a.state = ST_GONE; a.vis = false; a.sit = false;

@@ -8,8 +8,9 @@ import * as balance from '../config/balance.js';
 import { priceFactor } from '../sim/demand.js';
 
 const { PRICES, LIFTS, BUILDINGS, PISTE } = balance;
-const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
-const EXP_KEYS = ['build', 'liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'loan', 'interest'];
+const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging'];
+const CAP_KEYS = [['exp', 'build'], ['exp', 'loan'], ['rev', 'grant']]; // capital lines, kept apart from the running account
+const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'interest'];
 const REFRESH = 0.5;
 
 const sum = (o) => { let s = 0; for (const k in o) s += o[k]; return s; };
@@ -68,8 +69,11 @@ export class FinancePanel {
     this.kRev = kv(t('econ.revenue')); this.kExp = kv(t('econ.expenses')); this.kNet = kv(t('econ.todayNet'), { className: 'strong' });
     this.revRows = REV_KEYS.map((k) => ({ k, row: kv(t(`econ.rev.${k}`), { className: 'sub' }) }));
     this.expRows = EXP_KEYS.map((k) => ({ k, row: kv(t(`econ.exp.${k}`), { className: 'sub' }) }));
+    this.capRows = CAP_KEYS.map(([side, k]) => ({ side, k, row: kv(t(`econ.${side}.${k}`), { className: 'sub' }) }));
+    this.capTitle = el('div', { class: 'kv-group', text: t('panel.report.capital') });
     body.append(section(t('panel.fin.today'), [
-      el('div', { class: 'kvs' }, [this.kRev.root, ...this.revRows.map((r) => r.row.root), this.kExp.root, ...this.expRows.map((r) => r.row.root), this.kNet.root]),
+      el('div', { class: 'kvs' }, [this.kRev.root, ...this.revRows.map((r) => r.row.root), this.kExp.root, ...this.expRows.map((r) => r.row.root), this.kNet.root,
+        this.capTitle, ...this.capRows.map((r) => r.row.root)]),
     ]));
 
     // ---- chart
@@ -128,12 +132,19 @@ export class FinancePanel {
 
   _refreshToday() {
     const st = this.game.state.stats.today;
-    const rev = sum(st.revenue), exp = sum(st.expenses);
+    const rev = sum(st.revenue) - (st.revenue.grant || 0), exp = sum(st.expenses) - (st.expenses.build || 0) - (st.expenses.loan || 0);
     this.kRev.set(fmtMoney(rev));
     this.kExp.set(fmtMoney(exp));
+    let anyCap = false;
+    for (const { side, k, row } of this.capRows) {
+      const v = side === 'rev' ? (st.revenue[k] || 0) : -(st.expenses[k] || 0);
+      row.root.hidden = Math.abs(v) < 1; if (!row.root.hidden) anyCap = true;
+      row.set(fmtMoney(v, { sign: true }));
+    }
+    this.capTitle.hidden = !anyCap;
     for (const { k, row } of this.revRows) { const v = st.revenue[k] || 0; row.root.hidden = Math.abs(v) < 1; row.set(fmtMoney(v)); }
     for (const { k, row } of this.expRows) { const v = st.expenses[k] || 0; row.root.hidden = Math.abs(v) < 1; row.set(fmtMoney(v)); }
-    const net = this.game.economy?.todayNet?.() ?? rev - exp;
+    const net = rev - exp; // operating result (construction, loans and bonuses listed apart)
     this.kNet.set(fmtMoney(net, { sign: true }));
     this.kNet.val.className = `kv-val ${net >= 0 ? 'pos' : 'neg'}`;
   }

@@ -20,6 +20,7 @@
 // Tools: node tools/terrain-stats.mjs, node tools/terrain-preview.mjs (PNG previews in tools/previews/).
 import { createSimplex, fbm, ridged, smoothstep as sm, clamp } from '../core/rng.js';
 import { getHomes } from '../config/maps.js';
+import { designProcedural } from './procgen.js';
 
 /**
  * Radii (m) around every base area (getHomes(map)): exactly flat inside VILLAGE_FLAT, blends to natural terrain
@@ -713,10 +714,11 @@ function designHameaux() {
   };
 }
 
-const DESIGNS = { hill: designHill, valley: designValley, massif: designMassif, hameaux: designHameaux };
+// procedural: seeded design (src/world/procgen.js); designs receive the (resolved) map definition
+const DESIGNS = { hill: designHill, valley: designValley, massif: designMassif, hameaux: designHameaux, procedural: designProcedural };
 /** dev tools only: raw macro height function of a map design (no warp, no detail, not calibrated) */
 export function _macroOf(map) {
-  const design = (DESIGNS[map.terrain.shape] || designHill)();
+  const design = (DESIGNS[map.terrain.shape] || designHill)(map);
   const scale = map.size / design.size;
   return compile(design, scale, map.terrain.vscale ?? scale);
 }
@@ -731,7 +733,7 @@ export function generateHeights(map) {
   const V = n + 1;
   const noise = createSimplex(map.seed);
   const T = map.terrain;
-  const design = (DESIGNS[T.shape] || designHill)();
+  const design = (DESIGNS[T.shape] || designHill)(map);
   const scale = map.size / design.size;
   const vz = T.vscale ?? scale; // vertical scale of the design (default: uniform with the horizontal one)
   const macro = compile(design, scale, vz);

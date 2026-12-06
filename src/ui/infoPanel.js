@@ -2,9 +2,9 @@
 // Built once per selection, then refreshed ~4x/s with cached text writes (no DOM rebuild).
 import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
-import { bar, kv, toggle, fmtSeconds, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { bar, kv, toggle, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
@@ -373,15 +373,126 @@ function liftView(g, id) {
   const moveBtn = el('button', { class: 'btn wide', type: 'button', html: `${icon('select', 16)}<span>${t('panel.lift.move')}</span>`, onclick: () => g.tools?.activate?.('lift', { editId: id }) });
   const offUp = [g.events.on('money:changed', () => { if (upOpen) renderUpgrades(); }), g.events.on('stars:changed', () => { if (upOpen) renderUpgrades(); })];
 
+  // ---- lift model: role / importance / who it is for / per ride (null-safe: hidden until graph.liftValue exists)
+  const roleBadge = badge('');
+  const roleSet = cached(roleBadge);
+  const impLab = el('span', { class: 'prow-lab', text: t('panel.lift.importance.title') });
+  const impVal = el('b', { class: 'prow-val' });
+  const impBar = bar({ className: 'thin' });
+  const impTxt = el('div', { class: 'sw-sub' });
+  const impTxtSet = cached(impTxt), impValSet = cached(impVal);
+  const forLab = el('span', { class: 'kv-lab', text: t('panel.lift.forWhom') });
+  const dots = DIFF_IDS.map((id, i) => el('span', { class: 'lv-dot', style: { '--c': PISTE_COLORS[i] } }));
+  const forRow = el('div', { class: 'lv-for' }, [forLab, el('span', { class: 'lv-dots' }, dots)]);
+  const perRide = el('div', { class: 'sw-sub' });
+  const perRideSet = cached(perRide);
+  const roleBox = el('div', { class: 'lv-role' }, [
+    el('div', { class: 'sec-title', text: t('panel.lift.role') }),
+    el('div', { class: 'badges' }, roleBadge),
+    el('div', { class: 'prow' }, [el('div', { class: 'prow-top' }, [impLab, impVal]), impBar.root]),
+    impTxt, forRow, perRide,
+  ]);
+  roleBox.hidden = true;
+  const dotTitles = ['', '', '', ''];
+  // ---- waits: hourly mini-histogram, turned away, rides by level
+  const hBars = Array.from({ length: 9 }, () => el('i', { class: 'lv-hbar' }));
+  const hist = el('div', { class: 'lv-hist' }, [
+    el('div', { class: 'kv-lab', text: t('panel.lift.waitByHour') }),
+    el('div', { class: 'lv-hbars' }, hBars),
+    el('div', { class: 'lv-hax' }, [el('span', { text: '8h' }), el('span', { text: '12h' }), el('span', { text: '16h' })]),
+  ]);
+  hist.hidden = true;
+  const kBalks = kv(t('panel.lift.balks'));
+  kBalks.root.hidden = true;
+  const lvlSegs = DIFF_IDS.map((id, i) => el('i', { style: { background: PISTE_COLORS[i] } }));
+  const lvlBar = el('div', { class: 'lv-lvl' }, lvlSegs);
+  lvlBar.hidden = true;
+  let histSig = '', lvlSig = '';
+
+  const liftName = (lid) => (findIn(g, 'lifts', lid)?.name) || '';
+  const firstBit = (m) => { for (let i = 0; i < 31; i++) if (m & (1 << i)) return i; return -1; };
+  function updateModel(rt) {
+    const val = g.graph?.liftValue?.(id) || null;
+    roleBox.hidden = !val;
+    if (val) {
+      let roleTxt = '';
+      const role = val.role || 'loop';
+      if (role === 'link') roleTxt = t('panel.lift.role.link', { sector: g.graph.sectorName?.(val.roleTarget ?? val.baseTop) || '' });
+      else if (role === 'return') roleTxt = t('panel.lift.role.return', { village: g.graph.homeName?.(firstBit(val.returnFor || 0)) || '' });
+      else roleTxt = t(`panel.lift.role.${role}`);
+      roleSet(roleTxt);
+      const share = clamp01(val.unlockShare);
+      impBar.set(share, share >= 0.25 ? '#e8a23a' : '#7fa3ff');
+      impValSet(fmtPct(share));
+      const alt = (val.alts || []).map(liftName).find((n) => n);
+      let txt = '';
+      if ((val.unlockLen || 0) >= 30) txt = t('panel.lift.importance', { km: fmtKm(val.unlockLen / 1000), pct: Math.round(share * 100) });
+      else txt = t('panel.lift.importance.low');
+      if (alt) txt += ` · ${t('panel.lift.alternative', { name: alt })}`;
+      impTxtSet(txt);
+      let best = 0, bestN = 0;
+      for (let i = 0; i < 4; i++) {
+        const on = (val.vSki?.[i] || 0) > 0, trap = !!val.trap?.[i];
+        const d = dots[i];
+        d.classList.toggle('on', on);
+        d.classList.toggle('trap', trap);
+        const ttl = trap ? t('panel.lift.trap', { diff: t(`skier.diff.${i}`) }) : t(`panel.diff.${DIFF_IDS[i]}`);
+        if (ttl !== dotTitles[i]) { dotTitles[i] = ttl; d.title = ttl; }
+        if ((val.vSki?.[i] || 0) > best) { best = val.vSki[i]; bestN = val.nVar?.[i] || 0; }
+      }
+      perRide.hidden = best <= 0;
+      perRideSet(t('panel.lift.perRide', { m: Math.round(best), n: bestN }));
+    }
+    // hourly waits (8h..16h), coloured by the label thresholds
+    const hw = rt?.hourWait, hn = rt?.hourN;
+    hist.hidden = !hw;
+    if (hw) {
+      const cur = Math.floor((g.state.time?.minutes ?? 0) / 60) - 8;
+      let sig = String(cur);
+      for (let i = 0; i < 9; i++) sig += `|${hn && hn[i] > 0 ? Math.round(hw[i]) : -1}`;
+      if (sig !== histSig) {
+        histSig = sig;
+        const top = QUEUE.ORANGE * 1.5;
+        for (let i = 0; i < 9; i++) {
+          const has = hn ? hn[i] > 0 : hw[i] > 0, w = hw[i] || 0, b = hBars[i];
+          b.style.height = has ? `${Math.max(8, Math.min(100, (w / top) * 100))}%` : '5%';
+          b.style.background = !has ? 'rgba(120,135,180,.25)' : w < QUEUE.GREEN ? '#3f9a68' : w < QUEUE.ORANGE ? '#d98a1f' : '#d94c4a';
+          b.classList.toggle('now', i === cur);
+          b.title = `${8 + i}h : ${has ? fmtWait(w) : '—'}`;
+        }
+      }
+    }
+    // turned away today + rides by skier level
+    const balks = rt?.balks;
+    kBalks.root.hidden = balks === undefined;
+    if (balks !== undefined) kBalks.set(fmtNumber(balks));
+    const rl = rt?.ridesByLevel;
+    lvlBar.hidden = !rl;
+    if (rl) {
+      const tot = rl[0] + rl[1] + rl[2] + rl[3];
+      const sig = `${rl[0]}|${rl[1]}|${rl[2]}|${rl[3]}`;
+      lvlBar.hidden = tot <= 0;
+      if (sig !== lvlSig) {
+        lvlSig = sig;
+        for (let i = 0; i < 4; i++) {
+          lvlSegs[i].style.flex = String(rl[i]);
+          lvlSegs[i].title = `${t(`panel.diff.${DIFF_IDS[i]}`)} : ${rl[i]}`;
+        }
+      }
+    }
+  }
+
   return {
     title: t(`ui.item.${l.type}`),
     nodes: [
       el('div', { class: 'field' }, nameInput),
       el('div', { class: 'badges' }, statusBadge),
       warn,
+      roleBox,
       lconn,
       kvs([kLen, kRise, kThr]),
-      kvs([kQueue, kWait, kRides, kAvg, kUp]),
+      kvs([kQueue, kWait, kRides, kAvg, kBalks, kUp]),
+      hist, lvlBar,
       el('div', { class: 'sw-list' }, sOpen.root),
       el('div', { class: 'btn-col' }, [upBtn, upBox, moveBtn, del]),
     ],
@@ -397,9 +508,10 @@ function liftView(g, id) {
       kThr.set(`${throughput} / min`);
       const q = g.lifts?.queueLength?.(id) ?? rt?.queue?.length ?? 0;
       kQueue.set(`${q}`);
-      kWait.set(fmtSeconds(g.lifts?.estimatedWait?.(id) ?? 0));
+      kWait.set(fmtWait(g.lifts?.estimatedWait?.(id) ?? 0));
       kRides.set(fmtNumber(rt?.ridesToday ?? 0));
-      kAvg.set(rt?.waitCount > 0 ? fmtSeconds(rt.waitSum / rt.waitCount) : '—');
+      kAvg.set(rt?.waitCount > 0 ? fmtWait(rt.waitSum / rt.waitCount) : '—');
+      updateModel(rt);
       kUp.set(`${fmtMoney((def.upkeep || 0) * (l.open === false ? 0.4 : 1))} / ${t('panel.day')}`);
       const wind = !!(g.weather?.windClosed?.(l.type));
       let key = 'open', cls = 'good';

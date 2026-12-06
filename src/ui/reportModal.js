@@ -6,7 +6,7 @@ import { icon, starIcon } from './icons.js';
 import { openModal, bar, faceSvg, moodColor, feedbackText, WEATHER_ICON, modalCount } from './kit.js';
 import { createChart } from './chart.js';
 import { t, onLangChange } from '../core/i18n.js';
-import { TIME } from '../config/balance.js';
+import { TIME, waitMinutes } from '../config/balance.js';
 import { adviceText } from '../sim/advice.js';
 
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
@@ -181,6 +181,26 @@ export class ReportModal {
         el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', html: icon('users', 26) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('panel.report.visitors') })]),
         el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodColor(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodColor(mood) } }), el('small', { text: t('panel.report.mood') })]),
       ]);
+      // ---- lift waits: average wait (vs yesterday) and missed returns; the data comes from the day-history entry
+      // (optional `wait` in s-sim, `queueShare` 0..1) or the report itself; nothing is shown when it is missing
+      const hist = g.state.stats?.history || [];
+      const hi = hist.findIndex((h) => h.season === r.season && h.day === r.day);
+      const hToday = hi >= 0 ? hist[hi] : null;
+      const hPrev = hi > 0 ? hist[hi - 1] : null;
+      const waitS = r.wait ?? r.lift?.wait ?? hToday?.wait;
+      const missedN = r.missedReturns ?? r.lift?.missedReturns ?? hToday?.missedReturns ?? 0;
+      const qShare = r.queueShare ?? r.lift?.queueShare ?? hToday?.queueShare;
+      const waitLines = [];
+      if (typeof waitS === 'number') {
+        const prevS = hPrev?.wait;
+        waitLines.push(typeof prevS === 'number'
+          ? t('panel.report.avgWait', { n: waitMinutes(waitS), prev: waitMinutes(prevS) })
+          : t('panel.report.avgWaitFirst', { n: waitMinutes(waitS) }));
+        if (typeof qShare === 'number') waitLines.push(t('panel.report.queueShare', { pct: Math.round(qShare * 100) }));
+      }
+      if (missedN > 0) waitLines.push(t('panel.report.missedReturns', { n: missedN }));
+      const waitBox = waitLines.length ? el('div', { class: 'rp-wait' }, waitLines.map((x) => el('div', { text: x }))) : null;
+
       // ---- one or two things to fix (advice first, else top complaint), one positive line
       const tips = (g.simulation && g.simulation.nightAdvice) || [];
       const fixes = [];
@@ -197,7 +217,9 @@ export class ReportModal {
           ? el('ul', { class: 'advice-list' }, fixes.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: '!' }), el('span', { text: x.text })])))
           : el('div', { class: 'advice-item good' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: t('ui.report.fixNone') })]),
       ]);
-      const nodes = [hero, stats, fixBox];
+      const nodes = [hero, stats];
+      if (waitBox) nodes.push(waitBox);
+      nodes.push(fixBox);
       if (positive && fixes.length) nodes.push(el('div', { class: 'advice-item good rp-pos' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: positive })]));
       if (done.length) {
         const reward = done.reduce((a, d) => a + (d.reward || 0), 0);
@@ -211,12 +233,7 @@ export class ReportModal {
         chip(icon('station', 20), `${Math.round(r.reputation ?? g.state.reputation)}%`, t('panel.report.reputation')),
         chip(Array.from({ length: 5 }, (_, i) => starIcon(i < (r.stars ?? stars), 14)).join(''), '', t('panel.report.stars'), '#f2b84b'),
       ]));
-      const maxV = Math.max(1, ...Object.values(r.revenue || {}), ...Object.values(r.expenses || {}).map(Math.abs));
-      det.push(el('div', { class: 'cols' }, [
-        ledger(t('panel.report.revenue'), r.revenue || {}, 'econ.rev.', REV_COLORS, maxV, 'good'),
-        ledger(t('panel.report.expenses'), r.expenses || {}, 'econ.exp.', EXP_COLORS, maxV, 'bad'),
-      ]));
-      det.push(el('div', { class: 'hint', text: t('panel.report.netHint') }));
+      det.push(...operatingLedgers(r.revenue || {}, r.expenses || {}));
       det.push(el('div', { class: 'cols' }, [
         feedback(g, t('panel.report.compliments'), 'compliment', r.complimentsTop3, 'good'),
         feedback(g, t('panel.report.complaints'), 'complaint', r.complaintsTop3, 'bad'),
@@ -317,11 +334,7 @@ export class ReportModal {
         chip(icon('money', 20), fmtMoney(s.money), t('panel.season.cash')),
       ]);
       const chartBox = el('div', { class: 'sec' }, [el('div', { class: 'sec-title', text: t('panel.season.chart') })]);
-      const maxV = Math.max(1, ...Object.values(rev), ...Object.values(exp).map(Math.abs));
-      const cols = el('div', { class: 'cols' }, [
-        ledger(t('panel.report.revenue'), rev, 'econ.rev.', REV_COLORS, maxV, 'good'),
-        ledger(t('panel.report.expenses'), exp, 'econ.exp.', EXP_COLORS, maxV, 'bad'),
-      ]);
+      const cols = el('div', {}, operatingLedgers(rev, exp));
       const btn = el('button', {
         class: 'btn btn-primary btn-big', text: t('panel.season.next'),
         onclick: () => {
@@ -370,6 +383,35 @@ function shortMoney(v) {
   if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1).replace('.', ',')}M`;
   if (a >= 1e3) return `${s}${Math.round(a / 1e3)}k`;
   return `${s}${Math.round(a)}`;
+}
+
+/**
+ * Splits a day's (or season's) money into the operating account (what the resort earns and costs to run) and the
+ * capital lines (construction, loan principal repaid, mission / star bonuses): those are one-offs that would dwarf
+ * the daily figures, so they get their own small block instead of sharing the bars.
+ */
+const CAPITAL_EXP = ['build', 'loan'], CAPITAL_REV = ['grant'];
+function splitMoney(rev, exp) {
+  const opRev = {}, opExp = {}, cap = [];
+  for (const k in rev || {}) { if (CAPITAL_REV.includes(k)) { if (Math.abs(rev[k]) >= 1) cap.push({ key: `econ.rev.${k}`, v: rev[k] }); } else opRev[k] = rev[k]; }
+  for (const k in exp || {}) { if (CAPITAL_EXP.includes(k)) { if (Math.abs(exp[k]) >= 1) cap.push({ key: `econ.exp.${k}`, v: -exp[k] }); } else opExp[k] = exp[k]; }
+  return { opRev, opExp, cap };
+}
+function operatingLedgers(rev, exp) {
+  const { opRev, opExp, cap } = splitMoney(rev, exp);
+  const maxV = Math.max(1, ...Object.values(opRev), ...Object.values(opExp).map(Math.abs));
+  const out = [el('div', { class: 'cols' }, [
+    ledger(t('panel.report.revenue'), opRev, 'econ.rev.', REV_COLORS, maxV, 'good'),
+    ledger(t('panel.report.expenses'), opExp, 'econ.exp.', EXP_COLORS, maxV, 'bad'),
+  ])];
+  if (cap.length) {
+    out.push(el('div', { class: 'ledger capital' }, [
+      el('div', { class: 'sec-title', text: t('panel.report.capital') }),
+      ...cap.map((c) => el('div', { class: 'lrow-top' }, [el('span', { text: t(c.key) }), el('b', { class: c.v >= 0 ? 'pos' : 'neg', text: fmtMoney(c.v, { sign: true }) })])),
+      el('div', { class: 'hint', text: t('panel.report.capitalHint') }),
+    ]));
+  }
+  return out;
 }
 
 function ledger(title, obj, prefix, colors, maxV, tone) {

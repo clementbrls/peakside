@@ -26,9 +26,10 @@ export class CameraController {
     const relief = (map.terrain && map.terrain.relief) || 250;
     const startPitch = clamp(START_PITCH - 0.0003 * (relief - 200), 0.5, START_PITCH); // tall massifs: lower angle to see the summit
     // lead: frame the village in the lower third with the beginner slopes above it (closer than a full-map view)
-    this.target = new THREE.Vector3(map.home.x, 0, map.home.z - 70);
+    const h0 = map.startHome || map.home; // procedural map: the game starts at the plateau village (src/world/procgen.js)
+    this.target = new THREE.Vector3(h0.x, 0, h0.z - 70);
     this.distance = 330;
-    this.yaw = map.home.rot ? -map.home.rot * 0.5 : 0;
+    this.yaw = h0.rot ? -h0.rot * 0.5 : 0;
     this.pitch = Math.min(startPitch, 0.5);
     // desired values (inputs write these; update() eases the current ones toward them)
     this.tTarget = this.target.clone();

@@ -1,21 +1,47 @@
-// Bottom toolbar: tools (with submenus), overlays, and panel buttons (emit `ui:open`).
+// Bottom dock: category buttons (tools), info overlays, actions and panel buttons (emit `ui:open`).
+// Lifts / buildings / decorations open an "asset drawer" of item cards just above the dock.
 import { el, fmtMoneyShort } from './dom.js';
-import { icon } from './icons.js';
-import { t, onLangChange } from '../core/i18n.js';
+import { icon, itemArt } from './icons.js';
+import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
 
-/** tool buttons. `menu` = submenu source; `tool` = ToolManager id for direct buttons */
+const perH = (L) => Math.round((L.seats / L.interval) * 3600);
+const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
+const perDay = (n) => `${fmtMoneyShort(n)}${t('building.tip.perDay')}`;
+/** card model builders: rows = compact stats on the card, more = extra stats shown in the hover detail */
+const liftItem = (id) => {
+  const L = LIFTS[id];
+  return {
+    id, cost: L.cost, stars: L.stars,
+    rows: [[t('ui.card.flow'), `${perH(L)}/h`], [t('ui.card.maxLen'), `${L.maxLen} m`], [t('ui.card.maxRise'), `${L.maxRise} m`], [t('ui.card.comfort'), stars4(L.comfort)]],
+    more: [[t('ui.card.upkeep'), perDay(L.upkeep)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM)}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
+  };
+};
+const buildingItem = (id) => {
+  const B = BUILDINGS[id];
+  return {
+    id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
+    rows: [[t('ui.card.capacity'), t('ui.card.capacityVal', { n: B.capacity })], [t('ui.card.serves'), t(`ui.need.${B.need}`)], [t('ui.card.upkeep'), perDay(B.upkeep)], [t('ui.card.mood'), `+${B.mood}`]],
+    more: [[t('building.tip.price'), fmtMoneyShort(B.price)], B.minAltitudeRatio ? [t('building.tip.altitude'), `≥ ${Math.round(B.minAltitudeRatio * 100)} %`] : null],
+  };
+};
+const decoItem = (id) => {
+  const D = DECORATIONS[id];
+  return { id, cost: D.cost, stars: 0, desc: t(`deco.desc.${id}`), rows: [[t('ui.card.mood'), `+${D.mood}`], [t('ui.card.radius'), `${D.radius} m`]], more: [] };
+};
+
+/** tool buttons. `menu` = drawer items source; `tool` = ToolManager id for direct buttons; `optional` = only shown if the tool is registered */
 const TOOLS = [
   { id: 'select', icon: 'select', tool: 'select' },
   { id: 'piste', icon: 'piste', tool: 'piste' },
-  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map((id) => ({ id, cost: LIFTS[id].cost, stars: LIFTS[id].stars, extra: `${Math.round((LIFTS[id].seats / LIFTS[id].interval) * 3600)}/h · ${LIFTS[id].maxLen} m max · ↗ ${LIFTS[id].maxRise} m` })) },
-  { id: 'building', icon: 'building', menu: () => BUILDING_ORDER.map((id) => ({ id, cost: BUILDINGS[id].cost, stars: BUILDINGS[id].stars })) },
-  { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map((id) => ({ id, cost: DECORATIONS[id].cost, stars: 0 })) },
+  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map(liftItem) },
+  { id: 'building', icon: 'building', menu: () => BUILDING_ORDER.map(buildingItem) },
+  { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map(decoItem) },
+  { id: 'zones', icon: 'zones', tool: 'zones', optional: true },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
 ];
 const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }];
-// small extra icons local to the toolbar (undo arrow, queue = people in line)
 const SVG_ATTR = 'class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
@@ -35,7 +61,7 @@ export class Toolbar {
     this.buttons = {};
     this._build(parent);
     this._offs = [
-      game.events.on('tool:changed', ({ id }) => this._setActive(id)),
+      game.events.on('tool:changed', ({ id, opts }) => { this._activeType = opts?.type || null; this._setActive(id); }),
       game.events.on('overlay:changed', ({ mode }) => this._setOverlay(mode)),
       game.events.on('queues:toggled', () => this._syncActions()),
       game.events.on('undo:changed', () => this._syncActions()),
@@ -43,9 +69,13 @@ export class Toolbar {
     ];
     this._outside = (e) => { if (this.openMenu && !this.root.contains(e.target)) this._closeMenu(); };
     window.addEventListener('pointerdown', this._outside);
+    // Escape closes the drawer first (and is consumed, so the tool is not also reset to "select")
+    this._esc = (e) => { if (e.key === 'Escape' && this.openMenu) { this._closeMenu(); e.stopImmediatePropagation(); e.preventDefault(); } };
+    window.addEventListener('keydown', this._esc, true);
     this._refreshLabels();
     this._setActive(game.tools?.active || 'select');
     this._undoTimer = setInterval(() => this._syncActions(), 1000);
+    this._syncOptional();
     this._syncActions();
   }
 
@@ -57,6 +87,27 @@ export class Toolbar {
     b.undo.style.opacity = left > 0 ? '' : '0.4';
     b.undo.title = left > 0 ? t('panel.undo.hint', { s: left }) : t('panel.undo.none');
     b.queues.classList.toggle('active', !!this.game.networkMarkers?.queueLabelsOn());
+    this._syncOptional();
+    this._syncAfford();
+  }
+
+  /** the Zones button only exists in the UI when another module registered a 'zones' tool */
+  _syncOptional() {
+    for (const def of TOOLS) {
+      if (!def.optional) continue;
+      const has = !!(this.game.tools?.get?.(def.tool) || this.game.tools?.tools?.has?.(def.tool));
+      const b = this.buttons[def.id];
+      if (b && b.hidden === has) { b.hidden = !has; if (has) this._refreshLabels(); }
+    }
+  }
+
+  /** red price when the player cannot afford a card (cheap, runs with the 1 s timer) */
+  _syncAfford() {
+    if (!this.openMenu) return;
+    const st = this.game.state;
+    for (const c of this.menuEl.querySelectorAll('.tb-card')) {
+      c.classList.toggle('poor', !st.sandbox && Number(c.dataset.cost) > st.money && !c.classList.contains('locked'));
+    }
   }
 
   _btn(def, kind) {
@@ -72,6 +123,7 @@ export class Toolbar {
       const b = this._btn(def, 'tool');
       b.onclick = () => this._onTool(def, b);
       if (def.menu) b.classList.add('has-menu');
+      if (def.optional) b.hidden = true;
       this.buttons[def.id] = b;
       grpTools.append(b);
     }
@@ -113,7 +165,7 @@ export class Toolbar {
     }
     this.root.append(grpTools, el('div', { class: 'tb-sep' }), grpOv, el('div', { class: 'tb-sep' }), grpAct, el('div', { class: 'tb-sep' }), grpPanels);
     this.root.addEventListener('click', (e) => { e.target.closest?.('button')?.blur(); });
-    this.menuEl = el('div', { class: 'tb-menu', style: 'display:none' });
+    this.menuEl = el('div', { class: 'tb-menu', role: 'dialog', style: 'display:none' });
     this.root.append(this.menuEl);
     parent.append(this.root);
   }
@@ -121,8 +173,8 @@ export class Toolbar {
   _refreshLabels() {
     for (const def of TOOLS) {
       const b = this.buttons[def.id];
-      const label = t(`ui.tool.${def.id}`);
-      b.title = label;
+      const label = this._toolLabel(def);
+      b.title = def.optional && hasKey(`ui.tool.${def.id}.hint`) ? `${label} \u2014 ${t(`ui.tool.${def.id}.hint`)}` : label;
       b.querySelector('.tb-label').textContent = label;
     }
     for (const def of OVERLAYS) {
@@ -143,6 +195,12 @@ export class Toolbar {
     if (this._legendMode) this._renderLegend(this._legendMode);
   }
 
+  _toolLabel(def) {
+    const k = `ui.tool.${def.id}`;
+    if (hasKey(k)) return t(k);
+    return def.id === 'zones' ? (getLang() === 'fr' ? 'Terrains' : 'Zones') : def.id; // graceful fallback until the locale key lands
+  }
+
   _onTool(def, btn) {
     this.game.events.emit('sfx', { name: 'click' });
     if (def.menu) {
@@ -154,56 +212,95 @@ export class Toolbar {
   }
 
   _openMenu(def, btn) {
+    this._menuBtn?.classList.remove('menu-open');
     this.openMenu = def.id;
     this._menuBtn = btn;
-    this.root.parentElement?.classList.add('flyout-open'); // hides the tool panels while a flyout is open
-    this._renderMenu(def.id);
+    btn.classList.add('menu-open');
+    this.root.parentElement?.classList.add('flyout-open'); // hides the tool panels while a drawer is open
+    this._renderMenu(def.id, true);
   }
 
   _closeMenu() {
     this.openMenu = null;
+    this._menuBtn?.classList.remove('menu-open');
     this.menuEl.style.display = 'none';
     this.root.parentElement?.classList.remove('flyout-open');
   }
 
-  _renderMenu(id) {
-    const def = TOOLS.find((d) => d.id === id);
+  _card(def, it, i) {
     const state = this.game.state;
+    const locked = !state.sandbox && it.stars > state.stars;
+    const name = t(`ui.item.${it.id}`);
+    const current = this.game.tools?.active === def.id && this._activeType === it.id;
+    const poor = !locked && !state.sandbox && it.cost > state.money;
+    const card = el('button', { class: `tb-card${locked ? ' locked' : ''}${current ? ' current' : ''}${poor ? ' poor' : ''}`, 'data-id': it.id, 'data-cost': it.cost, style: `--i:${i}` }, [
+      el('span', { class: `tb-art tb-art-${def.id}`, html: itemArt(it.id, 44) }),
+      locked ? el('span', { class: 'tb-lock-badge', html: `${icon('lock', 13)}<span>${it.stars}\u2605</span>` }) : null,
+      el('span', { class: 'tb-card-name', text: name }),
+      el('span', { class: 'tb-card-price' }, [
+        locked ? el('span', { class: 'tb-lock', html: `${icon('lock', 14)}<span>${t('ui.card.unlock', { n: it.stars })}</span>` }) : el('span', { class: 'tb-cost', text: it.cost > 0 ? fmtMoneyShort(it.cost) : t('ui.card.free') }),
+      ]),
+      el('span', { class: 'tb-card-stats' }, it.rows.map(([k, v]) => el('span', { class: 'tb-stat' }, [el('span', { class: 'k', text: k }), el('span', { class: 'v', text: v })]))),
+    ]);
+    if (locked) card.title = t('ui.requiresStars', { n: it.stars });
+    const show = () => this._showDetail(it, name, locked);
+    card.addEventListener('pointerenter', show);
+    card.addEventListener('focus', show);
+    card.onclick = () => {
+      if (locked) {
+        this.game.events.emit('toast', { text: t('ui.requiresStars', { n: it.stars }), kind: 'bad' });
+        this.game.events.emit('sfx', { name: 'error' });
+        return;
+      }
+      this._closeMenu();
+      this.game.events.emit('sfx', { name: 'click' });
+      this.game.tools.activate(def.id, { type: it.id });
+    };
+    return card;
+  }
+
+  _showDetail(it, name, locked) {
+    if (!this.detailEl) return;
+    const extra = (it.more || []).filter(Boolean);
+    const lines = [el('b', { text: name })];
+    if (it.desc) lines.push(el('span', { class: 'tb-d-desc', text: it.desc }));
+    if (locked) lines.push(el('span', { class: 'tb-d-lock', text: t('ui.requiresStars', { n: it.stars }) }));
+    else if (extra.length) lines.push(el('span', { class: 'tb-d-stats' }, extra.map(([k, v]) => el('span', {}, [`${k} `, el('em', { text: v })]))));
+    this.detailEl.replaceChildren(...lines);
+    this.detailEl.classList.add('on');
+  }
+
+  _renderMenu(id, animate = false) {
+    const def = TOOLS.find((d) => d.id === id);
     const menu = this.menuEl;
-    menu.replaceChildren();
-    for (const it of def.menu()) {
-      const locked = !state.sandbox && it.stars > state.stars;
-      const row = el('button', { class: `tb-item${locked ? ' locked' : ''}`, 'data-id': it.id }, [
-        el('span', { class: 'tb-item-text' }, [
-          el('span', { class: 'tb-item-name', text: t(`ui.item.${it.id}`) }),
-          it.extra ? el('span', { class: 'tb-item-extra', text: it.extra }) : null,
-        ]),
-        el('span', { class: 'tb-item-meta' }, [
-          locked ? el('span', { class: 'tb-lock', html: `${icon('lock', 14)}<span>${it.stars}\u2605</span>` }) : el('span', { class: 'tb-cost', text: fmtMoneyShort(it.cost) }),
-        ]),
-      ]);
-      row.title = locked ? t('ui.requiresStars', { n: it.stars }) : t(`ui.item.${it.id}`);
-      row.onclick = () => {
-        if (locked) {
-          this.game.events.emit('toast', { text: t('ui.requiresStars', { n: it.stars }), kind: 'bad' });
-          this.game.events.emit('sfx', { name: 'error' });
-          return;
-        }
-        this._closeMenu();
-        this.game.events.emit('sfx', { name: 'click' });
-        this.game.tools.activate(id, { type: it.id });
-      };
-      menu.append(row);
-    }
+    const keep = this.cardsEl?.scrollLeft || 0;
+    this.cardsEl = el('div', { class: 'tb-cards' }, def.menu().map((it, i) => this._card(def, it, i)));
+    this.detailEl = el('div', { class: 'tb-detail' });
+    this.detailEl.textContent = t('ui.card.hover');
+    const head = el('div', { class: 'tb-drawer-head' }, [
+      el('span', { class: 'tb-drawer-ico', html: icon(def.icon, 20) }),
+      el('span', { class: 'tb-drawer-title', text: t(`ui.tool.${def.id}`) }),
+      el('span', { class: 'tb-drawer-sub', text: t(`ui.drawer.sub.${def.id}`) }),
+      el('button', { class: 'icon-btn tb-drawer-x', 'aria-label': t('ui.drawer.close'), title: t('ui.drawer.close'), html: '&times;', onclick: () => this._closeMenu() }),
+    ]);
+    menu.replaceChildren(head, this.cardsEl, this.detailEl);
+    menu.classList.toggle('no-anim', !animate);
     menu.style.display = '';
-    // anchor above the button (relative to the toolbar root)
+    this.cardsEl.scrollLeft = keep;
+    this._placeMenu();
+  }
+
+  _placeMenu() {
+    const menu = this.menuEl;
+    if (window.matchMedia('(max-width: 760px)').matches) { menu.style.left = ''; return; } // CSS: full-width sheet
     const br = this._menuBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
-    const w = Math.min(320, window.innerWidth - 16);
-    let left = br.left - rr.left + br.width / 2 - w / 2;
-    left = Math.max(-rr.left + 8, Math.min(left, window.innerWidth - rr.left - w - 8));
-    menu.style.left = `${left}px`;
-    menu.style.width = `${w}px`;
+    const w = menu.offsetWidth;
+    let left = rr.left + rr.width / 2 - w / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+    menu.style.left = `${left - rr.left}px`;
+    const cx = br.left + br.width / 2 - left; // notch under the category button
+    menu.style.setProperty('--notch', `${Math.max(22, Math.min(w - 22, cx))}px`);
   }
 
   _setActive(toolId) {
@@ -211,6 +308,7 @@ export class Toolbar {
     toolId = this.game.tools?.active || toolId; // single source of truth: exactly one tool is highlighted
     for (const def of TOOLS) {
       const id = def.id;
+      if (!this.buttons[id]) continue;
       const active = def.tool ? def.tool === toolId : id === toolId;
       this.buttons[id].classList.toggle('active', active);
     }
@@ -252,6 +350,7 @@ export class Toolbar {
   dispose() {
     for (const off of this._offs) off();
     window.removeEventListener('pointerdown', this._outside);
+    window.removeEventListener('keydown', this._esc, true);
     clearInterval(this._undoTimer);
     this.legendEl?.remove();
     this.root.parentElement?.classList.remove('flyout-open');

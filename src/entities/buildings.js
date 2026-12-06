@@ -268,6 +268,8 @@ export class BuildingSystem {
       const lx = i & 1 ? hw : -hw, lz = i & 2 ? hd : -hd;
       if (!terrain.isInside(x + lx * cs + lz * sn, z - lx * sn + lz * cs, EDGE_MARGIN)) { res.reason = 'outside'; return res; }
     }
+    // land not bought yet (maps with zones, src/sim/zones.js); investors too
+    if (g.zones && !g.zones.rectOwned(x, z, def.w, def.d, rot)) { res.reason = 'land'; return res; }
     const range = terrain.heightRange(x, z, def.w, def.d, rot);
     if (range.max - range.min > BUILDING_MAX_HEIGHT_DELTA) { res.reason = 'slope'; return res; }
     if (def.minAltitudeRatio && res.h < def.minAltitudeRatio * terrain.maxHeight) { res.reason = 'altitude'; return res; }

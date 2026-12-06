@@ -1,6 +1,8 @@
 // GameState factory (plain serializable JSON). See docs/ARCHITECTURE.md.
 import { getMap, getHomes, SANDBOX } from '../config/maps.js';
 import { PRICES, REPUTATION, WEATHER, TIME } from '../config/balance.js';
+import { resolveMap, isProcedural, normalizeSeed, randomSeed } from '../world/procgen.js';
+import { initialZones } from '../sim/zoneRules.js';
 
 function nextWeather(today) {
   const i = WEATHER.STATES.indexOf(today);
@@ -26,12 +28,28 @@ export function emptyDayStats() {
 }
 
 /**
- * @param {string} mapId
- * @param {{sandbox?: boolean}} [opts]
+ * Lift-queue statistics of the current day (LIFT_MODEL §3.7), created lazily so older saves need no migration:
+ * waitSum (s-sim, summed over boardings), rides, presenceSum (skier-seconds on the slopes), balks (skiers turned away
+ * by a line), missedReturns, missedBy {liftId: n} and missedVillage {homeIdx: n}. Readers use `|| 0`.
+ * @param {object} state
  */
-export function createState(mapId, { sandbox = false } = {}) {
-  const map = getMap(mapId);
-  if (!map) throw new Error(`Unknown map: ${mapId}`);
+export function dayLiftStats(state) {
+  const today = state.stats.today;
+  return today.lift || (today.lift = { waitSum: 0, rides: 0, presenceSum: 0, balks: 0, missedReturns: 0, missedBy: {}, missedVillage: {} });
+}
+
+/**
+ * @param {string} mapId
+ * @param {{sandbox?: boolean, seed?: number}} [opts] seed: procedural map only (random when omitted)
+ */
+export function createState(mapId, { sandbox = false, seed } = {}) {
+  const base = getMap(mapId);
+  if (!base) throw new Error(`Unknown map: ${mapId}`);
+  // procedural map: the seed is part of the state (same seed = same terrain on load), the village depends on it
+  const mapSeed = isProcedural(base) ? normalizeSeed(seed ?? randomSeed()) : null;
+  const map = resolveMap(base, mapSeed);
+  // land ownership (maps with zones, not in sandbox): only the start tiles around the village are owned
+  const zones = initialZones(map, sandbox);
   let nextId = 1;
   const today = 'sunny';
   const forecast = [];
@@ -78,5 +96,7 @@ export function createState(mapId, { sandbox = false } = {}) {
     },
     nextId,
     options: { nightReport: true },
+    ...(mapSeed != null ? { mapSeed } : {}),
+    ...(zones ? { zones } : {}),
   };
 }

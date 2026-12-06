@@ -44,6 +44,7 @@ export default {
 
   // Rapport de nuit : ce dont les skieurs se plaignent
   'econ.complaint.queue': 'Trop d\'attente : {name}',
+  'econ.complaint.missedReturn': 'Pas pu rentrer au village à temps (bloqués par {name}) : navette',
   'econ.complaint.hungry': 'Ils ont faim et rien à manger',
   'econ.complaint.cold': 'Ils ont froid : il manque un endroit pour se réchauffer',
   'econ.complaint.noRental': 'Pas de location de matériel',

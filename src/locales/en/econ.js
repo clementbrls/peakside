@@ -41,6 +41,7 @@ export default {
   'econ.exp.interest': 'Interest',
 
   'econ.complaint.queue': 'Waiting too long: {name}',
+  'econ.complaint.missedReturn': 'Couldn’t get back to the village in time (stuck at {name}): shuttle',
   'econ.complaint.hungry': 'Hungry with nothing to eat',
   'econ.complaint.cold': 'Cold, with nowhere to warm up',
   'econ.complaint.noRental': 'No gear rental',
