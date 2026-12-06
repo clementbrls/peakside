@@ -1,0 +1,130 @@
+# Peakside — Game Design Document
+
+Jeu de gestion **chill** de station de ski, 100 % navigateur, style **low poly pastel**.
+On trace des pistes, on pose des remontées et des bâtiments, des skieurs individuels viennent, skient, mangent, dépensent, et repartent contents… ou pas. Contrairement aux jeux du genre sans économie, **l'argent est central** : chaque installation coûte, rapporte et s'entretient.
+
+Tous les chiffres sont dans `src/config/balance.js` et `src/config/maps.js` (ne jamais coder un chiffre de gameplay en dur ailleurs).
+
+## 1. Boucle de jeu
+
+1. **Construire** (à tout moment, même en pause, construction instantanée) : pistes, remontées, bâtiments, hébergements, décorations.
+2. **Journée** (~4 min à x1, 07:30 → 18:00) : les skieurs arrivent à l'Accueil (8:00–13:00), achètent leur forfait, louent du matériel, prennent un cours, enchaînent remontées et pistes selon leur niveau, mangent/boivent, puis repartent fatigués. Remontées ouvertes 8:30, dernier départ 16:30.
+3. **Nuit** (court fondu) : damage, neige de culture, météo, entretien payé, mensualités de prêt, réputation mise à jour, **rapport du jour** (recettes/dépenses détaillées, satisfaction, top plaintes et compliments, météo des 3 prochains jours), sauvegarde auto.
+4. **Saison** = 30 jours. Calendrier : jour 1 = samedi ; week-ends plus fréquentés ; « Vacances de Noël » (j6–11, ×1.5), « Vacances d'hiver » (j18–24, ×1.6), « Fin de saison » (j27–30, ×0.8, plus chaud). Fin de saison → bilan de saison → intersaison (jeu en pause, construction libre) → bouton « Lancer la saison N+1 » (neige réinitialisée).
+
+Vitesses : pause, x1, x2, x4. Pas de game over : si l'argent passe sous 0, découvert à 2 %/nuit et construction bloquée.
+
+## 2. Cartes (fixes)
+
+| Carte | Taille | Dénivelé | Départ | Marché | Particularité |
+|---|---|---|---|---|---|
+| Le Petit Bois | 384 m | 160 m | 120 k€ | 260/jour | Colline douce, idéale débutants, quelques pentes rouges en haut |
+| Val Mélèze | 512 m | 320 m | 200 k€ | 650/jour | Vallée, deux versants, quelques barres rocheuses |
+| Aiguille Blanche | 704 m | 560 m | 350 k€ | 1200/jour | Pic central, plateau d'altitude, falaises ; télécabine quasi indispensable |
+
+Déblocage : Val Mélèze à ★2 sur Le Petit Bois, Aiguille Blanche à ★3 sur Val Mélèze. Option **Bac à sable** à la création (5 M€, tout débloqué).
+L'Accueil (billetterie + parking) est pré-placé dans le village en bas de chaque carte : point d'arrivée et de départ des skieurs.
+
+## 3. Pistes (tracé par points)
+
+- Outil Piste : clic = point de départ (aimanté à une gare d'arrivée de remontée, à un point d'une piste existante ou à l'Accueil, rayon 18 m), clics successifs vers le bas, la piste est une **spline lissée** (Catmull-Rom) qui suit le terrain. Clic droit / Entrée / double-clic = terminer, Retour arrière = annuler le dernier point, Échap = annuler.
+- Aperçu en direct : ruban coloré par tronçon selon la pente, couleur globale de la piste, longueur, coût, arbres abattus. Montée > 3 % ou pente > 100 % = tronçon rouge invalide.
+- **Difficulté auto** à partir du 85ᵉ centile de pente sur fenêtres de 10 m : ≤ 25 % verte, ≤ 40 % bleue, ≤ 60 % rouge, sinon noire.
+- Largeur 10–50 m (curseur, défaut 20). Coût = 500 + 0,5 €/m² + 30 €/arbre abattu.
+- Édition après coup : sélectionner la piste → poignées déplaçables, largeur, nom, damage on/off, neige de culture (installation 40 €/m), ouvrir/fermer, supprimer (remboursement 50 %).
+- Une piste peut finir sur une autre piste (jonction) ou près d'une gare de départ.
+- Balises latérales low-poly de la couleur de la piste + panneau au départ avec le nom.
+
+## 4. Remontées
+
+| Type | Coût | €/m | Entretien/j | Débit | Vitesse | Long. max | Étoiles | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Tapis roulant | 2,5 k | 30 | 40 | 1/s | 2 m/s | 100 m | 0 | pente ≤ 25 %, débutants |
+| Téléski | 12 k | 55 | 200 | 0,83/s | 4,5 | 700 | 0 | débutants le détestent |
+| Télésiège 2 | 45 k | 130 | 450 | 1/s | 4 | 1200 | ★1 | fermé par tempête |
+| TSD 4 | 150 k | 260 | 1100 | 1,54/s | 7 | 1600 | ★2 | fermé par tempête |
+| TSD 6 | 280 k | 380 | 1900 | 2,3/s | 7 | 2000 | ★3 | fermé par tempête |
+| Télécabine 8 | 480 k | 600 | 3000 | 2,67/s | 9 | 2500 | ★4 | ouvert par tempête, le plus confortable |
+
+Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longueur, pente, garde au sol, coût, arbres). Pylônes générés automatiquement. File d'attente visible en bas ; panneau info : file, attente moyenne, montées du jour, ouvrir/fermer, supprimer (remboursement 50 %).
+
+## 5. Bâtiments & hébergements
+
+| Bâtiment | Coût | Entretien | Capacité | Prix | Effet | Étoiles |
+|---|---|---|---|---|---|---|
+| Café | 10 k | 100 | 10 | 6 € | réchauffe, +3 humeur | 0 |
+| Restaurant | 40 k | 350 | 30 | 18 € | faim, +5 | 0 |
+| Restaurant d'altitude | 110 k | 800 | 40 | 26 € | faim, +10, altitude ≥ 55 % | ★3 |
+| Location de ski | 20 k | 200 | 15 | 22 € | matériel (sinon −10 humeur) | 0 |
+| École de ski | 35 k | 450 | 20 | 45 € | débutants +10, réputation | ★1 |
+
+**Hébergements : construits par des investisseurs, pas par le joueur.** Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients) apparaissent tout seuls quand la station devient attractive. Ils ne coûtent rien au joueur (ni construction, ni entretien), ne sont pas démolissables (« Propriété d'investisseurs ») et il n'y a plus de bouton Hébergements dans la barre d'outils.
+
+| Type | Conditions | Plafond (par étoiles ★1…★5) |
+|---|---|---|
+| Chalet | ★1 et réputation ≥ 40 | 2 / 3 / 4 / 5 / 6 |
+| Hôtel | ★2 et réputation ≥ 50 | 0 / 1 / 2 / 3 / 4 |
+| Palace | ★4 et réputation ≥ 70 | 0 / 0 / 0 / 1 / 2 |
+
+Règles (`INVESTORS` dans balance.js, évaluées chaque nuit après la réputation) : jamais pendant les 5 premiers jours de la 1re saison, au plus un bâtiment tous les 3 jours, 20 % de chance par nuit si la demande est forte (dernière occupation ≥ 40 % ou aucun hébergement), 6 % sinon. L'emplacement est cherché automatiquement en anneau autour de l'Accueil (26 → 250 m), près d'un nœud du réseau, hors pistes/remontées, terrain assez plat, de préférence près du village et des autres hébergements, porte tournée vers l'Accueil. Une annonce (toast + son) et une ligne du rapport de nuit signalent chaque ouverture ; le panneau Station affiche les lits et la condition du prochain investissement.
+
+Placement libre pour les autres bâtiments, rotation par 15°, terrain aplani automatiquement (différence de hauteur ≤ 5 m sous l'emprise). Un bâtiment est desservi s'il est à ≤ 40 m d'un nœud du réseau (piste/remontée/Accueil). Les hébergements font apparaître leurs clients le matin à côté d'eux.
+Décorations (sapin, banc, lampadaire, bonhomme de neige, igloo, fanions) : bonus d'humeur dans un rayon, cumul plafonné.
+
+## 6. Skieurs (individuels)
+
+Chaque skieur : prénom, niveau (débutant 30 %, intermédiaire 40 %, confirmé 20 %, expert 10 %), budget, faim, froid, fatigue, humeur 0–100 (départ 65), couleur de tenue, et une liste de **pensées** (« Trop d'attente au Téléski des Sapins », « Super piste bleue ! », « J'ai faim et pas de resto ici »…). Cliquer un skieur ouvre sa fiche et la caméra peut le suivre.
+
+Comportement : Accueil → forfait (humeur selon prix vs prix juste) → location si besoin → cours si débutant et école → boucle { choisir une remontée/piste adaptée à son niveau, faire la queue, monter, skier } → manger/boire quand le besoin monte → rentrer quand fatigué ou à la fermeture. Choix pondérés par l'adéquation niveau/difficulté, la longueur des files, la nouveauté. Si bloqué (aucune sortie), il redescend à pied lentement (−15 humeur).
+
+## 7. Économie
+
+**Recettes** : forfaits (prix réglable 0–120 €), restauration (multiplicateur 0,6–1,8), location, école, **taxe de séjour** (4 € par client et par nuit, ×(1 + 0,1 × étoiles)). Les clients des hébergements d'investisseurs achètent en plus forfaits et repas comme tout skieur ; il n'y a plus de prix des nuitées ni d'entretien d'hébergement.
+**Dépenses** : construction, entretien quotidien des remontées et bâtiments, damage (0,015 €/m² par nuit), neige de culture (0,012 €/m² par nuit d'utilisation), mensualités de prêt, découvert.
+
+**Fréquentation journalière** :
+```
+offre      = Σ_niveaux part_niveau × (1 − exp(−longueur_adaptée / refLen_carte))   (pistes reliées à l'Accueil uniquement)
+attractivité = offre^0.7 × (0.4 + 0.6·R/100) × (0.75 + 0.25·services)
+prix juste = 12 + 30·offre + 6·étoiles
+facteurPrix = min(1.6, (prixJuste / prix)^1.3)
+visiteurs  = marché × (0.1 + 0.9·attractivité) × facteurPrix × météo × neige × calendrier × bruit(0.92–1.08)
+           + clients des hébergements = min(lits × occupation, 25 % du marché), occupation = (0.15 + 0.55·attractivité) × min(1, calendrier)
+```
+Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
+
+**Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,12 chaque nuit.
+**Étoiles** (0–5) : seuils par carte combinant réputation, km de pistes reliées et record de visiteurs. Elles débloquent remontées/bâtiments.
+
+**Banque** : prêts 50 k / 150 k / 400 k / 1 M, plafond d'endettement 100 k + 150 k par étoile, 10 % d'intérêts fixes, remboursés en 45 jours (prélèvement nocturne), remboursement anticipé possible.
+
+**Objectifs** (missions avec primes, ×1 / ×1,5 / ×2,5 selon la carte) : première piste, première remontée, premier jour, premier café/resto, 3 couleurs, location, X visiteurs, école, télésiège, saison bénéficiaire, journée à 75 % de satisfaction, neige de culture, premier investisseur attiré, Y visiteurs, rembourser un prêt, ★2–★5. Ils servent de tutoriel doux.
+
+### Repères d'équilibrage (à vérifier avec `tools/balance-sim.mjs`)
+- Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 60–110 visiteurs/jour, bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
+- Station moyenne (Val Mélèze, saison 3–4) : ~500 visiteurs/jour, ~25 k€ de recettes/jour, ~10 k€ de charges/jour.
+- Hébergements d'investisseurs : revenus liés (taxe + forfaits/repas des clients logés) ≤ ~25 % des recettes à ★4 ; un bonus agréable, pas la source principale.
+- Un investissement « normal » doit être amorti en **1 à 3 saisons** ; (l'hôtel est offert par les investisseurs). Jamais d'argent infini trop tôt : la saison 5+ doit toujours proposer un gros objectif (TSD6, télécabine).
+
+## 8. Météo & neige
+
+Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévisions à 3 jours. Température de base selon l'avancée de la saison (−3 → −10 → +1 °C), bruit ±3, −0,6 °C/100 m d'altitude. Neige : +12–28 cm (neige), +28–50 cm (tempête), fonte 2 cm/°C au-dessus de 0. Lendemain de chute = « jour de poudreuse » (+15 % visiteurs). Piste < 35 cm = qualité limitée, < 15 cm = fermée. Tempête : télésièges fermés, visiteurs ×0,5. Effets visuels : flocons, ciel, brouillard, soleil qui se lève et se couche (dégradés roses/oranges).
+
+## 9. Interface
+
+- Barre du haut : argent (+ variation du jour), date (Saison 2 · Jour 12 · Sam · 10:45 · Vacances de Noël), visiteurs présents/du jour, étoiles + réputation, météo + température, vitesses.
+- Barre d'outils en bas : Sélection, Pistes, Remontées, Bâtiments, Hébergements, Décor, Démolir | Calques (pente, neige) | Station (stats, objectifs), Finances (prix, graphiques), Banque, Menu (sauvegarder, charger, paramètres).
+- Panneaux d'info contextuels, toasts de notification, rapport de nuit (désactivable), bilan de saison.
+- Menu principal : Nouvelle partie (choix carte + bac à sable), Continuer, Charger, Paramètres (langue FR/EN, qualité, volumes), Crédits.
+- Mobile : contrôles tactiles basiques (1 doigt = déplacer, 2 doigts = zoom/rotation, tap = sélectionner), UI qui s'adapte ; la compatibilité complète viendra plus tard.
+
+## 10. Audio (100 % généré, pas de fichiers)
+
+- Musique chill procédurale (WebAudio) : progressions d'accords jazzy douces (pad + piano électrique + basse ronde + batterie lo-fi feutrée + craquements vinyle), mélodie pentatonique aléatoire, change d'ambiance jour/soir.
+- Ambiance : vent filtré (plus fort en tempête), légère rumeur de foule proportionnelle aux skieurs proches de la caméra, cloche de remontée.
+- Effets : clics UI, pose de construction, caisse enregistreuse (mission/recette), erreur.
+- Volumes séparés musique / effets / ambiance.
+
+## 11. Sauvegarde
+
+Auto chaque nuit (emplacement « auto ») + 3 emplacements manuels dans `localStorage`, export/import en fichier `.json`. Progression des étoiles par carte gardée à part (déblocages). Langue, qualité et volumes persistés.

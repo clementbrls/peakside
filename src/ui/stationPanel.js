@@ -1,0 +1,196 @@
+// Station dock panel: stars & next-star requirements, missions, key stats, top complaints/compliments.
+import { el, clear, fmtMoney, fmtNumber } from './dom.js';
+import { icon, starIcon } from './icons.js';
+import { kv, section, progressRow, bar, fmtKm, fmtPct, topFeedback, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { t } from '../core/i18n.js';
+import { LIFTS, BUILDINGS } from '../config/balance.js';
+import { computeAdvice, adviceText } from '../sim/advice.js';
+
+const REFRESH = 1;
+
+export class StationPanel {
+  /** @param {object} game @param {HTMLElement} body */
+  constructor(game, body) {
+    this.game = game;
+    this.body = body;
+    this._acc = REFRESH;
+    this._missionSig = '';
+    this._fbSig = '';
+    this._build();
+  }
+
+  static titleKey() { return 'ui.panel.station'; }
+
+  _build() {
+    // --- stars
+    this.starsRow = el('div', { class: 'stars-big' });
+    this.repLine = el('div', { class: 'rep-line' });
+    this.starTarget = el('div', { class: 'star-target' });
+    this.pRep = progressRow('');
+    this.pKm = progressRow('');
+    this.pVis = progressRow('');
+    this.maxNote = el('div', { class: 'hint', text: t('panel.station.maxStars') });
+    this.maxNote.hidden = true;
+    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.maxNote);
+    this.body.append(el('div', { class: 'stars-card' }, [this.starsRow, this.repLine]), this.starTarget);
+
+    // --- key stats
+    this.kmChips = DIFF_IDS.map((id, i) => {
+      const val = el('b', { text: '0' });
+      return { root: el('div', { class: 'km-chip', style: { '--c': PISTE_COLORS[i] } }, [el('i'), el('span', { text: t(`panel.diff.${id}`) }), val]), val };
+    });
+    this.kKm = kv(t('panel.station.kmTotal'), { className: 'strong' });
+    this.kPistes = kv(t('panel.station.pistes'));
+    this.kLifts = kv(t('panel.station.lifts'));
+    this.kThr = kv(t('panel.station.throughput'));
+    this.kBld = kv(t('panel.station.buildings'));
+    this.kBeds = kv(t('panel.station.lodging'));
+    this.investNote = el('div', { class: 'hint' });
+    this.kVis = kv(t('panel.station.visitorsToday'));
+    this.kBest = kv(t('panel.station.bestDay'));
+    this.moodWrap = el('span', { class: 'mood-inline' });
+    this.kMood = kv(t('panel.station.mood'));
+    this.body.append(section(t('panel.station.stats'), [
+      el('div', { class: 'km-chips' }, this.kmChips.map((c) => c.root)),
+      this.investNote,
+      el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kVis.root, this.kBest.root, this.kMood.root]),
+    ]));
+
+    // --- advice
+    this.adviceBox = el('ul', { class: 'advice-list' });
+    this.body.append(section(t('panel.station.advice'), this.adviceBox));
+
+    // --- missions
+    this.missionsBox = el('div', { class: 'missions' });
+    this.missionTitle = el('div', { class: 'sec-title' });
+    this.body.append(el('div', { class: 'sec' }, [this.missionTitle, this.missionsBox]));
+
+    // --- feedback
+    this.fbBox = el('div', { class: 'fb-cols' });
+    this.body.append(section(t('panel.station.feedback'), this.fbBox));
+  }
+
+  _kmArr() {
+    const c = this.game.graph?.connectedPisteLength?.();
+    return c && c.length >= 4 ? c : [0, 0, 0, 0];
+  }
+
+  _renderMissions(list) {
+    clear(this.missionsBox);
+    const pending = list.filter((m) => !m.done).sort((a, b) => b.progress - a.progress);
+    const done = list.filter((m) => m.done);
+    for (const m of pending) {
+      const b = bar({ className: 'thin', color: '#7fa3ff' });
+      b.set(m.progress);
+      this.missionsBox.append(el('div', { class: 'mission' }, [
+        el('div', { class: 'mission-top' }, [
+          el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) }),
+          m.reward > 0 ? el('span', { class: 'mission-reward', text: `+${fmtMoney(m.reward)}` }) : null,
+        ]),
+        el('div', { class: 'mission-hint', text: t(m.hintKey, m.labelParams) }),
+        b.root,
+      ]));
+    }
+    if (done.length) {
+      const d = el('details', { class: 'missions-done-box' }, [
+        el('summary', { text: t('panel.station.doneMissions', { n: done.length }) }),
+        ...done.map((m) => el('div', { class: 'mission done' }, [el('span', { class: 'ck', html: icon('check', 15) }), el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) })])),
+      ]);
+      if (this._doneOpen) d.open = true;
+      d.addEventListener('toggle', () => { this._doneOpen = d.open; });
+      this.missionsBox.append(d);
+    }
+    if (!list.length) this.missionsBox.append(el('div', { class: 'dim', text: t('panel.station.noMissions') }));
+  }
+
+  _renderFeedback(bad, good) {
+    clear(this.fbBox);
+    const col = (title, list, tone, empty) => el('div', { class: `fbox ${tone}` }, [
+      el('div', { class: 'sec-title', text: title }),
+      ...(list.length ? list.map((e) => el('div', { class: 'frow' }, [el('span', { text: e.text }), el('b', { class: 'count', text: `\u00d7${e.count}` })])) : [el('div', { class: 'dim', text: empty })]),
+    ]);
+    this.fbBox.append(col(t('panel.report.complaints'), bad, 'bad', t('panel.report.noComplaints')), col(t('panel.report.compliments'), good, 'good', t('panel.report.noCompliments')));
+  }
+
+  update(dt) {
+    this._acc += dt;
+    if (this._acc < REFRESH) return;
+    this._acc = 0;
+    const g = this.game, s = g.state;
+
+    // stars
+    const stars = s.stars | 0;
+    const sh = Array.from({ length: 5 }, (_, i) => starIcon(i < stars, 30)).join('');
+    if (this._starsHtml !== sh) { this._starsHtml = sh; this.starsRow.innerHTML = sh; }
+    const rep = `${t('panel.station.reputation')} ${Math.round(s.reputation)}%`;
+    if (this.repLine.textContent !== rep) this.repLine.textContent = rep;
+    // shared with the objective card (objectives.starGauges)
+    const sg = g.objectives?.starGauges?.();
+    const next = sg?.next;
+    this.starTarget.classList.toggle('maxed', !next);
+    this.maxNote.hidden = !!next;
+    for (const p of [this.pRep, this.pKm, this.pVis]) p.root.hidden = !next;
+    if (next) {
+      const ok = '#7cc9a0', todo = '#7fa3ff';
+      const [gRep, gKm, gVis] = sg.gauges;
+      this.pRep.lab.textContent = t('panel.station.req.rep');
+      this.pRep.set(t('mission.stars.reputation', { value: Math.round(gRep.value), target: gRep.target }), gRep.ratio, gRep.ok ? ok : todo);
+      this.pKm.lab.textContent = t('panel.station.req.km');
+      this.pKm.set(t('mission.stars.km', { value: gKm.value.toFixed(1).replace('.', ','), target: String(gKm.target).replace('.', ',') }), gKm.ratio, gKm.ok ? ok : todo);
+      this.pVis.lab.textContent = t('panel.station.req.visitors');
+      this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? ok : todo);
+    }
+
+    // stats
+    const km = this._kmArr();
+    let total = 0;
+    km.forEach((m, i) => { total += m; this.kmChips[i].val.textContent = fmtKm(m / 1000); });
+    this.kKm.set(fmtKm(total / 1000));
+    this.kPistes.set(String(s.pistes.length));
+    let thr = 0;
+    for (const l of s.lifts) { const d = LIFTS[l.type]; if (d && l.open !== false) thr += (d.seats / d.interval) * 3600; }
+    this.kLifts.set(String(s.lifts.length));
+    this.kThr.set(t('panel.station.perHour', { n: fmtNumber(Math.round(thr)) }));
+    this.kBld.set(String(s.buildings.filter((b) => b.type !== 'home' && BUILDINGS[b.type]).length));
+    const inv = g.economy?.investors?.status?.();
+    this.kBeds.set(inv ? t('panel.station.lodgingVal', { n: fmtNumber(inv.beds) }) : '—');
+    if (inv) {
+      const nx = inv.next;
+      const txt = nx.kind === 'req' ? t('panel.station.nextInvest', { type: t(`building.name.${nx.type}`).toLowerCase(), stars: nx.stars, rep: nx.rep })
+        : nx.kind === 'cap' ? t('panel.station.investCap') : t('panel.station.investWatching');
+      if (this.investNote.textContent !== txt) this.investNote.textContent = txt;
+    }
+    this.kVis.set(fmtNumber(s.stats.today.visitors));
+    this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, s.stats.today.visitors)));
+    const td = s.stats.today;
+    this.kMood.set(td.moodCount > 0 ? fmtPct(td.moodSum / td.moodCount / 100) : '\u2014');
+
+    // advice (from today's complaints + network state)
+    const adv = computeAdvice(g, { limit: 4 });
+    const asig = adv.map((x) => x.id + JSON.stringify(x.params)).join('|') + t('panel.station.advice');
+    if (asig !== this._advSig) {
+      this._advSig = asig;
+      clear(this.adviceBox);
+      for (const x of adv) this.adviceBox.append(el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: x.kind === 'good' ? '✓' : '!' }), el('span', { text: adviceText(x) })]));
+    }
+
+    // missions (rebuilt only when something changed)
+    const list = g.objectives?.missions?.() || [];
+    const sig = list.map((m) => `${m.done ? 1 : 0}${Math.round(m.progress * 20)}`).join('');
+    if (sig !== this._missionSig) {
+      this._missionSig = sig;
+      this._renderMissions(list);
+    }
+    const doneN = list.filter((m) => m.done).length;
+    const mt = `${t('mission.title')} \u00b7 ${doneN}/${list.length}`;
+    if (this.missionTitle.textContent !== mt) this.missionTitle.textContent = mt;
+
+    // feedback
+    const bad = topFeedback(g, 'complaint', td.complaints, 4);
+    const good = topFeedback(g, 'compliment', td.compliments, 3);
+    const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
+    if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
+  }
+
+  dispose() {}
+}

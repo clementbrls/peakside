@@ -1,0 +1,257 @@
+# Peakside — Technical Architecture & Module Contracts
+
+Read `docs/GDD.md` first (game rules, in French). All gameplay numbers live in `src/config/balance.js` and `src/config/maps.js` — import them, never hard-code gameplay numbers.
+
+## Stack & conventions
+
+- **Vite** + **vanilla JavaScript ES modules** (no TypeScript, no framework). JSDoc on public functions.
+- **three** (npm, latest r17x) for rendering. `@fontsource/nunito` for the UI font. No other runtime dependencies.
+- `vite.config.js` uses `base: './'` so `dist/` works from any folder.
+- World units = meters. x,z ∈ [0, map.size], y up, y = 0 is the village floor.
+- One shared runtime context object `game` (see below) passed to every system constructor.
+- Files are **owned by one module/agent**. Never edit a file you don't own; if you need something from another module, use its documented API or the event bus. If an API you need is missing, add a clearly marked `// TODO(contract):` and work around it.
+- **Performance rules**: no allocations in per-frame hot loops (reuse `Vector3`/`Matrix4` scratch objects); use `InstancedMesh` for anything repeated (trees, skiers, chairs, pylons, piste poles, decorations); `MeshLambertMaterial` with `flatShading: true` and vertex colors for the low-poly look; dispose geometries/materials when removing objects; target 60 fps on a mid laptop with 800 skiers.
+- Low-poly pastel palette (use these CSS vars / hex values):
+  snow `#f4f7fb`, snow shade `#dfe7f3`, rock `#8f90a6`, fir dark `#3f6e5a`, fir light `#5b8c6e`, trunk `#7a5a48`,
+  piste green `#5cb85c`, blue `#4a86e8`, red `#e05a5a`, black `#2b2b33`, wood `#b07a52`, roof `#c4574f`, UI accent `#6c8cff`, UI bg `rgba(255,255,255,0.82)`.
+- UI text always through `t(key, params)` from `src/core/i18n.js`. Each module ships its own strings in `src/locales/fr/<module>.js` and `src/locales/en/<module>.js` (default export = flat object of `key: string`); `i18n.js` merges them with `import.meta.glob('../locales/*/*.js', { eager: true })`. Keys are namespaced: `piste.*`, `lift.*`, `building.*`, `ui.*`, `skier.*`, `econ.*`, `weather.*`, `mission.*`, `map.*`, `audio.*`.
+
+## Folder layout & ownership
+
+```
+index.html, package.json, vite.config.js                  [foundation]
+src/main.js                                               [foundation]  bootstrap, menu -> game, main loop
+src/config/balance.js, maps.js                            [lead — read only for agents]
+src/core/events.js     tiny event bus                     [foundation]
+src/core/rng.js        mulberry32 + simplex2D noise       [foundation]
+src/core/i18n.js                                          [foundation]
+src/core/state.js      createState(mapId, opts)           [foundation]
+src/core/clock.js      time of day, speed, day/night      [foundation]
+src/core/save.js       slots, autosave, export/import     [ui]
+src/core/game.js       createGame(): builds the context   [foundation] (systems registered here)
+src/world/terrain.js   heightmap, mesh, sampling, raycast [foundation]
+src/world/trees.js     instanced firs, removal            [foundation]
+src/world/scenery.js   sky, lights, fog, snowfall, daynight [foundation]
+src/input/camera.js    RTS camera mouse+touch+keys        [foundation]
+src/input/tools.js     ToolManager (register/activate)    [foundation]
+src/input/tools/pisteTool.js                              [pistes]
+src/input/tools/liftTool.js                               [lifts]
+src/input/tools/buildTool.js   (buildings+lodging+decor)  [buildings]
+src/input/tools/selectTool.js, demolishTool.js            [foundation] (delegate to systems via pick())
+src/entities/meshes.js shared low-poly geometry factories [buildings] (skier mesh: [sim])
+src/entities/pistes.js                                    [pistes]
+src/entities/lifts.js                                     [lifts]
+src/entities/buildings.js, decorations.js                 [buildings]
+src/sim/economy.js, weather.js, objectives.js, demand.js  [economy] (demand.js = pure functions, Node-compatible)
+src/sim/graph.js, skiers.js, simulation.js                [sim]
+src/audio/audio.js, music.js, sfx.js                      [audio]
+src/ui/*.js, src/ui/style.css                             [foundation creates hud/toolbar shell; ui agent owns the rest]
+src/locales/{fr,en}/<module>.js                           [each module its own]
+tools/balance-sim.mjs                                     [economy]
+```
+
+## The `game` context
+
+```js
+game = {
+  state,            // serializable GameState (below) — the ONLY thing saved
+  map,              // map definition from maps.js
+  events,           // EventBus
+  renderer, scene, camera, cameraCtl,
+  quality,          // QUALITY_PRESETS entry
+  clock,            // Clock
+  terrain, trees, scenery,
+  pistes, lifts, buildings, decorations,   // entity systems
+  graph, skiers, simulation,               // sim
+  economy, weather, objectives,            // management
+  audio, ui, tools,
+  rng,              // seeded RNG for gameplay randomness
+}
+```
+
+Every system is a class `new XSystem(game)` with optional methods, called by `game.js` / `main.js`:
+- `init()` — create meshes etc. (after terrain exists)
+- `rebuildFromState()` — rebuild everything from `game.state` (on load)
+- `update(dt, simDt)` — per frame. `dt` = real seconds (clamped to 0.1), `simDt` = dt × speed (0 when paused). Animations that should freeze in pause use simDt.
+- `dispose()`
+
+Order in the main loop: clock → weather → simulation (spawns) → lifts → skiers → buildings → scenery → cameraCtl → tools → ui → audio → render.
+
+## GameState (serializable, plain JSON)
+
+```js
+{
+  version: 1,
+  mapId: 'petitbois', sandbox: false,
+  money: 120000,
+  time: { season: 1, day: 1, minutes: 450, speed: 1, phase: 'day' /* 'day'|'night'|'offseason' */ },
+  prices: { ticket: 25, foodMult: 1, lodgingMult: 1 },
+  reputation: 40, stars: 0,
+  weather: { today: 'sunny', forecast: ['cloudy','snow','sunny'], tempBase: -3, freshSnowCm: 0, villageDepthCm: 45 },
+  pistes: [ { id, name, points: [{x,z}], width, groom: true, snowmaking: false, open: true, quality: 1, snowDepth: 45 } ],
+  lifts: [ { id, name, type, a: {x,z}, b: {x,z}, open: true } ],
+  buildings: [ { id, type, x, z, rot, open: true } ],          // includes the pre-placed 'home'
+  decorations: [ { id, type, x, z, rot } ],
+  terrainEdits: [ { x, z, w, d, rot, h } ],                    // flatten ops, replayed in order on load
+  removedTrees: [ /* tree indices */ ],
+  loans: [ { id, principal, remaining, dailyPayment, daysLeft } ],
+  missions: { /* id: true */ },
+  stats: {
+    today: { visitors: 0, revenue: {ticket,food,rental,school,lodging,grant}, expenses: {build,liftUpkeep,buildingUpkeep,grooming,snowmaking,loan,interest}, moodSum: 0, moodCount: 0, complaints: {}, compliments: {} },
+    history: [ { season, day, visitors, revenue, expenses, net, mood } ],
+    seasonNet: 0, bestDayVisitors: 0,
+  },
+  nextId: 1,
+  options: { nightReport: true },
+}
+```
+`createState(mapId, {sandbox})` in `core/state.js` builds it (money from map or SANDBOX, home building from `map.home`, 3-day forecast).
+Runtime-only data (meshes, graph, agents, queues, per-piste polylines) is never stored in state.
+Ids: `state.nextId++`. Names: auto-generated from name lists in the module's locale (e.g. "Piste des Mélèzes", "Téléski du Col"), editable.
+
+## Event bus (`core/events.js`)
+
+`events.on(name, fn) → off()`, `events.emit(name, payload)`. Standard events:
+
+| event | payload | emitted by |
+|---|---|---|
+| `pistes:changed`, `lifts:changed`, `buildings:changed`, `decorations:changed` | `{id}` | entity systems after add/edit/remove |
+| `network:rebuilt` | — | graph |
+| `money:changed` | `{money, delta, category}` | economy |
+| `time:hour` | `{hour}` | clock |
+| `day:start` | `{season, day}` | simulation (after demand computed) |
+| `lifts:closing` | — | clock at LAST_RIDE |
+| `day:end` | — | clock at DAY_END → simulation runs night |
+| `night:report` | report object | economy |
+| `season:end` | season summary | simulation |
+| `select` | `{kind: 'piste'|'lift'|'building'|'decoration'|'skier', id}` or `null` | tools/selectTool |
+| `toast` | `{text, kind: 'info'|'good'|'bad'|'money'}` | anyone |
+| `mission:done` | `{id, reward}` | objectives |
+| `stars:changed` | `{stars}` | objectives |
+| `tool:changed` | `{id}` | ToolManager |
+| `sfx` | `{name}` (`click`,`build`,`cash`,`error`,`bell`,`demolish`) | anyone (audio listens) |
+| `game:loaded` | — | main after rebuildFromState |
+
+## Core APIs
+
+### Terrain (`world/terrain.js`) — `game.terrain`
+- `heightAt(x, z)` bilinear on the heightmap (fast, used a lot).
+- `normalAt(x, z, outVec3)`, `slopeAt(x, z)` → rise/run (≥0).
+- `raycast(raycaster)` → `{x,y,z}` or `null` — heightfield ray-march + bisection (do NOT raycast the mesh).
+- `flatten({x,z,w,d,rot,h})` — set heights under the rotated rectangle (with 3 m smooth falloff) to `h`, update mesh + colors, push nothing to state (caller does).
+- `averageHeight(x,z,w,d,rot)`, `heightRange(x,z,w,d,rot)` → `{min,max}`.
+- `size`, `cell`, `maxHeight`, `isInside(x,z, margin)`.
+- `setOverlay('none'|'slope'|'snow')` — vertex-color overlay.
+- Mesh: single indexed BufferGeometry, Lambert flatShading, vertex colors (snow, rock on slopes > 45°, slight blue in shade). Receives shadows.
+
+### Trees (`world/trees.js`) — `game.trees`
+- Deterministic placement from map seed + density (skips village area, steep rock, map edge). Up to ~12k instances, 2 variants (fir tall/short).
+- `removeInPolyline(points[{x,z}], halfWidth)` → count removed; `removeInRect(x,z,w,d,rot)`; `removeInSegment(ax,az,bx,bz,halfWidth)`; `countIn…` versions (no removal, for cost previews). Removal appends to `state.removedTrees` and compacts the InstancedMesh.
+- `rebuildFromState()` re-applies `state.removedTrees`.
+
+### Clock (`core/clock.js`) — `game.clock`
+- `minutes`, `hour`, `speed`, `paused`, `phase`, `formatTime()`, `dayOfWeek()`, `period()` (calendar period id or null).
+- `setSpeed(i)`, `togglePause()`. Drives `state.time`. Emits `time:hour`, `lifts:closing`, `day:end`. During `night` the clock waits for `simulation.startNextDay()`.
+- `liftsOpen()`, `boardingAllowed()`, `daylight()` 0..1 for scenery.
+
+### ToolManager (`input/tools.js`) — `game.tools`
+- `register(id, toolInstance)`; tool interface: `{ activate(opts), deactivate(), onPointerMove(hit, ev), onPointerDown(hit, ev), onPointerUp(hit, ev), onKey(ev), update(dt) }` where `hit = {x,y,z}|null` terrain hit.
+- `activate(id, opts)`, `active`. Handles pointer events on the canvas, distinguishes camera drags from clicks (move < 6 px = click), right-click = cancel/finish per tool. Esc → select tool.
+- `pick(ev)` → `{kind, id}` | null by asking each system: `system.pick(raycaster)` returns `{id, distance}`|null (pistes, lifts, buildings, decorations, skiers).
+- Tool ids: `select`, `piste`, `lift`, `building`, `lodging`, `decoration`, `demolish`.
+
+## Entity system contracts
+
+### Pistes (`entities/pistes.js`) — `game.pistes`
+- `preview(points, width)` → `{ valid, reason, length, difficulty (0..3), segmentDifficulties[], cost, trees, polyline }` (no state change).
+- `create(points, width)` → id (spends via economy, removes trees, emits `pistes:changed`, `sfx build`).
+- `update(id, patch)` (points/width/name/groom/snowmaking/open; snowmaking toggle on first time charges install cost), `remove(id)` (refund 50 % of build cost).
+- Runtime per piste: `getRuntime(id)` → `{ polyline: Float32Array xyz (sampled every 2 m), cumLen: Float32Array, length, difficulty, area }`.
+- `sampleAt(id, s, outPos, outDir)` — position at distance s along the centerline (y from polyline), direction tangent.
+- `nearestPoint(x, z, maxDist)` → `{pisteId, s, x, z, dist}` | null (for snapping & junctions).
+- `difficultyColor(d)`; ribbon mesh slightly above terrain (`polygonOffset`), colored border poles (instanced), start sign.
+- Quality/snow are updated by weather (state fields) and by `recordPass(id)` (skiers call it at end of run).
+
+### Lifts (`entities/lifts.js`) — `game.lifts`
+- `preview(type, a, b)` → `{ valid, reason, length, rise, slope, cost, trees }`; `create(type, a, b)` → id; `update(id, patch)`; `remove(id)`.
+- Runtime: `getRuntime(id)` → `{ type, def, ax,ay,az, bx,by,bz, length, rideTime, queue: [] }` where ay/by are station heights.
+- Queue API (owned by lifts): `enqueue(liftId, skier)`, `queueLength(liftId)`, `estimatedWait(liftId)`. Every `def.interval` sim-seconds while `clock.boardingAllowed()` and lift open (and not wind-closed), up to `def.seats` skiers are shifted from the queue and `game.skiers.onBoard(skier, liftId)` is called.
+- `positionAt(liftId, d, out)` → point on cable at distance d from bottom minus seat drop (for riders); `queueSpot(liftId, index, out)` → where the i-th queued skier stands (zig-zag line behind the bottom station).
+- Visuals: stations (bottom/top), pylons every ~40–60 m following terrain + clearance, cable lines, carriers moving continuously (InstancedMesh per carrier style), T-bars for tbar, belt for carpet.
+- Stats per lift (runtime): `ridesToday`, `waitSum`, `waitCount`.
+
+### Buildings (`entities/buildings.js`) — `game.buildings`
+- `preview(type, x, z, rot)` → `{ valid, reason, cost, h }` (footprint height range, overlap with pistes/lifts/buildings, inside map, stars, unique home, summit altitude rule).
+- `create(type, x, z, rot)` → id (flattens terrain + pushes `state.terrainEdits`, removes trees), `update`, `remove` (home can't be removed).
+- `doorPosition(id, out)`; `tryEnter(id)` → boolean (capacity), `leave(id)`; `servicesSummary()` → `{food, cafe, rental, school}` counts of open & connected buildings.
+- Runtime stats: `visitsToday`, `revenueToday`.
+- Meshes: procedural low-poly (wood chalet walls, red/grey roofs with snow caps, windows warm-lit at night via emissive) built in `entities/meshes.js`.
+### Decorations (`entities/decorations.js`) — `game.decorations`
+- `create(type, x, z, rot)`, `remove(id)`, `moodBonusAt(x, z)` (sum within radius, capped).
+
+## Sim contracts
+
+### Graph (`sim/graph.js`) — `game.graph`
+Rebuilt (debounced 100 ms) on any `*:changed` event. Nodes: home, lift bottoms/tops, piste starts/ends, junctions (piste start/end snapped onto another piste's middle splits that piste into segments), building access. Edges: `piste` (from start/junction down to next junction/end; `{pisteId, s0, s1, difficulty}`), `lift` (bottom→top), `walk` (nodes within `WALK_LINK_RADIUS`, home within `HOME_WALK_RADIUS`, buildings within `BUILDING_ACCESS_RADIUS`).
+- Precomputed route tables (Dijkstra on reversed graph with time costs): `routeTo('home' | 'food' | 'cafe' | 'rental' | 'school')` → `{dist: Float32Array, next: Int32Array (edge index)}`.
+- `outgoing(nodeId)` → edge indices; `liftFitness(liftEdge, level)` → best FIT reachable downhill from its top.
+- `connectedPisteLength()` → `[green, blue, red, black]` meters reachable from home (used by demand + stars).
+- `isConnected(kind, id)` for UI warnings ("piste non desservie").
+
+### Skiers (`sim/skiers.js`) — `game.skiers`
+- Pool of agent objects (reused). State machine: `arriving → ticket → rental → lesson → choose → walk → queue → ride → ski → eat → leaving → gone`, plus `stuck`.
+- Rendering: one InstancedMesh (≈40–60 tris low-poly skier, per-instance jacket color) + simple sway animation; riders sit at `lifts.positionAt`. Max visible agents = `quality.maxAgents`; extra visitors are "virtual" (they pay + count with the average mood of real agents).
+- `spawn(origin, opts)`, `onBoard(skier, liftId)`, `pick(raycaster)`, `get(id)` for the info panel (name, level, mood, needs, thoughts[]), `follow(id)`.
+- Thoughts aggregate into `state.stats.today.complaints/compliments` (`key → count`), keys like `queue:<liftId>`, `hungry`, `noRental`, `tooHard`, `greatPiste:<id>`, `expensiveTicket`, `cheapTicket`, `stuck`, `badSnow`.
+
+### Simulation (`sim/simulation.js`) — `game.simulation`
+- Morning: `economy.computeDayDemand()` → visitors count + arrival schedule (per-minute rates); spawns at home and lodging buildings.
+- At `day:end`: wait until skiers gone (force-despawn at 18:00), then night: `weather.night()`, `economy.night()`, `objectives.check()`, autosave (`ui/save`), emit `night:report`, then UI calls `simulation.startNextDay()`; day 30 → `season:end`, phase `offseason`, `simulation.startNextSeason()`.
+
+### Economy (`sim/economy.js` + pure `sim/demand.js`) — `game.economy`
+- `canAfford(cost)`, `spend(cost, category) → bool` (false + toast + sfx error if not affordable; sandbox never blocks), `earn(amount, category)`.
+- `computeDayDemand()` uses pure `computeDemand(input, balance, map, rng)` from `demand.js` (input = plain numbers: connected lengths, reputation, stars, services, prices, weather, avg snow depth, calendar factor, lodging beds) → `{ visitors, attract, offer, pref, priceFactor, lodgingGuests, occupancy }`.
+- `fairTicketPrice()`, `night()` (upkeep, grooming, snowmaking, loans, overdraft, reputation, history), `takeLoan(amount)`, `repayLoan(id)`, `maxDebt()`.
+### Weather (`sim/weather.js`) — `game.weather`
+- `today`, `forecast`, `temperature(altitudeY)`, `isStorm()`, `windClosed(liftType)`, `night()` (advance Markov, snowfall, melt, snowmaking, grooming → piste depth/quality).
+### Objectives (`sim/objectives.js`) — `game.objectives`
+- `check()` after relevant events; `missions()` list with progress; `computeStars()`; global unlock progress in `localStorage['peakside.progress']` = `{ mapId: bestStars }`.
+
+## UI (`src/ui/`)
+- DOM overlay above the canvas (`#ui`), CSS in `src/ui/style.css`, rounded frosted panels, Nunito font, inline SVG icons.
+- Foundation creates: `hud.js` (top bar), `toolbar.js` (bottom bar with tool buttons + submenus driven by `LIFT_ORDER`, `BUILDING_ORDER`, `LODGING_ORDER`, `DECORATIONS`), `toast.js`. Generic helpers in `ui/dom.js` (`el(tag, attrs, children)`, `panel(title)`, `fmtMoney`).
+- UI agent adds: `infoPanel.js` (selected piste/lift/building/skier), `reportModal.js` (night + season), `financePanel.js` (prices sliders with fair price hint, 30-day chart on canvas), `bankPanel.js`, `stationPanel.js` (stats + missions + stars), `menu.js` (main menu, map select w/ locks, load/save slots, settings: language, quality, volumes, night report toggle), `save.js`.
+- Responsive: under 760 px width the toolbar becomes a scrollable row, panels become bottom sheets.
+
+## Contract amendments (after phase 1 — these override anything above)
+
+1. **Entity systems per-frame hook is `tick(dt, simDt)`**, not `update` (pistes, lifts, buildings, decorations use `update(id, patch)` for data edits). All other systems keep `update(dt, simDt)`.
+2. **ToolManager**: `onPointerDown` then `onPointerUp` fire only on a confirmed click (< 6 px). `ev.button` 0 = left, 2 = right. Hover = `onPointerMove` (mouse only). `tools.active` is a string id. Esc goes to `tool.onKey(ev)` first; if the tool returns nothing truthy, falls back to select.
+3. **BuildTool**: `new BuildTool(game, kind)` registered 3× as `building`, `lodging`, `decoration`; `activate({type})`.
+4. **`game.rng`** is callable `rng()` with `.range(a,b) .int(a,b) .pick(arr) .gaussian() .lognormal(mu,sigma) .chance(p)`.
+5. **Clock**: `setSpeed(i)` takes an index into `TIME.SPEEDS`; `state.time.speed` = index, `clock.speed` = multiplier. `clock.hold` (bool) freezes time for modals. `clock.beginDay()` starts a day (simulation.startNextDay must call it). `clock.calendarFactor()`.
+6. **Terrain**: `heightAt` interpolates on the mesh triangulation (exact surface). `terrain.version` increments on change; event `terrain:changed`. Rotation convention = three.js `rotation.y`.
+7. **HUD** reads `game.skiers.presentCount()`. Toolbar emits `ui:open` with `{panel: 'station'|'finances'|'bank'|'menu'}`. `game.ui.registerPanel(id, fn)` exists in `ui/ui.js`.
+8. Extra events: `speed:changed`, `overlay:changed`, `trees:changed`, `hover`, `game:quit`, `weather:changed`.
+9. **Economy** (implemented): revenue is booked by whoever causes it: `economy.earn(amount, 'ticket'|'food'|'rental'|'school')` (skiers/buildings). `computeDayDemand()` returns `{visitors (total incl. lodging guests), lodgingGuests, homeVisitors, ...}`; nothing spawns if no piste is connected. Night order: `weather.night()` THEN `economy.night()`; `economy.night()` itself runs `objectives.check()`, emits `night:report` and resets `stats.today`. Extra APIs: `economy.todayNet() totalDebt() repayCost(id)`, `weather.isPowderDay() avgOpenDepth() lastNight`, `objectives.missions()` → `{id, done, progress, reward, labelKey, hintKey, labelParams}`, `objectives.nextStarTarget()`, exported `loadProgress, saveBestStars, isMapUnlocked`. Pistes get a state field `autoClosed`.
+10. **Audio** (implemented): plays on `sfx` events; installs its own first-gesture unlock. `audio.setVolume/getVolume/setMuted/isMuted`.
+11. **Investors** (`src/sim/investors.js`, `economy.investors`): lodging (chalet/hotel/palace) is built only by investors during `economy.night()` (after the reputation update); `buildings.create(type,x,z,rot,{investor:true})` skips stars/cost/payment and stores `owner:'investor'` (not demolishable, no upkeep); `buildings.preview(type,x,z,rot,{investor:true})` bypasses stars/cost. The `lodging` tool is no longer in the toolbar. `prices.lodgingMult` is obsolete (kept in state, unused); revenue key `lodging` = tourist tax. Night report has `investments: [{id,type,name,beds,guests}]`; event `investor:built`. `buildings.lodgingBuildings()` is unchanged.
+12. Dev access: `window.__peakside` is the live `game` object (for debugging in the browser console).
+
+## Amendment: several base areas ("pieds de pistes")
+- A map may define `homes: [{x, z, rot, nameKey}]` (≥ 2 villages). `getHomes(map)` in maps.js returns `map.homes` or `[map.home]`; `map.home` stays the primary village (camera start, legacy code).
+- `createState` creates one building of type `home` per entry (each may carry `nameKey`). **Never assume a single home**: iterate `state.buildings.filter(b => b.type === 'home')`.
+- Graph: every home is a hub node; route table `'home'` is multi-source (nearest village). Skiers arrive at a connected home chosen with weight ∝ the served piste length reachable from it (fallback: equal) and go back to the nearest home in the evening (lodging guests to their lodging).
+- Snapping (pistes/lifts/markers), investors (build near any village, preferring busy ones), camera start and building rules (home unique per position, not buildable) must handle several homes.
+
+## Amendment: connection rule (pistes / lifts / village)
+- **One rule, shown to the player**: skiers *walk* between any two network points (lift station, piste start/end, piste centerline) closer than `WALK_LINK_RADIUS` (30 m), and between a village door and any point within `HOME_WALK_RADIUS` (110 m), if the walk climbs at most `WALK_MAX_RISE` (12 m). A piste **works** when its start is reachable from a village and its end leads back to one; otherwise it is *inaccessible* (start) or a *dead end* (end: skiers get stuck). The cursor magnet `PISTE.SNAP_RADIUS` (24 m) stays inside the walk radius, so a snapped point is always connected and an unsnapped one is connected iff it lies inside a circle.
+- Graph (`sim/graph.js`): piste end → piste-line junction now uses `WALK_LINK_RADIUS` (was SNAP_RADIUS); a lift station within `WALK_LINK_RADIUS` of the middle of a piste gets a junction on it (walk link). New queries: `pisteStatus(id)` / `liftStatus(id)` → `{reachable, returns, ok}` (topology, open flags ignored; `returns` = reverse reachability to a village), `nodeReached(n)`, `nodeReturns(n)`, `walkLinks()` (footpaths to draw). `isConnected` is unchanged (= reachable).
+- `findLink(game, role, x, z, {y, ignorePiste, ignoreLift})` (exported from graph.js, role `pisteStart|pisteEnd|liftBottom|liftTop`) evaluates the same rule for a hypothetical point → `{link, near, candidates}` (link: kind, id, name, dist, rise, walk, live). UI wrappers in `entities/networkMarkers.js`: `linkStatus(game, 'start'|'end'|'bottom'|'top', x, z, opts)` → `{ok, level:'ok'|'warn'|'bad', text, link, near, path}`, `pisteConnection(game, id)`, `liftConnection(game, id)` (→ `{ok, reachable, returns, start|bottom, end|top, fixKey}`), legacy `pisteStartLink/pisteEndLink/liftBottomLink/liftTopLink/describeLink/pistesServedAt` now delegate to it.
+- Visuals (`NetworkMarkers`): walk circles around every station / piste end / village while the piste or lift tool is active; dotted footprints for every graph walk link (always on); `setPreviewLinks([{ax,az,bx,bz,level}])` for tool previews; labelled warnings "Inaccessible" (piste start), "Sans issue" (piste end), "Gare non desservie" (lift bottom), "Aucune piste" (lift top).
+- Undo: `game.undo.undo()` first calls `game.tools.activeTool.onUndo?.()`; if it returns true the tool consumed it (piste tool: remove the last placed point / revert the edit).
+
+## Amendment: rock, lift profile, fun pass (lead)
+- Terrain: `terrain.rockAt(x,z)` (0..1), `terrain.isRock(x,z)` (> 0.5), `terrain.rockFraction()`. Rock bands are defined per map in heightgen designs (`rocks`), cleared within `ROCK_HOME_CLEAR` of villages. Pistes may not cross rock (`piste.reason.rock`); lift stations may not sit on rock; ground lifts may not cross it; cable lifts fly over it.
+- Lift profile: pure function in `src/entities/liftProfile.js` (adaptive towers, compression towers allowed). `preview()` also returns `maxLen`, `errAt`, `line`; `clampToMaxLen(type, from, to)`.
+- Fun pass (docs/FUN.md): `src/ui/objectiveCard.js` + `src/entities/hints.js` (F1), `src/ui/fx.js`, `src/ui/unlockModal.js`, `src/entities/celebrations.js` and the `skier:thought` / `fx:sale` events (F2), `src/ui/thoughtFeed.js` + `src/entities/problemIcons.js` (F3), `src/sim/events.js` + `src/ui/eventCard.js` (`game.dailyEvents`, debug: `game.dailyEvents.force(id)`) (F4).

@@ -1,0 +1,237 @@
+// Save / load (localStorage slots, autosave, file export/import) and persisted settings.
+//
+// Slots: 'auto' + '1' '2' '3' under localStorage key `peakside.save.<slot>`.
+// Envelope (v1): { v, savedAt, meta: {mapId, season, day, money, stars, sandbox, reputation, thumb}, state }.
+// The legacy shape { savedAt, mapId, state } is still readable.
+import { getMap } from '../config/maps.js';
+import { emptyDayStats } from './state.js';
+import { getLang, setLang, LANGS } from './i18n.js';
+
+const PREFIX = 'peakside.save.';
+export const SLOTS = ['auto', '1', '2', '3'];
+export const MANUAL_SLOTS = ['1', '2', '3'];
+/** version of the save envelope */
+export const SAVE_VERSION = 1;
+/** version of the GameState layout (state.version) */
+export const STATE_VERSION = 1;
+
+export const SETTINGS_KEY = 'peakside.settings';
+export const QUALITY_KEY = 'peakside.quality';
+export const VOLUME_KEY = 'peakside.volume';
+
+function lsGet(k) {
+  try { return localStorage.getItem(k); } catch (e) { return null; }
+}
+function lsSet(k, v) {
+  try { localStorage.setItem(k, v); return true; } catch (e) { return false; }
+}
+function lsJson(k) {
+  try { const r = lsGet(k); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+}
+
+// ------------------------------------------------------------------ state validation / migration
+/**
+ * Migration hook: brings a state of any older version up to STATE_VERSION and fills missing fields
+ * with defaults so that older saves keep loading. Returns null for something that is not a state.
+ * @param {any} state
+ * @returns {object|null}
+ */
+export function migrateState(state) {
+  if (!state || typeof state !== 'object' || typeof state.mapId !== 'string' || !getMap(state.mapId)) return null;
+  const s = state;
+  let v = (s.version | 0) || 1;
+  // while (v < STATE_VERSION) { switch (v) { case 1: /* ...convert to 2... */ break; } v++; }
+  v = STATE_VERSION;
+  if (!s.time || typeof s.time !== 'object') return null;
+  if (typeof s.money !== 'number' || !isFinite(s.money)) return null;
+  for (const k of ['pistes', 'lifts', 'buildings', 'decorations', 'terrainEdits', 'removedTrees', 'loans']) {
+    if (!Array.isArray(s[k])) s[k] = [];
+  }
+  s.options = Object.assign({ nightReport: true }, s.options || {});
+  s.prices = Object.assign({ ticket: 18, foodMult: 1, lodgingMult: 1 }, s.prices || {});
+  s.missions = s.missions || {};
+  s.stats = s.stats || {};
+  s.stats.today = Object.assign(emptyDayStats(), s.stats.today || {});
+  if (!Array.isArray(s.stats.history)) s.stats.history = [];
+  s.stats.seasonNet = s.stats.seasonNet || 0;
+  s.stats.bestDayVisitors = s.stats.bestDayVisitors || 0;
+  // F4 daily events (src/sim/events.js): optional block, older saves have none (re-created lazily)
+  if (!s.events || typeof s.events !== 'object') s.events = { seed: 0, next: null, active: null, recent: [] };
+  else if (!Array.isArray(s.events.recent)) s.events.recent = [];
+  if (s.stats.today.events != null && !Array.isArray(s.stats.today.events)) delete s.stats.today.events;
+  s.stars = s.stars | 0;
+  if (typeof s.reputation !== 'number') s.reputation = 40;
+  if (!s.nextId) {
+    let m = 0;
+    for (const k of ['pistes', 'lifts', 'buildings', 'decorations', 'loans']) for (const e of s[k]) if (e && e.id > m) m = e.id;
+    s.nextId = m + 1;
+  }
+  s.version = v;
+  return s;
+}
+
+function metaOf(state, thumb) {
+  return {
+    mapId: state.mapId, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
+    stars: state.stars | 0, sandbox: !!state.sandbox, reputation: Math.round(state.reputation || 0), thumb: thumb || null,
+  };
+}
+
+function readEnvelope(raw) {
+  const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!d || typeof d !== 'object') return null;
+  if (d.state) {
+    const meta = d.meta || metaOf(d.state);
+    return { savedAt: d.savedAt || 0, meta, state: d.state };
+  }
+  // a bare GameState (hand-made export)
+  if (d.mapId && d.time) return { savedAt: 0, meta: metaOf(d), state: d };
+  return null;
+}
+
+function captureThumb(game) {
+  try {
+    const src = game?.renderer?.domElement;
+    if (!src || !src.width) return null;
+    game.render?.(); // same task as the capture: the drawing buffer is still valid
+    const w = 176;
+    const h = Math.max(1, Math.round((w * src.height) / src.width));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(src, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.6);
+  } catch (e) {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------------ slots
+/**
+ * @param {object} game running game
+ * @param {string} [slot] 'auto' | '1' | '2' | '3'
+ * @returns {boolean} success
+ */
+export function saveGame(game, slot = 'auto') {
+  try {
+    const state = game.state;
+    const data = { v: SAVE_VERSION, savedAt: Date.now(), meta: metaOf(state, captureThumb(game)), state };
+    return lsSet(PREFIX + slot, JSON.stringify(data));
+  } catch (e) {
+    console.warn('[save] failed', e);
+    return false;
+  }
+}
+
+/** @returns {object|null} a migrated GameState (safe to hand to createGame) */
+export function loadGame(slot = 'auto') {
+  try {
+    const raw = lsGet(PREFIX + slot);
+    if (!raw) return null;
+    const env = readEnvelope(raw);
+    return env ? migrateState(env.state) : null;
+  } catch (e) {
+    console.warn('[save] load failed', e);
+    return null;
+  }
+}
+
+export function deleteSlot(slot) {
+  try { localStorage.removeItem(PREFIX + slot); } catch (e) { /* ignore */ }
+}
+/** @deprecated alias of deleteSlot */
+export const deleteSave = deleteSlot;
+
+/**
+ * @returns {{slot:string, exists:boolean, savedAt?:number, mapId?:string, season?:number, day?:number,
+ *   money?:number, stars?:number, sandbox?:boolean, reputation?:number, thumb?:string|null}[]}
+ */
+export function listSlots() {
+  return SLOTS.map((slot) => {
+    try {
+      const raw = lsGet(PREFIX + slot);
+      if (!raw) return { slot, exists: false };
+      const env = readEnvelope(raw);
+      if (!env || !getMap(env.meta?.mapId)) return { slot, exists: false };
+      return { slot, exists: true, savedAt: env.savedAt, ...env.meta };
+    } catch (e) {
+      return { slot, exists: false };
+    }
+  });
+}
+
+/** most recently written slot, or null */
+export function latestSlot() {
+  let best = null;
+  for (const s of listSlots()) if (s.exists && (!best || (s.savedAt || 0) > (best.savedAt || 0))) best = s;
+  return best;
+}
+
+// ------------------------------------------------------------------ files
+/** Downloads the current game as a .json file. */
+export function exportToFile(game) {
+  const state = game.state;
+  const data = { v: SAVE_VERSION, savedAt: Date.now(), meta: metaOf(state), state };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `peakside-${state.mapId}-s${state.time.season}j${state.time.day}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * Reads an exported save. Rejects with Error('invalid') when the file is not a Peakside save.
+ * @param {File} file
+ * @returns {Promise<object>} migrated GameState
+ */
+export async function importFromFile(file) {
+  const text = await file.text();
+  let env;
+  try { env = readEnvelope(text); } catch (e) { throw new Error('invalid'); }
+  const state = env ? migrateState(env.state) : null;
+  if (!state) throw new Error('invalid');
+  return state;
+}
+
+// ------------------------------------------------------------------ autosave
+const lastAuto = { key: '' };
+/**
+ * Autosaves to the 'auto' slot every night report. Returns the unsubscribe function.
+ * @param {object} game
+ */
+export function attachAutosave(game) {
+  return game.events.on('night:report', (r) => {
+    const key = `${game.state.time.season}:${game.state.time.day}:${game.state.money}`;
+    if (key === lastAuto.key) return; // the report can be emitted twice (economy + simulation)
+    lastAuto.key = key;
+    if (saveGame(game, 'auto')) game.events.emit('autosaved', { slot: 'auto' });
+  });
+}
+
+// ------------------------------------------------------------------ settings
+const SETTINGS_DEFAULT = { nightReport: true };
+
+/**
+ * Persisted preferences: language (i18n), quality, volumes (audio.js key) and the night-report toggle.
+ * @returns {{lang:string, quality:string|null, volume:object|null, nightReport:boolean}}
+ */
+export function getSettings() {
+  const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
+  const q = lsGet(QUALITY_KEY);
+  return { lang: getLang(), quality: q === 'low' || q === 'medium' || q === 'high' ? q : null, volume: lsJson(VOLUME_KEY), nightReport: !!own.nightReport };
+}
+
+/** @param {{lang?:string, quality?:string, volume?:object, nightReport?:boolean}} patch */
+export function setSettings(patch) {
+  if (patch.lang && LANGS.includes(patch.lang)) setLang(patch.lang);
+  if (patch.quality) lsSet(QUALITY_KEY, patch.quality);
+  if (patch.volume) lsSet(VOLUME_KEY, JSON.stringify(Object.assign(lsJson(VOLUME_KEY) || {}, patch.volume)));
+  if (patch.nightReport !== undefined) {
+    const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
+    own.nightReport = !!patch.nightReport;
+    lsSet(SETTINGS_KEY, JSON.stringify(own));
+  }
+}

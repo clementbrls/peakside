@@ -1,0 +1,215 @@
+// UISystem: owns the DOM overlay for a running game (HUD, toolbar, toasts, info panel, report modals,
+// dock panels, pause menu). Panels are opened through the `ui:open` event ({panel}) or game.ui.open(id).
+import { el, panel, isTyping } from './dom.js';
+import { Hud } from './hud.js';
+import { Toolbar } from './toolbar.js';
+import { Toasts } from './toast.js';
+import { InfoPanel } from './infoPanel.js';
+import { ReportModal } from './reportModal.js';
+import { Fx } from './fx.js'; // F2 juice (floating money + star card)
+import { ThoughtFeed } from './thoughtFeed.js';
+import { EventCard } from './eventCard.js'; // F4 daily events card
+import { FinancePanel } from './financePanel.js';
+import { BankPanel } from './bankPanel.js';
+import { StationPanel } from './stationPanel.js';
+import { ObjectiveCard } from './objectiveCard.js'; // F1 objective card + "Montre-moi" hints
+import { openSettings } from './settingsPanel.js';
+import { openModal, confirmModal, modalCount, closeAllModals } from './kit.js';
+import { buildSlotList, pickSaveFile } from './menu.js';
+import { t, onLangChange } from '../core/i18n.js';
+import { getMap } from '../config/maps.js';
+import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '../core/save.js';
+
+const DOCKS = { station: StationPanel, finances: FinancePanel, bank: BankPanel };
+
+export class UISystem {
+  constructor(game) {
+    this.game = game;
+    this.panels = {};
+    this.dock = null;
+    this._holds = 0;
+    this._pm = null;
+    this.objective = new ObjectiveCard(game, this); // mounts itself after init()
+  }
+
+  init() {
+    const { game } = this;
+    this.root = el('div', { class: 'game-ui' });
+    (game.uiRoot || document.getElementById('ui') || document.body).append(this.root);
+    // the night-report preference is persisted separately from saves
+    if (game.state.options) game.state.options.nightReport = getSettings().nightReport;
+    this.toasts = new Toasts(game, this.root);
+    this.hud = new Hud(game, this.root);
+    this.toolbar = new Toolbar(game, this.root);
+    this.info = new InfoPanel(game, this.root);
+    this.report = new ReportModal(game, this.root);
+    this.fx = new Fx(game, this.root); // F2 juice
+    this.feed = new ThoughtFeed(game, this.root);
+    this.eventCard = new EventCard(game, this.root); // F4 daily events (cleans itself up with the root)
+    for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
+    this.registerPanel('menu', () => this._pauseMenu());
+    this._offAuto = attachAutosave(game);
+    this._offs = [
+      game.events.on('ui:open', ({ panel: p }) => this.open(p)),
+      game.events.on('autosaved', () => game.events.emit('toast', { text: 'panel.autosaved', kind: 'info' })),
+      onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
+    ];
+    this._onKey = (e) => this._key(e);
+    window.addEventListener('keydown', this._onKey, true);
+  }
+
+  rebuildFromState() { this.hud?.refresh(); }
+
+  /** register the opener of a panel id: station | finances | bank | menu | ... */
+  registerPanel(id, openFn) { this.panels[id] = openFn; }
+
+  open(panelId) {
+    const fn = this.panels[panelId];
+    if (fn) return fn();
+    this.game.events.emit('toast', { text: t('ui.comingSoon'), kind: 'info' });
+  }
+
+  /**
+   * Freeze / unfreeze the game clock for modals (reference counted).
+   * @param {boolean} on
+   */
+  hold(on) {
+    this._holds = Math.max(0, this._holds + (on ? 1 : -1));
+    if (this.game.clock) this.game.clock.hold = this._holds > 0;
+  }
+
+  // ------------------------------------------------------------------ dock panels (station / finances / bank)
+  toggleDock(id) {
+    if (this.dock?.id === id) this.closeDock();
+    else this.openDock(id);
+  }
+
+  openDock(id) {
+    const Cls = DOCKS[id];
+    if (!Cls) return;
+    this.closeDock();
+    const p = panel(t(Cls.titleKey()), { className: `dock dock-${id}`, closable: false });
+    p.header.append(el('button', { class: 'icon-btn panel-close', 'aria-label': t('panel.close'), onclick: () => this.closeDock(), html: '&times;' }));
+    this.root.append(p.root);
+    let view = null;
+    try { view = new Cls(this.game, p.body); } catch (e) { console.error(`[ui] panel ${id} failed`, e); }
+    this.dock = { id, panel: p, view };
+    this.root.classList.add('has-dock');
+    this.toolbar?.buttons?.[`panel:${id}`]?.classList.add('open');
+    view?.update?.(1);
+  }
+
+  closeDock() {
+    if (!this.dock) return;
+    const { id, panel: p, view } = this.dock;
+    try { view?.dispose?.(); } catch (e) { console.error(e); }
+    p.root.remove();
+    this.toolbar?.buttons?.[`panel:${id}`]?.classList.remove('open');
+    this.root.classList.remove('has-dock');
+    this.dock = null;
+  }
+
+  // ------------------------------------------------------------------ keyboard
+  _key(e) {
+    if (e.key !== 'Escape' || isTyping(e)) return;
+    if (modalCount() > 0) return; // kit.js closes the topmost modal
+    if (this.dock) { e.preventDefault(); e.stopImmediatePropagation(); this.closeDock(); return; }
+    if (this.info?.isOpen) return; // the select tool clears the selection (and the info panel with it)
+    if (this.game.tools?.active && this.game.tools.active !== 'select') return; // tools handle Esc themselves
+    e.preventDefault();
+    this._pauseMenu();
+  }
+
+  // ------------------------------------------------------------------ pause menu
+  _pauseMenu() {
+    if (this._pm) return;
+    const { game } = this;
+    const map = getMap(game.state.mapId);
+    const m = openModal(this.root, { game, title: t('ui.menu.paused'), className: 'modal-pause', onClose: () => { this._pm = null; } });
+    this._pm = m;
+    const s = game.state.time;
+    const btn = (key, fn, cls = '') => el('button', { class: `btn menu-btn ${cls}`, text: t(key), onclick: fn });
+    m.body.append(
+      el('div', { class: 'pause-sub', text: `${map ? t(map.nameKey) : ''} · ${t('panel.slot.when', { season: s.season, day: s.day })}` }),
+      el('div', { class: 'menu-col' }, [
+        btn('ui.menu.resume', () => m.close(), 'btn-primary'),
+        btn('panel.menu.save', () => this._slotsModal('save')),
+        btn('panel.menu.load', () => this._slotsModal('load')),
+        btn('panel.menu.export', () => { exportToFile(game); game.events.emit('toast', { text: 'panel.exported', kind: 'good' }); }),
+        btn('panel.menu.import', () => this._import()),
+        btn('panel.settings.title', () => openSettings(this.root, { game })),
+        btn('ui.menu.backToMenu', () => confirmModal(this.root, {
+          title: t('ui.menu.backToMenu'), text: t('panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: true, game,
+          onOk: () => { m.close(); game.events.emit('game:quit'); },
+        })),
+      ]),
+    );
+  }
+
+  _slotsModal(mode) {
+    const { game } = this;
+    const m = openModal(this.root, { game, title: t(mode === 'save' ? 'panel.menu.save' : 'panel.menu.load'), className: 'modal-slots' });
+    const holder = el('div');
+    m.body.append(holder);
+    const refresh = () => {
+      holder.replaceChildren(buildSlotList({
+        slots: mode === 'save' ? ['1', '2', '3'] : ['auto', '1', '2', '3'], mode, parent: this.root, game, onChange: refresh,
+        onPick: (slot, info) => {
+          if (mode === 'save') {
+            const doSave = () => {
+              const ok = saveGame(game, slot);
+              game.events.emit('toast', { text: ok ? 'panel.saved' : 'panel.saveFailed', kind: ok ? 'good' : 'bad' });
+              game.events.emit('sfx', { name: ok ? 'cash' : 'error' });
+              refresh();
+            };
+            if (info.exists) confirmModal(this.root, { title: t('panel.menu.save'), text: t('panel.menu.overwrite'), okText: t('panel.menu.save'), game, onOk: doSave });
+            else doSave();
+          } else {
+            const st = loadGame(slot);
+            if (!st) { game.events.emit('toast', { text: 'panel.import.invalid', kind: 'bad' }); return; }
+            this._confirmLoad(st);
+          }
+        },
+      }));
+    };
+    refresh();
+    m.body.append(el('div', { class: 'row-end' }, el('button', { class: 'btn', text: t('panel.close'), onclick: () => m.close() })));
+  }
+
+  _confirmLoad(state) {
+    const { game } = this;
+    confirmModal(this.root, {
+      title: t('panel.menu.load'), text: t('panel.menu.loadConfirm'), okText: t('panel.menu.load'), game, danger: true,
+      onOk: () => game.events.emit('game:load', state),
+    });
+  }
+
+  _import() {
+    pickSaveFile()
+      .then((st) => this._confirmLoad(st))
+      .catch((e) => { if (e?.message !== 'cancel') this.game.events.emit('toast', { text: 'panel.import.invalid', kind: 'bad' }); });
+  }
+
+  update(dt, simDt) {
+    this.hud?.update(dt);
+    this.info?.update(dt);
+    try { this.dock?.view?.update?.(dt); } catch (e) { if (!this._dockErr) { this._dockErr = true; console.error('[ui] dock update', e); } }
+  }
+
+  dispose() {
+    window.removeEventListener('keydown', this._onKey, true);
+    this._offAuto?.();
+    for (const off of this._offs || []) off();
+    this.closeDock();
+    this.info?.dispose();
+    this.report?.dispose();
+    this.fx?.dispose();
+    this.feed?.dispose();
+    this.hud?.dispose();
+    this.toolbar?.dispose();
+    this.toasts?.dispose();
+    closeAllModals();
+    if (this.game.clock) this.game.clock.hold = false;
+    this.root?.remove();
+  }
+}

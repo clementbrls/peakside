@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Peakside audio preview</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #1d2733; color: #e8eef5; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-weight: 500; } h2 { font-size: 1rem; margin-top: 1.6rem; color: #9fb7cf; }
+  button { background: #3b5a78; color: #fff; border: 0; border-radius: 6px; padding: .5rem .9rem; margin: .2rem; cursor: pointer; font-size: .95rem; }
+  button:hover { background: #4d7298; } button.on { background: #c9742e; }
+  label { display: inline-block; width: 110px; } input[type=range] { width: 260px; vertical-align: middle; }
+  pre { background: #121a23; padding: .7rem; border-radius: 6px; }
+</style>
+</head>
+<body>
+<h1>Peakside audio preview</h1>
+<p>Serve the project root (e.g. <code>npx vite</code> or <code>python -m http.server</code>) and open this page, since ES modules need http.</p>
+
+<h2>Music</h2>
+<button id="start">Start music</button>
+<button id="stop">Stop music</button>
+<div id="moods"></div>
+<pre id="info">stopped</pre>
+
+<h2>Effects</h2>
+<div id="sfx"></div>
+
+<h2>Ambience</h2>
+<button id="amb">Start ambience</button>
+<div id="weather"></div>
+<div><label>Crowd level</label><input id="crowd" type="range" min="0" max="1" step="0.01" value="0.3"></div>
+
+<h2>Volumes</h2>
+<div><label>Music</label><input id="vm" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+<div><label>SFX</label><input id="vs" type="range" min="0" max="1" step="0.01" value="0.7"></div>
+<div><label>Ambience</label><input id="va" type="range" min="0" max="1" step="0.01" value="0.4"></div>
+
+<script type="module">
+import { MusicGenerator } from '../src/audio/music.js';
+import { Sfx } from '../src/audio/sfx.js';
+
+let ctx, music, sfx, gains, ambOn = false;
+function ensure() {
+  if (ctx) { ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -10; limiter.ratio.value = 14; limiter.attack.value = 0.003; limiter.release.value = 0.25;
+  const master = ctx.createGain(); master.gain.value = 0.8;
+  master.connect(limiter); limiter.connect(ctx.destination);
+  gains = { music: ctx.createGain(), sfx: ctx.createGain(), amb: ctx.createGain() };
+  gains.music.gain.value = 0.5; gains.sfx.gain.value = 0.7; gains.amb.gain.value = 0.4;
+  for (const g of Object.values(gains)) g.connect(master);
+  music = new MusicGenerator(ctx, gains.music);
+  sfx = new Sfx(ctx, { sfx: gains.sfx, amb: gains.amb });
+}
+const $ = (id) => document.getElementById(id);
+$('start').onclick = () => { ensure(); music.start(); };
+$('stop').onclick = () => music?.stop();
+for (const m of ['morning', 'day', 'evening', 'night']) {
+  const b = document.createElement('button'); b.textContent = m;
+  b.onclick = () => { ensure(); music.setMood(m); }; $('moods').appendChild(b);
+}
+for (const n of Sfx.names) {
+  const b = document.createElement('button'); b.textContent = n;
+  b.onclick = () => { ensure(); sfx.play(n); }; $('sfx').appendChild(b);
+}
+$('amb').onclick = () => {
+  ensure(); ambOn = !ambOn;
+  if (ambOn) sfx.startAmbience(); else sfx.stopAmbience();
+  $('amb').textContent = ambOn ? 'Stop ambience' : 'Start ambience';
+};
+for (const w of ['sunny', 'cloudy', 'snow', 'storm']) {
+  const b = document.createElement('button'); b.textContent = 'weather: ' + w;
+  b.onclick = () => { ensure(); sfx.setWeather(w); }; $('weather').appendChild(b);
+}
+$('crowd').oninput = (e) => { ensure(); sfx.setAmbienceLevel(+e.target.value); };
+$('vm').oninput = (e) => { ensure(); gains.music.gain.value = +e.target.value; };
+$('vs').oninput = (e) => { ensure(); gains.sfx.gain.value = +e.target.value; };
+$('va').oninput = (e) => { ensure(); gains.amb.gain.value = +e.target.value; };
+setInterval(() => { if (music?.running) $('info').textContent = JSON.stringify(music.info(), null, 1); }, 500);
+</script>
+</body>
+</html>

@@ -1,0 +1,303 @@
+// Peakside — single source of truth for every gameplay number.
+// Pure data: no imports, usable from the browser and from Node (tools/balance-sim.mjs).
+// Units: distances in meters, time in SIM SECONDS at speed x1 unless stated, money in €.
+
+export const TIME = {
+  DAY_SECONDS: 240,          // real seconds for one full day at x1 (07:30 -> 18:00)
+  DAY_START_MIN: 7 * 60 + 30, // clock minutes at day start
+  DAY_END_MIN: 18 * 60,       // clock minutes at day end -> night
+  LIFTS_OPEN_MIN: 8 * 60 + 30,
+  LAST_RIDE_MIN: 16 * 60 + 30, // lifts stop boarding
+  ARRIVAL_START_MIN: 8 * 60,
+  ARRIVAL_END_MIN: 13 * 60,    // arrivals spread, ~70% before 11:00
+  NIGHT_SECONDS: 4,            // short night animation before the day report
+  SPEEDS: [0, 1, 2, 4],        // pause, x1, x2, x4
+  SEASON_DAYS: 30,
+  FIRST_WEEKDAY: 5,            // day 1 is Saturday (0 = Monday)
+};
+// game minutes per real second at x1 = (DAY_END_MIN - DAY_START_MIN) / DAY_SECONDS = 2.625
+
+export const CALENDAR = {
+  weekdayFactor: [0.85, 0.8, 0.95, 0.85, 0.95, 1.3, 1.25], // Mon..Sun
+  periods: [
+    { id: 'christmas', from: 6, to: 11, factor: 1.5 },
+    { id: 'winterBreak', from: 18, to: 24, factor: 1.6 },
+    { id: 'lateSeason', from: 27, to: 30, factor: 0.8 },
+  ],
+};
+
+export const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
+export const LEVEL_MIX = [0.3, 0.4, 0.2, 0.1]; // share of visitors by level
+
+// Piste difficulty is derived from the 85th percentile slope (rise/run) measured over 10 m windows.
+export const PISTE = {
+  DIFFICULTY_THRESHOLDS: [0.25, 0.4, 0.6], // <=0.25 green, <=0.40 blue, <=0.60 red, else black
+  MAX_SLOPE: 1.0,          // > 100% is not buildable (shown red in preview)
+  MIN_DESCENT: -0.03,      // a segment may climb at most 3% (skiers glide); steeper uphill = invalid
+  WIDTH_MIN: 8, WIDTH_MAX: 36, WIDTH_DEFAULT: 16,
+  WIDTH_PRESETS: [10, 16, 24, 34],   // piste tool: narrow / normal / wide / boulevard (default = normal)
+  MIN_LENGTH: 40,
+  SNAP_RADIUS: 24,         // cursor magnet (lift ends / piste ends & lines / home). Keep < WALK_LINK_RADIUS: a snapped
+                           // point is always connected; an unsnapped one still is within the walk circle.
+  COST_BASE: 500,
+  COST_PER_M2: 0.5,
+  COST_PER_TREE: 30,
+  SNOWMAKING_COST_PER_M: 40,     // one-time install
+  GROOM_COST_PER_M2: 0.015,      // per night, if grooming is enabled
+  SNOWMAKING_RUN_COST_PER_M2: 0.012, // per night when it runs
+  SNOWMAKING_CM_PER_NIGHT: 4,
+  SNOWMAKING_MAX_TEMP: -3,       // runs only when night temp <= this
+  SNOWMAKING_TARGET_CM: 80,      // stops when depth reaches this
+  QUALITY_LOSS_PER_PASS: 0.002,  // scaled by 20 / width
+  QUALITY_LOSS_UNGROOMED_NIGHT: 0.1,
+  FRESH_SNOW_RESET_CM: 10,       // >= this much fresh snow resets quality to 1
+  CLOSE_BELOW_CM: 15,            // piste auto-closes
+  POOR_BELOW_CM: 35,             // quality capped at 0.5
+  // skier speed on piste (m/s) by level, multiplied by slopeSpeedFactor
+  SKI_SPEED: [7, 11, 15, 19],
+};
+
+// Lift types. interval = seconds between carriers, seats per carrier.
+// throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
+export const LIFTS = {
+  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0 },
+  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 1000, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0 },
+  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1600, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6 },
+  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 2200, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
+  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 2600, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
+  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 3200, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10 },
+};
+export const LIFT_ORDER = ['carpet', 'tbar', 'chair2', 'chair4', 'chair6', 'gondola'];
+export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost PISTE.COST_PER_TREE each)
+
+// Buildings. capacity = simultaneous customers; service = seconds inside.
+export const BUILDINGS = {
+  home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true },
+  cafe:       { cost: 10000,  upkeep: 100,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
+  restaurant: { cost: 40000,  upkeep: 350,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
+  summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
+  rental:     { cost: 20000,  upkeep: 200,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
+  school:     { cost: 35000,  upkeep: 450,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
+  // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
+  // `stars` = stars the resort needs before investors consider this type.
+  chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
+  hotel:      { cost: 0, upkeep: 0, w: 20, d: 16, stars: 2, beds: 80,  investor: true, guestMood: 4 },
+  palace:     { cost: 0, upkeep: 0, w: 26, d: 20, stars: 4, beds: 140, investor: true, guestMood: 8 },
+};
+export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school'];
+export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
+export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
+export const BUILDING_ACCESS_RADIUS = 40;    // building connects to nearest graph node within this
+// Connection rule (see docs/ARCHITECTURE.md "Amendment: connection rule"): skiers walk between any two network points
+// (lift station, piste start/end, piste line) closer than WALK_LINK_RADIUS, and between the village and any point
+// within HOME_WALK_RADIUS, as long as the walk climbs no more than WALK_MAX_RISE. Shown as circles in the tools.
+export const HOME_WALK_RADIUS = 110;         // village hub: lifts/pistes/buildings within this of a home connect to it
+export const WALK_LINK_RADIUS = 30;          // auto walk links between nearby nodes (also: piste end -> piste line junction)
+export const WALK_MAX_RISE = 12;             // a walk link never climbs more than this (m)
+
+export const DECORATIONS = {
+  fir:        { cost: 50,   mood: 0.2, radius: 15 },
+  bench:      { cost: 300,  mood: 0.5, radius: 20 },
+  lamp:       { cost: 400,  mood: 0.4, radius: 20 },
+  snowman:    { cost: 600,  mood: 1.0, radius: 25 },
+  igloo:      { cost: 1500, mood: 1.5, radius: 30 },
+  flags:      { cost: 800,  mood: 0.8, radius: 25 },
+};
+export const DECORATION_MOOD_CAP = 6; // max mood bonus from decorations per node visit
+
+// Skier needs (per sim second at x1) and mood (0..100).
+export const SKIER = {
+  START_MOOD: 65,
+  HUNGER_START: [0.05, 0.35],
+  HUNGER_RATE: 0.004,      // ~150 s to go from 0.1 to 0.7
+  HUNGER_SEEK: 0.7,
+  COLD_RATE: 0.003,        // multiplied by coldness (temp <= -5 => 1.5, sunny => 0.6)
+  COLD_SEEK: 0.75,
+  FATIGUE_PER_RUN: [0.35, 0.25, 0.2, 0.18], // by level; leaves when >= 1 (or end of day)
+  NEEDS_GEAR: [0.6, 0.3, 0.1, 0.05],
+  TAKES_LESSON: 0.6,       // share of beginners who take a lesson if a school exists
+  BUDGET_MEAN: 35,         // € extra spending budget beyond the ticket, x(1 + 0.1*stars)
+  BUDGET_SPREAD: 0.5,      // lognormal sigma
+  MOOD: {
+    runGoodFit: 6, runOkFit: 2, runTooHard: -10, runWayTooHard: -18, runTooEasy: 0.5,
+    qualityFactor: 6,       // mood += qualityFactor * (quality - 0.5)
+    queueFreeSeconds: 15, queuePerSecond: -0.15,
+    liftComfort: 1,         // x lift.comfort
+    beginnerOnTbar: -4,
+    starvingPerSecond: -0.05,
+    noRental: -10,
+    weather: { sunny: 5, cloudy: 0, snow: -2, storm: -10 },
+    stuckWalking: -15,
+    ticketMax: 8, ticketMin: -20, // arrival: clamp((Pref - P)/Pref * 20, min, max)
+    foodPriceFactor: -8,    // x (foodMult - 1)
+  },
+  WALK_SPEED: 3.2,
+  STUCK_WALK_SPEED: 2.4,
+};
+
+// Fit of a piste difficulty (0 green..3 black) for a skier level (0..3). Used for choice weights and mood.
+// value: 2 = great, 1 = ok, 0 = too easy (boring), -1 = too hard, -2 = way too hard
+export const FIT = [
+  //  green blue red black
+  [2, -1, -2, -2], // beginner
+  [1, 2, -1, -2],  // intermediate
+  [0, 1, 2, 1],    // advanced
+  [0, 0, 1, 2],    // expert
+];
+export const CHOICE_WEIGHT = { 2: 1.0, 1: 0.45, 0: 0.12, '-1': 0.03, '-2': 0.005 };
+
+export const DEMAND = {
+  // offer: per level suitable length L_level = sum(len_d * OFFER_MIX[level][d]); s = 1 - exp(-L / map.refLen)
+  OFFER_MIX: [
+    [1, 0.3, 0, 0],
+    [0.6, 1, 0.5, 0],
+    [0, 0.6, 1, 0.6],
+    [0, 0, 0.5, 1],
+  ],
+  OFFER_EXP: 1.0,                           // balance: was 0.7 (steeper growth: poor early game, rich late game)
+  REP_BASE: 0.3, REP_WEIGHT: 0.7,           // x (0.3 + 0.7 * R/100)  (balance: was 0.4 / 0.6)
+  SERVICES_BASE: 0.75, SERVICES_WEIGHT: 0.25,
+  SERVICES: { food: 0.4, cafeOnlyFood: 0.15, rental: 0.3, school: 0.3 },
+  VISITOR_FLOOR: 0.06,                      // market * (floor + (1-floor) * attract)  (playtest: 0.03 starved the first station)
+  NOISE: [0.92, 1.08],
+  // reference ("fair") ticket price
+  PREF_BASE: 8, PREF_OFFER: 16, PREF_STAR: 2.2, // balance: was 12 / 30 / 6
+  PRICE_ELASTICITY: 1.3, PRICE_FACTOR_MAX: 1.6,
+  WEATHER: { sunny: 1.1, cloudy: 1.0, snow: 0.85, storm: 0.5, powderDayBonus: 1.15 },
+  SNOW_FACTOR: [[0, 0.3], [20, 0.6], [40, 0.9], [70, 1.05]], // piecewise linear on avg open piste depth (cm)
+  ESTIMATED_RIDES_PER_VISITOR: 2,           // used by balance-sim only
+};
+
+export const LODGING = {
+  OCCUPANCY_BASE: 0.15, OCCUPANCY_ATTRACT: 0.55, // occupancy = (base + k*attract) * min(1, calendar)
+  MAX_SHARE: 0.25,         // guests never exceed this share of the market visitors: a small resort cannot fill big hotels (occupancy drops, investors wait)
+  TOURIST_TAX: 4,          // EUR per guest-night, x (1 + TAX_PER_STAR * stars): the resort's only direct lodging income
+  TAX_PER_STAR: 0.1,
+};
+
+// External investors build lodging on their own when the resort is attractive (src/sim/investors.js).
+// Evaluated every night; the player pays nothing and cannot demolish those buildings.
+export const INVESTORS = {
+  GRACE_DAYS: 5,           // never during the first days of the very first season
+  MIN_GAP_DAYS: 3,         // at most one new building per this many days
+  CHANCE: 0.2,             // per night when eligible and demand is high (or no lodging yet)
+  CHANCE_LOW: 0.06,        // per night when eligible but the existing beds are not full
+  OCC_HIGH: 0.4,           // last occupancy considered "high demand"
+  // type -> requirements and caps by stars (index = stars 0..5)
+  TYPES: {
+    chalet: { stars: 1, rep: 40, weight: 3, caps: [0, 2, 3, 4, 5, 6] },
+    hotel:  { stars: 2, rep: 50, weight: 2, caps: [0, 0, 1, 2, 3, 4] },
+    palace: { stars: 4, rep: 70, weight: 1, caps: [0, 0, 0, 0, 1, 2] },
+  },
+  // placement search around the village (m). RING_MIN is just outside the home footprint: a lodging only
+  // counts when it is within BUILDING_ACCESS_RADIUS of a network node (home, lift/piste ends).
+  RING_MIN: 26, RING_MAX: 250, RING_STEP: 6, ANGLES: 36,
+};
+
+export const PRICES = {
+  TICKET_DEFAULT: 12, TICKET_MIN: 0, TICKET_MAX: 120,
+  FOOD_MULT_MIN: 0.6, FOOD_MULT_MAX: 1.8,
+};
+
+export const REPUTATION = {
+  START: 40,
+  LERP: 0.12,                // R += (avgMood - R) * LERP each day
+  STARS_FROM_MISSIONS: true, // stars require map thresholds (see maps.js)
+};
+
+export const LOANS = {
+  AMOUNTS: [50000, 150000, 400000, 1000000],
+  MAX_DEBT_BASE: 100000, MAX_DEBT_PER_STAR: 180000,
+  FLAT_INTEREST: 0.10,       // total repaid = principal * 1.10
+  DURATION_DAYS: 45,
+  OVERDRAFT_DAILY_RATE: 0.02, // on negative balance at night
+};
+
+export const WEATHER = {
+  STATES: ['sunny', 'cloudy', 'snow', 'storm'],
+  // Markov transition matrix rows = today, cols = tomorrow
+  TRANSITIONS: [
+    [0.55, 0.3, 0.12, 0.03],
+    [0.3, 0.35, 0.28, 0.07],
+    [0.25, 0.35, 0.3, 0.1],
+    [0.3, 0.3, 0.35, 0.05],
+  ],
+  SNOWFALL_CM: { snow: [12, 28], storm: [28, 50] },
+  START_DEPTH_CM: 45,
+  // base temperature (°C at village altitude) along season progress t in [0,1]
+  tempBase: (t) => -3 - 7 * Math.sin(Math.PI * t) + 4 * t * t * t,
+  TEMP_NOISE: 3,
+  LAPSE_PER_100M: -0.6,
+  MELT_CM_PER_DEGREE: 2,   // per day when temp > 0
+  FORECAST_DAYS: 3,
+  VILLAGE_ALTITUDE: 1200,  // displayed altitude offset (terrain y=0 maps to this)
+};
+
+export const MISSIONS = [
+  // reward scaled by map.rewardScale. ORDER = tutorial order: the objective card always shows the first one not done
+  // (src/ui/objectiveCard.js). Ids are stored in saves (state.missions): never rename one, add new ids instead.
+  { id: 'firstLift', reward: 5000 },    // a lift from the village
+  { id: 'firstPiste', reward: 3000 },   // a piste that works (reachable from a village and back to one)
+  { id: 'firstSkiers', reward: 2000 },  // first visitors (run the clock)
+  { id: 'firstFood', reward: 5000 },
+  { id: 'rental', reward: 5000 },
+  { id: 'bluePiste', reward: 8000 },    // a connected blue piste
+  { id: 'visitors1', reward: 15000 },   // map.missionVisitors[0]
+  { id: 'threeColors', reward: 10000 },
+  { id: 'school', reward: 10000 },
+  { id: 'chairlift', reward: 20000 },
+  { id: 'profitableSeason', reward: 25000 },
+  { id: 'happyDay', reward: 20000 },    // avg satisfaction >= 75
+  { id: 'snowmaking', reward: 10000 },
+  { id: 'firstInvestor', reward: 25000 },
+  { id: 'visitors2', reward: 40000 },   // map.missionVisitors[1]
+  { id: 'repayLoan', reward: 10000 },
+  { id: 'stars2', reward: 30000 },
+  { id: 'stars3', reward: 60000 },
+  { id: 'stars4', reward: 120000 },
+  { id: 'stars5', reward: 0 },
+];
+
+export const QUALITY_PRESETS = {
+  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 800 },
+  medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 2000 },
+  high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 4000 },
+};
+
+// F4 — daily events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per day, rolled at night for the
+// next day and announced right away (night report + event card). Money amounts are SHARES of the reference day revenue
+// R = mean revenue (grants excluded) of the last REF_DAYS days, so the same numbers work on every map.
+// `rep` values are reputation points (0..100 scale; the nightly reputation update keeps ~88 % of them).
+// Ignoring an event (no answer) always costs little: unanswered choices are declined at their deadline.
+export const EVENTS = {
+  CHANCE: 0.45,            // chance that tomorrow has an event (when at least one event is possible)
+  GRACE_DAYS: 2,           // never during the first days of the very first season
+  NO_REPEAT_DAYS: 6,       // the same event never comes back within this many days
+  REF_DAYS: 5,             // reference revenue window (days)
+  REF_MIN: 600,            // floor of the reference revenue (€)
+  ROUND: 50,               // costs / rewards rounded to this many €
+  DECIDE_BY_MIN: 10 * 60,  // default deadline of a choice (game minutes): declined automatically afterwards
+  EXTRA_TO_MIN: 11 * 60 + 30, // extra visitors brought by an event arrive between 08:00 (or the answer) and this time
+  TYPES: {
+    // +n beginners (level 0); mini-goal: their average mood >= moodGoal -> reward + rep
+    beginnerClub: { weight: 1.2, minGreen: 120, extraShare: 0.08, extraMin: 4, extraMax: 40, moodGoal: 60, reward: 0.06, rep: 1 },
+    // mini-goal: average mood of the day >= goal (= last days' mood + goalAbove, rounded to 5, clamped)
+    journalist: { weight: 1.0, minDay: 4, goalAbove: 3, goalMin: 55, goalMax: 75, repWin: 3, repLose: -1.5 },
+    // choice: close a red/black piste for the day -> spectators + sponsor + rep
+    slalom: { weight: 0.9, stars: 1, minDiff: 2, extraShare: 0.1, extraMin: 3, extraMax: 80, reward: 0.06, rep: 2 },
+    // weekend only. choice: pay the stage (cost) -> big effect; otherwise a small village party
+    festival: { weight: 1.0, weekdays: [5, 6], cost: 0.06, accept: { share: 0.15, food: 1.3 }, decline: { share: 0.02, food: 1.05 } },
+    // very cold day: fewer visitors, hot drinks sell more, no melt (snowmaking runs)
+    coldSnap: { weight: 0.8, maxDay: 26, temp: -13, demand: 0.88, food: 1.3 },
+    // warm day (melts at night). choice: protective grooming (cost) saves protectCm on every piste
+    thaw: { weight: 0.7, minDay: 6, maxDay: 26, maxDepth: 110, temp: 4, demand: 0.95, cost: 0.05, protectCm: 6, decideBy: 16 * 60 + 30 },
+    // a lift breaks down. choice: repair (cost = upkeep x days, clamped) or leave it closed for the day
+    breakdown: { weight: 0.8, minDay: 3, minLifts: 2, repairUpkeepDays: 3, repairMax: 0.12, repairMin: 250, decideBy: 16 * 60 + 30 },
+    // mini-goal: have an open, connected piste colour / lift type during the day -> reward + rep (missing = harder, more)
+    celebrity: { weight: 0.7, stars: 1, missingChance: 0.6, maxCostShare: 0.25, reward: 0.1, rewardEasy: 0.05, rep: 2, repEasy: 1 },
+    // full moon. choice: torchlight descent (cost) -> food x and rep
+    torchlight: { weight: 0.7, minDay: 3, minLen: 100, cost: 0.05, food: 1.2, rep: 1.5, decideBy: 16 * 60 },
+    // mini-goal: every open piste groomed and >= minDepth cm at the end of the day; fail = small fine + rep loss
+    inspection: { weight: 0.8, minDay: 5, minPistes: 2, minDepth: 35, repWin: 2, repLose: -1, fine: 0.04, fineMin: 200 },
+  },
+};

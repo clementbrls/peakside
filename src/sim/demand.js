@@ -1,0 +1,183 @@
+// Peakside — pure demand model (GDD §7). No imports, runs in the browser and in Node.
+// `balance` is the namespace of src/config/balance.js (import * as balance), `map` an entry of maps.js,
+// `rng` a function returning a number in [0, 1).
+
+/** Weekday index (0 = Monday) of a season day (1-based). */
+export function weekdayOf(day, balance) {
+  const first = balance.TIME.FIRST_WEEKDAY;
+  return (((first + (day | 0) - 1) % 7) + 7) % 7;
+}
+
+/** Calendar period covering `day` ('christmas', 'winterBreak', 'lateSeason') or null. */
+export function periodAt(day, balance) {
+  const ps = balance.CALENDAR.periods;
+  for (let i = 0; i < ps.length; i++) {
+    if (day >= ps[i].from && day <= ps[i].to) return ps[i].id;
+  }
+  return null;
+}
+
+/**
+ * Visitor multiplier of a season day: weekday factor x holiday period factor.
+ * @param {number} day 1-based day of the season
+ * @param {object} balance balance namespace
+ * @returns {number}
+ */
+export function calendarFactor(day, balance) {
+  let f = balance.CALENDAR.weekdayFactor[weekdayOf(day, balance)];
+  const ps = balance.CALENDAR.periods;
+  for (let i = 0; i < ps.length; i++) {
+    if (day >= ps[i].from && day <= ps[i].to) { f *= ps[i].factor; break; }
+  }
+  return f;
+}
+
+/**
+ * Snow quality multiplier from the average open-piste depth (piecewise linear, clamped).
+ * @param {number} depth cm
+ * @param {object} balance
+ * @returns {number}
+ */
+export function snowFactor(depth, balance) {
+  const tb = balance.DEMAND.SNOW_FACTOR;
+  if (!(depth > tb[0][0])) return tb[0][1];
+  for (let i = 1; i < tb.length; i++) {
+    if (depth <= tb[i][0]) {
+      const a = tb[i - 1], b = tb[i];
+      return a[1] + ((depth - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+    }
+  }
+  return tb[tb.length - 1][1];
+}
+
+/**
+ * Piste offer (0..1): level-weighted saturation of the suitable connected length.
+ * @param {number[]} connected meters of connected pistes [green, blue, red, black]
+ * @param {object} map
+ * @param {object} balance
+ * @returns {number}
+ */
+export function computeOffer(connected, map, balance) {
+  const mix = balance.DEMAND.OFFER_MIX;
+  const share = balance.LEVEL_MIX;
+  const ref = map.refLen > 0 ? map.refLen : 1000;
+  let offer = 0;
+  for (let l = 0; l < share.length; l++) {
+    let len = 0;
+    for (let d = 0; d < 4; d++) len += (connected[d] || 0) * mix[l][d];
+    offer += share[l] * (1 - Math.exp(-len / ref));
+  }
+  return offer;
+}
+
+/**
+ * Services score 0..1 (restaurant 0.4 or cafe-only 0.15, rental 0.3, school 0.3).
+ * @param {{food?:number,cafe?:number,rental?:number,school?:number}|number} services building counts, or a ready score
+ * @param {object} balance
+ * @returns {number}
+ */
+export function servicesScore(services, balance) {
+  if (typeof services === 'number') return Math.max(0, Math.min(1, services));
+  if (!services) return 0;
+  const S = balance.DEMAND.SERVICES;
+  let s = 0;
+  if (services.food > 0) s += S.food; else if (services.cafe > 0) s += S.cafeOnlyFood;
+  if (services.rental > 0) s += S.rental;
+  if (services.school > 0) s += S.school;
+  return Math.min(1, s);
+}
+
+/**
+ * "Fair" ticket price shown as advice to the player.
+ * @param {number} offer 0..1
+ * @param {number} stars 0..5
+ * @param {object} balance
+ * @returns {number} euros
+ */
+export function fairTicketPrice(offer, stars, balance) {
+  const D = balance.DEMAND;
+  return D.PREF_BASE + D.PREF_OFFER * offer + D.PREF_STAR * stars;
+}
+
+/** Ticket price factor (cheap fills the slopes, expensive empties them). */
+export function priceFactor(pref, price, balance) {
+  const D = balance.DEMAND;
+  if (!(price > 0)) return D.PRICE_FACTOR_MAX;
+  return Math.min(D.PRICE_FACTOR_MAX, Math.pow(pref / price, D.PRICE_ELASTICITY));
+}
+
+/**
+ * Stars (0..5) from metrics: highest N such that the N first thresholds are all met.
+ * @param {{reputation:number, km:number, bestDayVisitors:number}} metrics
+ * @param {object} map
+ * @returns {number}
+ */
+export function computeStars(metrics, map) {
+  const th = map.stars;
+  let n = 0;
+  for (let i = 0; i < th.length; i++) {
+    if (metrics.reputation >= th[i].rep && metrics.km >= th[i].km && metrics.bestDayVisitors >= th[i].visitors) n = i + 1;
+    else break;
+  }
+  return n;
+}
+
+/**
+ * Daily demand (GDD §7).
+ * input: {
+ *   connected: number[4]        connected piste meters per difficulty
+ *   reputation: number (0..100), stars: number,
+ *   services: {food,cafe,rental,school} counts | number score,
+ *   price: number (ticket €), weather: 'sunny'|'cloudy'|'snow'|'storm', powderDay: boolean,
+ *   avgSnowDepth: number (cm), day: number (season day) | calendar: number (override),
+ *   lodgingBeds: number (beds built by investors, open and connected)
+ *   eventFactor?: number (daily event multiplier of the market visitors, default 1 — src/sim/events.js)
+ * }
+ * @returns {{visitors:number, marketVisitors:number, lodgingGuests:number, attract:number, offer:number,
+ *   pref:number, priceFactor:number, occupancy:number, services:number, calendar:number,
+ *   weatherFactor:number, snowFactor:number, noise:number}}
+ */
+export function computeDemand(input, balance, map, rng) {
+  const D = balance.DEMAND, LG = balance.LODGING;
+  const connected = input.connected || [0, 0, 0, 0];
+  const rep = input.reputation == null ? 40 : input.reputation;
+  const stars = input.stars || 0;
+  const total = (connected[0] || 0) + (connected[1] || 0) + (connected[2] || 0) + (connected[3] || 0);
+
+  const offer = computeOffer(connected, map, balance);
+  const services = servicesScore(input.services, balance);
+  const attract = Math.pow(offer, D.OFFER_EXP) * (D.REP_BASE + D.REP_WEIGHT * rep / 100) *
+    (D.SERVICES_BASE + D.SERVICES_WEIGHT * services);
+  const pref = fairTicketPrice(offer, stars, balance);
+  const pf = priceFactor(pref, input.price == null ? pref : input.price, balance);
+
+  let wf = D.WEATHER[input.weather];
+  if (wf == null) wf = 1;
+  if (input.powderDay) wf *= D.WEATHER.powderDayBonus;
+  const sf = snowFactor(input.avgSnowDepth == null ? 45 : input.avgSnowDepth, balance);
+  const cal = input.calendar != null ? input.calendar : calendarFactor(input.day || 1, balance);
+  const noise = D.NOISE[0] + (D.NOISE[1] - D.NOISE[0]) * (rng ? rng() : 0.5);
+
+  // Nothing to ski on yet -> nobody comes (smooth ramp over the first 150 m of connected pistes).
+  const ramp = Math.min(1, total / 150);
+
+  const ef = input.eventFactor > 0 ? input.eventFactor : 1;
+  const market = map.market * (D.VISITOR_FLOOR + (1 - D.VISITOR_FLOOR) * attract) * pf * wf * sf * cal * noise * ramp * ef;
+
+  // Lodging: guests come in addition to the market.
+  let occupancy = 0, guests = 0;
+  const beds = input.lodgingBeds || 0;
+  if (beds > 0) {
+    occupancy = (LG.OCCUPANCY_BASE + LG.OCCUPANCY_ATTRACT * attract) * Math.min(1, cal) * ramp;
+    occupancy = Math.max(0, Math.min(0.98, occupancy));
+    // a small resort cannot fill big hotels: guests are capped to a share of the market visitors
+    guests = Math.min(Math.round(beds * occupancy), Math.round(LG.MAX_SHARE * Math.max(0, market)));
+    occupancy = guests / beds;
+  }
+  const marketVisitors = Math.max(0, Math.round(market));
+  return {
+    visitors: marketVisitors + guests, marketVisitors, lodgingGuests: guests,
+    attract, offer, pref, priceFactor: pf, occupancy, services,
+    calendar: cal, weatherFactor: wf, snowFactor: sf, noise,
+  };
+}

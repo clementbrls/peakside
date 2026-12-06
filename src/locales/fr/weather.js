@@ -1,0 +1,22 @@
+// Météo et neige.
+export default {
+  'weather.sunny': 'Ensoleillé',
+  'weather.cloudy': 'Nuageux',
+  'weather.snow': 'Neige',
+  'weather.storm': 'Tempête',
+  'weather.today': 'Aujourd\'hui',
+  'weather.tomorrow': 'Demain',
+  'weather.forecast': 'Prévisions',
+  'weather.temp': '{deg} °C',
+  'weather.powder': 'Poudreuse',
+  'weather.powderDay': 'Jour de poudreuse ! {cm} cm de neige fraîche, les skieurs sont ravis (+15 % de visiteurs).',
+  'weather.stormToday': 'Tempête aujourd\'hui : les télésièges sont fermés et les skieurs se font rares.',
+  'weather.stormClosed': 'Fermée : tempête',
+  'weather.windClosed': 'Fermée à cause du vent',
+  'weather.snowDepth': 'Neige : {cm} cm',
+  'weather.snowQuality': 'Qualité de la neige',
+  'weather.pisteClosedSnow': 'Fermée : pas assez de neige',
+  'weather.pisteReopened': 'Rouverte : la neige est revenue',
+  'weather.poorSnow': 'Neige limitée',
+  'weather.snowmakingHint': 'La neige de culture se déclenche quand il fait -3 °C ou moins, jusqu\'à 80 cm.',
+};

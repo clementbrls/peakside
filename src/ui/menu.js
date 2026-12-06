@@ -1,0 +1,237 @@
+// Main menu (title screen, new game, load, settings, credits) + the reusable save-slot list
+// used by the in-game pause menu. Owned by the UI agent.
+import { el, clear, fmtMoney } from './dom.js';
+import { icon, starIcon } from './icons.js';
+import { openModal, confirmModal, closeAllModals } from './kit.js';
+import { openSettings } from './settingsPanel.js';
+import { MAPS, SANDBOX, getMap } from '../config/maps.js';
+import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
+import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
+import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
+
+export { QUALITY_KEY };
+
+/** @returns {Record<string, number>} best stars per map id */
+export function readProgress() {
+  return loadProgress();
+}
+
+export function isMapUnlocked(map, sandbox = false) {
+  if (sandbox && SANDBOX.allUnlocked) return true;
+  return objectivesUnlocked(map, readProgress());
+}
+
+/** default quality: stored value, else 'low' on touch/mobile, 'high' otherwise */
+export function defaultQuality() {
+  try {
+    const q = localStorage.getItem(QUALITY_KEY);
+    if (q === 'low' || q === 'medium' || q === 'high') return q;
+  } catch (e) { /* ignore */ }
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  return coarse || window.innerWidth < 760 ? 'low' : 'high';
+}
+
+const ART = `<svg class="menu-art" viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <path d="M0 400V250l140-90 120 70 160-130 170 140 140-90 190 130 130-70 150 90v200z" fill="#c9d8f2"/>
+  <path d="M0 400V300l180-80 140 60 200-110 200 130 160-70 180 90 140-50v130z" fill="#e3ebf9"/>
+  <path d="M0 400V340l200-50 220 40 220-60 260 70 300-40v100z" fill="#f4f7fb"/>
+  <g fill="#7fa58f"><path d="M150 330l18-46 18 46zM190 340l14-38 14 38zM980 322l18-46 18 46zM1020 335l14-38 14 38zM1060 328l16-42 16 42z"/></g>
+</svg>`;
+
+const LOGO_MARK = `<svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 54L32 12l4 42z" fill="#9db5ee"/><path d="M32 12l4 42h22z" fill="#6c84d8"/><path d="M32 12L23.4 27l5.6-2.5 4 5.5z" fill="#ffffff"/><path d="M32 12l1 18 5-5 3.6 3.2z" fill="#dfe7f3"/><path d="M37 34q8 5 2 11t8 9" fill="none" stroke="#e05a5a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// ------------------------------------------------------------------ save slots
+function slotName(slot) {
+  return slot === 'auto' ? t('panel.slot.auto') : t('panel.slot.n', { n: slot });
+}
+
+function fmtDate(ts) {
+  try { return new Date(ts).toLocaleString(getLang(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
+}
+
+/**
+ * One row per slot.
+ * @param {{slots:string[], mode:'load'|'save', onPick:(slot:string, info:object)=>void, onChange?:()=>void, parent:HTMLElement, game?:object}} o
+ */
+export function buildSlotList(o) {
+  const list = el('div', { class: 'slot-list' });
+  const infos = listSlots();
+  for (const slot of o.slots) {
+    const info = infos.find((s) => s.slot === slot) || { slot, exists: false };
+    const map = info.exists ? getMap(info.mapId) : null;
+    const thumb = info.exists && info.thumb
+      ? el('img', { class: 'slot-thumb', src: info.thumb, alt: '', draggable: 'false' })
+      : el('div', { class: 'slot-thumb empty', html: icon(info.exists ? 'piste' : 'building', 26) });
+    const meta = info.exists
+      ? el('div', { class: 'slot-meta' }, [
+        el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
+        el('div', { class: 'slot-sub', text: `${t('panel.slot.when', { season: info.season, day: info.day })} · ${fmtMoney(info.money || 0)}` }),
+        el('div', { class: 'slot-sub dim' }, [el('span', { class: 'mini-stars', html: Array.from({ length: 5 }, (_, i) => starIcon(i < (info.stars || 0), 12)).join('') }), ` ${fmtDate(info.savedAt)}`]),
+      ])
+      : el('div', { class: 'slot-meta' }, el('div', { class: 'slot-sub dim', text: t('panel.slot.empty') }));
+    const canPick = o.mode === 'save' ? slot !== 'auto' : info.exists;
+    const row = el('div', { class: `slot-row${canPick ? '' : ' disabled'}` }, [
+      thumb,
+      el('div', { class: 'slot-main' }, [el('div', { class: 'slot-name', text: slotName(slot) }), meta]),
+      info.exists ? el('button', {
+        class: 'icon-btn slot-del', title: t('panel.slot.delete'), 'aria-label': t('panel.slot.delete'),
+        onclick: (e) => {
+          e.stopPropagation();
+          confirmModal(o.parent, { title: t('panel.slot.delete'), text: t('panel.slot.deleteConfirm', { name: slotName(slot) }), okText: t('panel.slot.delete'), danger: true, game: o.game, onOk: () => { deleteSlot(slot); o.onChange?.(); } });
+        },
+        html: icon('demolish', 18),
+      }) : null,
+    ]);
+    if (canPick) row.addEventListener('click', () => o.onPick(slot, info));
+    list.append(row);
+  }
+  return list;
+}
+
+/** Opens a file picker and resolves with a GameState, or rejects. */
+export function pickSaveFile() {
+  return new Promise((resolve, reject) => {
+    const input = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    input.addEventListener('change', async () => {
+      const f = input.files && input.files[0];
+      input.remove();
+      if (!f) { reject(new Error('cancel')); return; }
+      try { resolve(await importFromFile(f)); } catch (e) { reject(e); }
+    });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+// ------------------------------------------------------------------ main menu
+/**
+ * @param {HTMLElement} root
+ * @param {{onStart:(mapId:string, opts:{sandbox:boolean})=>void, onContinue?:(state:object)=>void, quality:string, onQuality:(q:string)=>void}} h
+ * @returns {{close:()=>void}}
+ */
+export function showMainMenu(root, h) {
+  let view = 'home'; // home | new | load
+  let selected = MAPS[0].id;
+  let sandbox = false;
+  let error = '';
+  let quality = h.quality;
+  const wrap = el('div', { class: 'menu-root' });
+  wrap.insertAdjacentHTML('beforeend', ART);
+  const snow = el('div', { class: 'menu-snow', 'aria-hidden': 'true' });
+  for (let i = 0; i < 46; i++) {
+    const s = 3 + Math.random() * 6;
+    snow.append(el('i', { style: `--x:${(Math.random() * 100).toFixed(1)}%;--s:${s.toFixed(1)}px;--d:${(9 + Math.random() * 11).toFixed(1)}s;--w:${(-Math.random() * 20).toFixed(1)}s;--dx:${(Math.random() * 80 - 40).toFixed(0)}px;--o:${(0.35 + Math.random() * 0.55).toFixed(2)}` }));
+  }
+  wrap.append(snow);
+  const card = el('div', { class: 'panel menu-card' });
+  wrap.append(card);
+  root.append(wrap);
+
+  function start(mapId) { close(); h.onStart(mapId, { sandbox }); }
+  function cont(state) { if (state) { close(); h.onContinue?.(state); } }
+
+  function logo() {
+    return [
+      el('div', { class: 'menu-logo' }, [el('span', { html: LOGO_MARK }), el('h1', { class: 'menu-title', text: 'Peakside' })]),
+      el('div', { class: 'menu-tag', text: t('ui.menu.tagline') }),
+    ];
+  }
+
+  function renderHome() {
+    card.classList.add('menu-home');
+    card.append(...logo());
+    const last = h.onContinue ? latestSlot() : null;
+    const col = el('div', { class: 'menu-col' });
+    if (last) {
+      const map = getMap(last.mapId);
+      col.append(el('button', { class: 'btn btn-primary menu-btn menu-continue', onclick: () => cont(loadGame(last.slot)) }, [
+        el('span', { text: t('ui.menu.continue') }),
+        el('small', { text: `${map ? t(map.nameKey) : ''} · ${t('panel.slot.when', { season: last.season, day: last.day })}` }),
+      ]));
+    }
+    col.append(
+      el('button', { class: `btn menu-btn${last ? '' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { view = 'new'; render(); } }),
+      h.onContinue ? el('button', { class: 'btn menu-btn', text: t('panel.menu.load'), onclick: () => { view = 'load'; error = ''; render(); } }) : null,
+      el('button', { class: 'btn menu-btn', text: t('panel.settings.title'), onclick: () => openSettings(wrap, { quality, onQuality: (q) => { quality = q; h.onQuality(q); } }) }),
+      el('button', { class: 'btn menu-btn', text: t('panel.credits.title'), onclick: openCredits }),
+    );
+    card.append(col);
+    const langSeg = el('span', { class: 'seg' }, ['fr', 'en'].map((l) => el('button', { class: getLang() === l ? 'on' : '', text: l.toUpperCase(), onclick: () => setLang(l) })));
+    card.append(el('div', { class: 'menu-opts' }, [el('span', { html: icon('globe', 16) }), langSeg]));
+  }
+
+  function renderNew() {
+    card.classList.remove('menu-home');
+    card.append(
+      el('div', { class: 'menu-head' }, [el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }), el('h2', { class: 'menu-h2', text: t('ui.menu.newGame') })]),
+    );
+    const progress = readProgress();
+    const grid = el('div', { class: 'map-grid' });
+    if (!isMapUnlocked(MAPS.find((m) => m.id === selected), sandbox)) selected = MAPS[0].id;
+    for (const map of MAPS) {
+      const unlocked = isMapUnlocked(map, sandbox);
+      const best = progress[map.id] || 0;
+      const needMap = map.unlock ? MAPS.find((m) => m.id === map.unlock.map) : null;
+      grid.append(el('button', {
+        class: `map-card${map.id === selected ? ' selected' : ''}${unlocked ? '' : ' locked'}`,
+        'data-map': map.id,
+        onclick: () => { if (!unlocked) return; selected = map.id; render(); },
+      }, [
+        !unlocked && needMap ? el('div', { class: 'map-lock', html: `${icon('lock', 15)}<span>${t('ui.menu.unlockHint', { map: t(needMap.nameKey), stars: map.unlock.stars })}</span>` }) : null,
+        el('div', { class: 'map-name', text: t(map.nameKey) }),
+        el('div', { class: 'map-desc', text: t(map.descKey) }),
+        el('div', { class: 'map-meta' }, [
+          el('span', { text: `${map.size} m · ${t('ui.menu.market')} ${map.market}` }),
+          el('span', { class: 'map-diff', title: t('panel.menu.difficulty') }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' }))),
+        ]),
+        el('div', { class: 'map-best', html: best > 0 ? Array.from({ length: 5 }, (_, i) => starIcon(i < best, 14)).join('') : `<span class="dim">${t('panel.menu.noStars')}</span>` }),
+      ]));
+    }
+    card.append(grid);
+    const sb = el('input', { type: 'checkbox', id: 'sandbox-cb' });
+    sb.checked = sandbox;
+    sb.onchange = () => { sandbox = sb.checked; render(); };
+    card.append(
+      el('div', { class: 'menu-opts' }, [el('label', { title: t('ui.menu.sandboxHint') }, [sb, `${t('ui.menu.sandbox')} — ${t('ui.menu.sandboxHint')}`])]),
+      el('div', { class: 'menu-actions' }, el('button', { class: 'btn btn-primary', text: t('panel.menu.start'), onclick: () => start(selected) })),
+    );
+  }
+
+  function renderLoad() {
+    card.classList.remove('menu-home');
+    card.append(el('div', { class: 'menu-head' }, [
+      el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }),
+      el('h2', { class: 'menu-h2', text: t('panel.menu.load') }),
+    ]));
+    card.append(buildSlotList({ slots: ['auto', '1', '2', '3'], mode: 'load', parent: wrap, onChange: render, onPick: (slot) => cont(loadGame(slot)) }));
+    if (error) card.append(el('div', { class: 'form-error', text: error }));
+    card.append(el('div', { class: 'menu-actions' }, el('button', {
+      class: 'btn', text: t('panel.menu.import'),
+      onclick: () => pickSaveFile().then(cont).catch((e) => { if (e.message !== 'cancel') { error = t('panel.import.invalid'); render(); } }),
+    })));
+  }
+
+  function openCredits() {
+    const m = openModal(wrap, { title: t('panel.credits.title') });
+    m.body.append(
+      el('div', { class: 'credits' }, [
+        el('p', { text: t('panel.credits.text1') }),
+        el('p', { text: t('panel.credits.text2') }),
+        el('p', { class: 'dim', text: t('panel.credits.text3') }),
+      ]),
+      el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
+    );
+  }
+
+  function render() {
+    clear(card);
+    if (view === 'new') renderNew();
+    else if (view === 'load') renderLoad();
+    else renderHome();
+  }
+
+  const offLang = onLangChange(render);
+  function close() { offLang(); closeAllModals(); wrap.remove(); }
+  render();
+  return { close };
+}

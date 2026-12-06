@@ -1,0 +1,191 @@
+// Problem icons: small pastel billboard icons floating above lifts with a long queue (red clock), pistes with poor
+// or no snow (snowflake with a slash) and buildings that are full (people). They are clickable in the select tool
+// (selects the entity -> info panel). Pistes / lifts that are not connected are handled by networkMarkers.js.
+// Created by ui/thoughtFeed.js: `new ProblemIcons(game)`, `update()` a few times per second, `dispose()`.
+// Icons keep a constant size on screen (sizeAttenuation = false); the pool is reused, no per-frame work at all.
+import * as THREE from 'three';
+import { PISTE } from '../config/balance.js';
+
+const QUEUE_ON = 18;          // estimated wait (sim seconds) from which a lift gets the clock (same as sim/advice.js)
+const QUEUE_OFF = 11;         // ... and below which it goes away again (hysteresis)
+const FULL_ON = 0.85, FULL_OFF = 0.6;   // smoothed occupancy ratio of a building
+const ICON_SCALE = 0.05;      // ~5% of the screen height
+const LIFT_UP = 16, PISTE_UP = 12, BUILDING_UP = 15;   // m above the ground
+
+const _v = new THREE.Vector3();
+
+/**
+ * World position of an entity (for camera fly-to and icons).
+ * @param {object} game
+ * @param {'lift'|'piste'|'building'} kind
+ * @param {number} id
+ * @param {{x:number,z:number}} out
+ * @returns {boolean} false when the entity does not exist
+ */
+export function entityPos(game, kind, id, out) {
+  if (kind === 'lift') {
+    const rt = game.lifts?.getRuntime?.(id);
+    if (!rt) return false;
+    out.x = rt.ax; out.z = rt.az; return true;
+  }
+  if (kind === 'piste') {
+    const rt = game.pistes?.getRuntime?.(id);
+    if (!rt || !(rt.n >= 1) || !rt.polyline) return false;
+    const i = Math.floor((rt.n - 1) / 2) * 3;
+    out.x = rt.polyline[i]; out.z = rt.polyline[i + 2]; return true;
+  }
+  if (kind === 'building') {
+    const b = game.buildings?.get?.(id);
+    if (!b) return false;
+    out.x = b.x; out.z = b.z; return true;
+  }
+  return false;
+}
+
+function drawIcon(kind) {
+  const S = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  const C = S / 2;
+  const pal = { queue: ['#ffe4e2', '#e0605e'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'] }[kind];
+  c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
+  c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
+  c.shadowColor = 'transparent';
+  c.lineWidth = 6; c.strokeStyle = pal[1]; c.stroke();
+  c.strokeStyle = pal[1]; c.fillStyle = pal[1]; c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 8;
+  if (kind === 'queue') {
+    c.beginPath(); c.arc(C, C, 30, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(C, C - 18); c.lineTo(C, C); c.lineTo(C + 14, C + 8); c.stroke();
+  } else if (kind === 'snow') {
+    c.lineWidth = 7;
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI) / 3 + Math.PI / 2, dx = Math.cos(a) * 30, dy = Math.sin(a) * 30;
+      c.beginPath(); c.moveTo(C - dx, C - dy); c.lineTo(C + dx, C + dy); c.stroke();
+    }
+    c.strokeStyle = '#e0605e'; c.lineWidth = 9;
+    c.beginPath(); c.moveTo(C - 34, C + 34); c.lineTo(C + 34, C - 34); c.stroke();
+  } else {
+    for (const [dx, s] of [[-17, 1], [17, 1]]) {
+      c.beginPath(); c.arc(C + dx, C - 14, 11 * s, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(C + dx, C + 30, 22, Math.PI * 1.1, Math.PI * 1.9); c.lineWidth = 12; c.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export class ProblemIcons {
+  constructor(game) {
+    this.game = game;
+    this.group = new THREE.Group();
+    this.group.name = 'problemIcons';
+    game.scene.add(this.group);
+    this.mats = {};
+    for (const k of ['queue', 'snow', 'full']) {
+      const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
+      this.mats[k] = m;
+    }
+    this.pool = [];
+    this.active = 0;
+    this._queueOn = new Set();
+    this._full = new Map();       // building id -> { ema, on }
+    this._pos = { x: 0, z: 0 };
+    this._lastMin = -1;
+    this._onDown = (e) => this._pointerDown(e);
+    this._dom = game.renderer?.domElement || null;
+    this._dom?.addEventListener('pointerdown', this._onDown, true);
+    this.update();
+  }
+
+  _sprite(kind) {
+    let s = this.pool[this.active];
+    if (!s) {
+      s = new THREE.Sprite(this.mats[kind]);
+      s.scale.set(ICON_SCALE, ICON_SCALE, 1);
+      s.renderOrder = 1002;
+      s.frustumCulled = false;
+      this.group.add(s);
+      this.pool.push(s);
+    }
+    s.material = this.mats[kind];
+    s.visible = true;
+    this.active++;
+    return s;
+  }
+
+  _put(icon, entityKind, id, x, y, z) {
+    const s = this._sprite(icon);
+    s.position.set(x, y, z);
+    s.userData.kind = entityKind;
+    s.userData.id = id;
+    s.userData.label = icon;
+  }
+
+  /** refresh the set of icons (call a few times per second) */
+  update() {
+    const g = this.game, st = g.state, terrain = g.terrain;
+    this.active = 0;
+    // lifts: long queue (with hysteresis)
+    for (const l of st.lifts) {
+      const rt = g.lifts?.getRuntime?.(l.id);
+      if (!rt) continue;
+      const w = l.open === false ? 0 : g.lifts.estimatedWait(l.id);
+      const on = this._queueOn.has(l.id);
+      if (w >= QUEUE_ON || (on && w >= QUEUE_OFF)) {
+        this._queueOn.add(l.id);
+        this._put('queue', 'lift', l.id, rt.ax, terrain.heightAt(rt.ax, rt.az) + LIFT_UP, rt.az);
+      } else if (on) this._queueOn.delete(l.id);
+    }
+    // pistes: closed for lack of snow, or poor snow
+    for (const p of st.pistes) {
+      const depth = p.snowDepth == null ? 99 : p.snowDepth;
+      if (!(p.autoClosed || depth < PISTE.POOR_BELOW_CM)) continue;
+      if (!entityPos(g, 'piste', p.id, this._pos)) continue;
+      this._put('snow', 'piste', p.id, this._pos.x, terrain.heightAt(this._pos.x, this._pos.z) + PISTE_UP, this._pos.z);
+    }
+    // buildings: full (smoothed occupancy)
+    for (const b of st.buildings) {
+      const rt = g.buildings?.getRuntime?.(b.id);
+      if (!rt || !(rt.capacity > 0) || !rt.open) continue;
+      let f = this._full.get(b.id);
+      if (!f) { f = { ema: 0, on: false }; this._full.set(b.id, f); }
+      f.ema += (rt.occupancy / rt.capacity - f.ema) * 0.35;
+      if (f.on ? f.ema < FULL_OFF : f.ema >= FULL_ON) f.on = !f.on;
+      if (f.on) this._put('full', 'building', b.id, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
+    }
+    for (let i = this.active; i < this.pool.length; i++) this.pool[i].visible = false;
+  }
+
+  /** screen-space hit test (select tool only): selects the entity below the icon */
+  _pointerDown(e) {
+    if (e.button !== 0 || this.active === 0) return;
+    const g = this.game;
+    if (g.tools && g.tools.active !== 'select') return;
+    const cam = g.camera, r = this._dom.getBoundingClientRect();
+    const rad = (ICON_SCALE * cam.projectionMatrix.elements[5] * r.height) / 4 + 6;   // half the icon size + slack
+    let best = null, bd = rad * rad;
+    for (let i = 0; i < this.active; i++) {
+      const s = this.pool[i];
+      _v.copy(s.position).project(cam);
+      if (_v.z < -1 || _v.z > 1) continue;
+      const dx = (_v.x * 0.5 + 0.5) * r.width + r.left - e.clientX;
+      const dy = (-_v.y * 0.5 + 0.5) * r.height + r.top - e.clientY;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    g.events.emit('select', { kind: best.userData.kind, id: best.userData.id });
+    g.events.emit('sfx', { name: 'click' });
+  }
+
+  dispose() {
+    this._dom?.removeEventListener('pointerdown', this._onDown, true);
+    this.game.scene.remove(this.group);
+    for (const m of Object.values(this.mats)) { m.map?.dispose(); m.dispose(); }
+    this.pool.length = 0;
+  }
+}

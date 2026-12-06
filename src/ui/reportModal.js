@@ -1,0 +1,402 @@
+// Night report (every evening, can be disabled) and season report (`season:end`).
+// Both freeze the clock while open (game.ui.hold) and advance the calendar through
+// game.simulation.startNextDay() / startNextSeason().
+import { el, fmtMoney, fmtNumber } from './dom.js';
+import { icon, starIcon } from './icons.js';
+import { openModal, bar, faceSvg, moodColor, feedbackText, WEATHER_ICON, modalCount } from './kit.js';
+import { createChart } from './chart.js';
+import { t, onLangChange } from '../core/i18n.js';
+import { TIME } from '../config/balance.js';
+import { adviceText } from '../sim/advice.js';
+
+const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
+const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', loan: '#c9a0e0', interest: '#e08fb0' };
+
+export class ReportModal {
+  constructor(game, parent) {
+    this.game = game;
+    this.parent = parent;
+    this.queue = [];
+    this.current = null;
+    this._lastNight = '';
+    this._lastSeason = '';
+    this._timers = [];
+    this._offs = [
+      game.events.on('night:report', (r) => this._onNight(r)),
+      game.events.on('season:end', (r) => this._onSeason(r)),
+      game.events.on('day:start', () => this._dismissCard()),
+    ];
+    this.card = null;
+  }
+
+  /** is a report currently displayed? */
+  get isOpen() { return !!this.current; }
+
+  _onNight(r) {
+    if (!r) return;
+    const key = `${r.season}:${r.day}`;
+    if (key === this._lastNight) return; // may be emitted twice (economy + simulation)
+    this._lastNight = key;
+    if (this.game.state.options?.nightReport === false) {
+      // no report: the night just passes (small toast); the season-end report still shows
+      this.game.events.emit('toast', { text: 'fx.night.passed', params: { net: fmtMoney(r.net || 0, { sign: true }) }, kind: (r.net || 0) >= 0 ? 'good' : 'info' });
+      this._later(() => this._startNextDay(), 1200);
+      return;
+    }
+    // F2: non-blocking corner card that continues by itself; the full report opens on demand
+    this._showNightCard(r);
+  }
+
+  // ------------------------------------------------------------------ night card (non-modal, auto-continues)
+  _showNightCard(r) {
+    this._dismissCard();
+    const g = this.game, T = 6, C = 2 * Math.PI * 18;
+    const net = Math.round(r.net || 0), mood = r.mood || 0;
+    const num = el('span', { class: 'nc-num', text: String(T) });
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 44 44'); svg.setAttribute('class', 'nc-ring');
+    const track = document.createElementNS(svgNS, 'circle');
+    const prog = document.createElementNS(svgNS, 'circle');
+    for (const c of [track, prog]) { c.setAttribute('cx', '22'); c.setAttribute('cy', '22'); c.setAttribute('r', '18'); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', '4'); }
+    track.setAttribute('class', 'nc-track'); prog.setAttribute('class', 'nc-prog');
+    prog.setAttribute('stroke-linecap', 'round'); prog.setAttribute('stroke-dasharray', C.toFixed(2)); prog.setAttribute('stroke-dashoffset', '0');
+    prog.setAttribute('transform', 'rotate(-90 22 22)');
+    svg.append(track, prog);
+    const dow = t(`ui.dow.${(TIME.FIRST_WEEKDAY + r.day - 1) % 7}`);
+    const root = el('div', { class: `panel night-card ${net >= 0 ? 'good' : 'bad'}`, role: 'status' }, [
+      el('div', { class: 'nc-head' }, [
+        el('div', { class: 'nc-ringbox', title: t('fx.night.next') }, [svg, num]),
+        el('div', { class: 'nc-titles' }, [
+          el('div', { class: 'nc-title', text: t('fx.night.title', { day: r.day }) }),
+          el('div', { class: 'nc-sub', text: t('panel.report.sub', { season: r.season, day: r.day, dow }) }),
+        ]),
+      ]),
+      el('div', { class: 'nc-net', text: fmtMoney(net, { sign: true }) }),
+      el('div', { class: 'nc-stats' }, [
+        el('span', { class: 'nc-st' }, [el('span', { html: icon('users', 18) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('fx.night.visitors') })]),
+        el('span', { class: 'nc-st', style: { color: moodColor(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
+      ]),
+      el('div', { class: 'nc-btns' }, [
+        el('button', { class: 'btn', type: 'button', text: t('fx.night.detail'), onclick: () => this._cardDetail(r) }),
+        el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
+      ]),
+    ]);
+    const card = { root, left: T, hover: false, timer: 0 };
+    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') card.hover = true; });
+    root.addEventListener('pointerleave', () => { card.hover = false; });
+    card.timer = setInterval(() => {
+      if (card.hover || modalCount() > 0 || document.hidden) return;
+      card.left -= 0.1;
+      if (card.left <= 0) { this._cardDone(); return; }
+      prog.setAttribute('stroke-dashoffset', (C * (1 - card.left / T)).toFixed(2));
+      const n = String(Math.ceil(card.left));
+      if (num.textContent !== n) num.textContent = n;
+    }, 100);
+    this.card = card;
+    this.parent.append(root);
+  }
+
+  _dismissCard() {
+    const c = this.card;
+    if (!c) return;
+    this.card = null;
+    clearInterval(c.timer);
+    c.root.classList.add('out');
+    setTimeout(() => c.root.remove(), 260);
+  }
+
+  /** the countdown ended (or "Continuer"): next day, unless the season report is on its way */
+  _cardDone() {
+    if (!this.card) return;
+    this._dismissCard();
+    if (this.queue.some((q) => q.type === 'season') || this.current) return;
+    this._startNextDay();
+  }
+
+  _cardDetail(r) {
+    this._dismissCard();
+    this.game.events.emit('sfx', { name: 'click' });
+    this._enqueue({ type: 'night', data: r });
+  }
+
+  _onSeason(r) {
+    const season = r?.season ?? this.game.state.time.season;
+    const key = String(season);
+    if (key === this._lastSeason) return;
+    this._lastSeason = key;
+    this._dismissCard();
+    this._enqueue({ type: 'season', data: r || {}, season });
+  }
+
+  _later(fn, ms) {
+    const id = setTimeout(() => { this._timers = this._timers.filter((x) => x !== id); fn(); }, ms);
+    this._timers.push(id);
+  }
+
+  _enqueue(item) {
+    this.queue.push(item);
+    if (!this.current) this._next();
+  }
+
+  _next() {
+    const item = this.queue.shift();
+    if (!item) { this.current = null; return; }
+    try {
+      this.current = item.type === 'night' ? this._showNight(item.data) : this._showSeason(item);
+    } catch (e) {
+      console.error('[report]', e);
+      this.current = null;
+      this._next();
+    }
+  }
+
+  _startNextDay() {
+    const g = this.game;
+    if (g.state.time.phase === 'night') g.simulation?.startNextDay?.();
+  }
+
+  // ------------------------------------------------------------------ night report
+  _showNight(r) {
+    const g = this.game;
+    const m = openModal(this.parent, { game: g, closable: false, className: 'modal-report', title: '' });
+    const done = r.missionsDone || [];
+    if (done.length) this._later(() => g.events.emit('sfx', { name: 'mission' }), 450);
+
+    let detailsOpen = false;
+    const render = () => {
+      m.body.replaceChildren();
+      const dow = t(`ui.dow.${(TIME.FIRST_WEEKDAY + r.day - 1) % 7}`);
+      m.setTitle(t('panel.report.title'));
+      const net = Math.round(r.net || 0);
+      const hero = el('div', { class: `hero ${net >= 0 ? 'good' : 'bad'}` }, [
+        el('div', { class: 'hero-sub', text: t('panel.report.sub', { season: r.season, day: r.day, dow }) }),
+        el('div', { class: 'hero-num', text: fmtMoney(net, { sign: true }) }),
+        el('div', { class: 'hero-lab', text: net >= 0 ? t('panel.report.profit') : t('panel.report.loss') }),
+        el('div', { class: 'hero-cash', text: t('panel.report.cash', { money: fmtMoney(r.money ?? g.state.money) }) }),
+      ]);
+      // ---- glanceable top: headline numbers
+      const mood = r.mood || 0;
+      const stats = el('div', { class: 'rp-stats' }, [
+        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', html: icon('users', 26) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('panel.report.visitors') })]),
+        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodColor(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodColor(mood) } }), el('small', { text: t('panel.report.mood') })]),
+      ]);
+      // ---- one or two things to fix (advice first, else top complaint), one positive line
+      const tips = (g.simulation && g.simulation.nightAdvice) || [];
+      const fixes = [];
+      for (const x of tips) if (x.kind !== 'good' && fixes.length < 2) fixes.push({ kind: x.kind, text: adviceText(x) });
+      if (!fixes.length) {
+        for (const e of (r.complaintsTop3 || []).filter((c) => c && c.count > 0).slice(0, 2)) fixes.push({ kind: 'warn', text: e.text && e.text !== e.key ? e.text : feedbackText(g, 'complaint', e.key) });
+      }
+      const goodTip = tips.find((x) => x.kind === 'good');
+      const topComp = (r.complimentsTop3 || []).find((c) => c && c.count > 0);
+      const positive = goodTip ? adviceText(goodTip) : topComp ? (topComp.text && topComp.text !== topComp.key ? topComp.text : feedbackText(g, 'compliment', topComp.key)) : '';
+      const fixBox = el('div', { class: 'sec rp-fix' }, [
+        el('div', { class: 'sec-title', text: t('ui.report.fix') }),
+        fixes.length
+          ? el('ul', { class: 'advice-list' }, fixes.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: '!' }), el('span', { text: x.text })])))
+          : el('div', { class: 'advice-item good' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: t('ui.report.fixNone') })]),
+      ]);
+      const nodes = [hero, stats, fixBox];
+      if (positive && fixes.length) nodes.push(el('div', { class: 'advice-item good rp-pos' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: positive })]));
+      if (done.length) {
+        const reward = done.reduce((a, d) => a + (d.reward || 0), 0);
+        nodes.push(el('div', { class: 'advice-item good rp-pos' }, [el('span', { class: 'ad-ico', html: icon('check', 14) }), el('span', { text: `${t('ui.report.missionsDone', { n: done.length })}${reward > 0 ? ` (+${fmtMoney(reward)})` : ''}` })]));
+      }
+
+      // ---- everything else, collapsed by default
+      const stars = g.state.stars | 0;
+      const det = [];
+      det.push(el('div', { class: 'chips' }, [
+        chip(icon('station', 20), `${Math.round(r.reputation ?? g.state.reputation)}%`, t('panel.report.reputation')),
+        chip(Array.from({ length: 5 }, (_, i) => starIcon(i < (r.stars ?? stars), 14)).join(''), '', t('panel.report.stars'), '#f2b84b'),
+      ]));
+      const maxV = Math.max(1, ...Object.values(r.revenue || {}), ...Object.values(r.expenses || {}).map(Math.abs));
+      det.push(el('div', { class: 'cols' }, [
+        ledger(t('panel.report.revenue'), r.revenue || {}, 'econ.rev.', REV_COLORS, maxV, 'good'),
+        ledger(t('panel.report.expenses'), r.expenses || {}, 'econ.exp.', EXP_COLORS, maxV, 'bad'),
+      ]));
+      det.push(el('div', { class: 'hint', text: t('panel.report.netHint') }));
+      det.push(el('div', { class: 'cols' }, [
+        feedback(g, t('panel.report.compliments'), 'compliment', r.complimentsTop3, 'good'),
+        feedback(g, t('panel.report.complaints'), 'complaint', r.complaintsTop3, 'bad'),
+      ]));
+      if (done.length) {
+        det.push(el('div', { class: 'sec' }, [
+          el('div', { class: 'sec-title', text: t('panel.report.missions') }),
+          el('ul', { class: 'missions-done' }, done.map((d) => el('li', {}, [
+            el('span', { class: 'ck', html: icon('check', 16) }),
+            el('span', { class: 'mname', text: t(d.labelKey || `mission.${d.id}`, d.labelParams) }),
+            d.reward > 0 ? el('span', { class: 'mreward', text: `+${fmtMoney(d.reward)}` }) : null,
+          ]))),
+        ]));
+      }
+      if (tips.length) {
+        det.push(el('div', { class: 'sec' }, [
+          el('div', { class: 'sec-title', text: t('panel.report.advice') }),
+          el('ul', { class: 'advice-list' }, tips.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: x.kind === 'good' ? '\u2713' : '!' }), el('span', { text: adviceText(x) })]))),
+        ]));
+      }
+      const invs = r.investments || [];
+      if (invs.length) {
+        det.push(el('div', { class: 'sec' }, [
+          el('div', { class: 'sec-title', text: t('panel.report.investments') }),
+          el('ul', { class: 'missions-done' }, invs.map((d) => el('li', {}, [
+            el('span', { class: 'ck', html: icon('lodging', 16) }),
+            el('span', { class: 'mname', text: t('panel.report.investorLine', { name: d.name || t(`building.name.${d.type}`), beds: d.beds, guests: d.guests }) }),
+          ]))),
+        ]));
+      }
+      const fc = (r.forecast || g.state.weather.forecast || []).slice(0, 3);
+      if (fc.length) {
+        det.push(el('div', { class: 'sec' }, [
+          el('div', { class: 'sec-title', text: t('panel.report.forecast') }),
+          el('div', { class: 'forecast' }, fc.map((w, i) => el('div', { class: 'fc' }, [
+            el('span', { class: 'fc-day', text: i === 0 ? t('weather.tomorrow') : t('panel.report.inDays', { n: i + 1 }) }),
+            el('span', { class: 'fc-ico', html: icon(WEATHER_ICON[w] || 'sunny', 26) }),
+            el('span', { class: 'fc-lab', text: t(`weather.${w}`) }),
+          ]))),
+        ]));
+      }
+      const detBox = el('div', { class: 'rp-details' }, det);
+      detBox.hidden = !detailsOpen;
+      const detBtn = el('button', { class: 'btn rp-toggle', type: 'button', 'aria-expanded': String(detailsOpen), text: `${detailsOpen ? t('ui.report.hideDetails') : t('ui.report.details')} ${detailsOpen ? '\u25B4' : '\u25BE'}`, onclick: () => { detailsOpen = !detailsOpen; render(); } });
+      nodes.push(detBtn, detBox);
+      const seasonEndPending = this.queue.some((q) => q.type === 'season');
+      const btn = el('button', {
+        class: 'btn btn-primary btn-big', text: seasonEndPending ? t('panel.report.seasonReport') : t('panel.report.next'),
+        onclick: () => {
+          btn.disabled = true;
+          g.events.emit('sfx', { name: 'click' });
+          if (!seasonEndPending) this._startNextDay();
+          m.close();
+        },
+      });
+      nodes.push(el('div', { class: 'row-end' }, btn));
+      m.body.append(...nodes);
+      setTimeout(() => btn.focus?.(), 50);
+    };
+    render();
+    const offLang = onLangChange(render);
+    const origClose = m.close;
+    m.close = () => { offLang(); origClose(); this.current = null; this._next(); };
+    return m;
+  }
+
+  // ------------------------------------------------------------------ season report
+  _showSeason(item) {
+    const g = this.game, s = g.state;
+    const season = item.season;
+    const hist = s.stats.history.filter((h) => h.season === season);
+    const sum = (key) => { const o = {}; for (const h of hist) for (const k in h[key] || {}) o[k] = (o[k] || 0) + h[key][k]; return o; };
+    const rev = sum('revenue'), exp = sum('expenses');
+    const net = item.data?.net ?? item.data?.seasonNet ?? hist.reduce((a, h) => a + (h.net || 0), 0);
+    const visitors = hist.reduce((a, h) => a + (h.visitors || 0), 0);
+    let best = null;
+    for (const h of hist) if (!best || h.visitors > best.visitors) best = h;
+    const moods = hist.filter((h) => h.mood > 0);
+    const mood = moods.length ? moods.reduce((a, h) => a + h.mood, 0) / moods.length : 0;
+    const stars = item.data?.stars ?? s.stars;
+
+    const m = openModal(this.parent, { game: g, closable: false, className: 'modal-report modal-season', title: '' });
+    let chart = null;
+    const render = () => {
+      chart?.destroy();
+      m.body.replaceChildren();
+      m.setTitle(t('panel.season.title', { season }));
+      const hero = el('div', { class: `hero ${net >= 0 ? 'good' : 'bad'}` }, [
+        el('div', { class: 'hero-sub', text: t('panel.season.sub', { days: hist.length }) }),
+        el('div', { class: 'hero-num', text: fmtMoney(net, { sign: true }) }),
+        el('div', { class: 'hero-lab', text: net >= 0 ? t('panel.season.profit') : t('panel.season.loss') }),
+        el('div', { class: 'stars-row', html: Array.from({ length: 5 }, (_, i) => starIcon(i < stars, 22)).join('') }),
+      ]);
+      const chips = el('div', { class: 'chips' }, [
+        chip(icon('users', 20), fmtNumber(visitors), t('panel.season.visitors')),
+        chip(icon('station', 20), best ? `${fmtNumber(best.visitors)}` : '—', best ? t('panel.season.bestDay', { day: best.day }) : t('panel.season.bestDay', { day: '-' })),
+        chip(faceSvg(mood, 22), mood ? `${Math.round(mood)}%` : '—', t('panel.report.mood'), moodColor(mood)),
+        chip(icon('money', 20), fmtMoney(s.money), t('panel.season.cash')),
+      ]);
+      const chartBox = el('div', { class: 'sec' }, [el('div', { class: 'sec-title', text: t('panel.season.chart') })]);
+      const maxV = Math.max(1, ...Object.values(rev), ...Object.values(exp).map(Math.abs));
+      const cols = el('div', { class: 'cols' }, [
+        ledger(t('panel.report.revenue'), rev, 'econ.rev.', REV_COLORS, maxV, 'good'),
+        ledger(t('panel.report.expenses'), exp, 'econ.exp.', EXP_COLORS, maxV, 'bad'),
+      ]);
+      const btn = el('button', {
+        class: 'btn btn-primary btn-big', text: t('panel.season.next'),
+        onclick: () => {
+          btn.disabled = true;
+          g.events.emit('sfx', { name: 'click' });
+          m.close();
+          g.simulation?.startNextSeason?.();
+        },
+      });
+      m.body.append(hero, chips, chartBox, cols, el('div', { class: 'row-end' }, btn));
+      chart = createChart(chartBox, { height: 150 });
+      chart.setData({
+        labels: hist.map((h) => `${t('panel.day')} ${h.day}`),
+        series: [{ name: t('econ.net'), data: hist.map((h) => Math.round(h.net || 0)), color: '#7fa3ff', type: 'bar', signed: true }],
+        format: (v) => shortMoney(v),
+      });
+    };
+    render();
+    const offLang = onLangChange(render);
+    const origClose = m.close;
+    m.close = () => { offLang(); chart?.destroy(); origClose(); this.current = null; this._next(); };
+    return m;
+  }
+
+  dispose() {
+    for (const off of this._offs) off();
+    for (const id of this._timers) clearTimeout(id);
+    if (this.card) { clearInterval(this.card.timer); this.card.root.remove(); this.card = null; }
+    this.queue.length = 0;
+    if (this.current) { const c = this.current; this.current = null; c.close(); }
+  }
+}
+
+// ------------------------------------------------------------------ small builders
+function chip(iconHtml, value, label, color) {
+  const c = el('div', { class: 'rchip' }, [
+    el('span', { class: 'rchip-ico', html: iconHtml, style: color ? { color } : undefined }),
+    el('span', { class: 'rchip-txt' }, [el('b', { text: value }), el('small', { text: label })]),
+  ]);
+  return c;
+}
+
+function shortMoney(v) {
+  const a = Math.abs(v);
+  const s = v < 0 ? '−' : '';
+  if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1).replace('.', ',')}M`;
+  if (a >= 1e3) return `${s}${Math.round(a / 1e3)}k`;
+  return `${s}${Math.round(a)}`;
+}
+
+function ledger(title, obj, prefix, colors, maxV, tone) {
+  const rows = Object.entries(obj).filter(([, v]) => Math.abs(v) >= 1).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const total = Object.values(obj).reduce((a, b) => a + b, 0);
+  const box = el('div', { class: `ledger ${tone}` }, [el('div', { class: 'sec-title', text: title })]);
+  if (!rows.length) box.append(el('div', { class: 'dim', text: t('panel.report.none') }));
+  for (const [k, v] of rows) {
+    const b = bar({ className: 'thin', color: colors[k] || '#a9b3d3' });
+    b.set(Math.abs(v) / maxV);
+    box.append(el('div', { class: 'lrow' }, [
+      el('div', { class: 'lrow-top' }, [el('span', { text: t(`${prefix}${k}`) }), el('b', { text: fmtMoney(v) })]),
+      b.root,
+    ]));
+  }
+  box.append(el('div', { class: 'ltotal' }, [el('span', { text: t('panel.report.total') }), el('b', { text: fmtMoney(total) })]));
+  return box;
+}
+
+function feedback(game, title, kind, list, tone) {
+  const box = el('div', { class: `fbox ${tone}` }, [el('div', { class: 'sec-title', text: title })]);
+  const items = (list || []).filter((e) => e && e.count > 0);
+  if (!items.length) box.append(el('div', { class: 'dim', text: t(kind === 'complaint' ? 'panel.report.noComplaints' : 'panel.report.noCompliments') }));
+  for (const e of items) {
+    const txt = e.text && e.text !== e.key ? e.text : feedbackText(game, kind, e.key);
+    box.append(el('div', { class: 'frow' }, [el('span', { text: txt }), el('b', { class: 'count', text: `×${e.count}` })]));
+  }
+  return box;
+}
+

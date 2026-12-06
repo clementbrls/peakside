@@ -1,0 +1,106 @@
+// Settings modal shared by the main menu (no game) and the in-game pause menu.
+// Language (live), quality (applied on the next game start), volumes, night report.
+import { el, clear } from './dom.js';
+import { openModal, seg, slider, toggle, section } from './kit.js';
+import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
+import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
+
+const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
+const VOL_DEFAULTS = { master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.4, muted: false };
+
+function readVolumes() {
+  const v = Object.assign({}, VOL_DEFAULTS);
+  try {
+    const o = JSON.parse(localStorage.getItem(VOLUME_KEY) || 'null');
+    if (o) { for (const k of CHANNELS) if (typeof o[k] === 'number') v[k] = o[k]; v.muted = !!o.muted; }
+  } catch (e) { /* ignore */ }
+  return v;
+}
+
+function getVol(game, ch) {
+  const a = game?.audio;
+  if (a && typeof a.getVolume === 'function') return a.getVolume(ch);
+  return readVolumes()[ch];
+}
+function setVol(game, ch, v) {
+  const a = game?.audio;
+  if (a && typeof a.setVolume === 'function') { a.setVolume(ch, v); return; }
+  setSettings({ volume: { [ch]: v } });
+}
+function isMuted(game) {
+  const a = game?.audio;
+  return a && typeof a.isMuted === 'function' ? a.isMuted() : readVolumes().muted;
+}
+function setMuted(game, b) {
+  const a = game?.audio;
+  if (a && typeof a.setMuted === 'function') { a.setMuted(b); return; }
+  setSettings({ volume: { muted: !!b } });
+}
+
+/**
+ * Opens the settings modal.
+ * @param {HTMLElement} parent
+ * @param {{game?:object, quality?:string, onQuality?:(q:string)=>void}} [opts]
+ */
+export function openSettings(parent, opts = {}) {
+  const { game } = opts;
+  let quality = opts.quality || getSettings().quality || 'high';
+  const body = el('div', { class: 'settings' });
+  let off = null;
+  const modal = openModal(parent, { title: t('panel.settings.title'), game, className: 'modal-settings', onClose: () => off?.() });
+  modal.body.append(body);
+
+  function render() {
+    clear(body);
+    modal.setTitle(t('panel.settings.title'));
+    // language
+    body.append(el('div', { class: 'set-row' }, [
+      el('div', { class: 'set-lab', text: t('panel.settings.language') }),
+      seg(LANGS.map((l) => ({ id: l, label: l.toUpperCase() })), getLang(), (l) => setSettings({ lang: l })),
+    ]));
+    // quality
+    body.append(el('div', { class: 'set-row' }, [
+      el('div', { class: 'set-lab', text: t('panel.settings.quality') }),
+      seg(['low', 'medium', 'high'].map((q) => ({ id: q, label: t(`ui.menu.quality.${q}`) })), quality, (q) => {
+        quality = q;
+        setSettings({ quality: q });
+        opts.onQuality?.(q);
+        note.hidden = false;
+      }),
+    ]));
+    const note = el('div', { class: 'set-note', text: t('panel.settings.qualityNote') });
+    note.hidden = true;
+    body.append(note);
+
+    // volumes
+    const vols = el('div', { class: 'set-vols' });
+    for (const ch of CHANNELS) {
+      const out = el('span', { class: 'set-vol-val' });
+      const s = slider({
+        min: 0, max: 1, step: 0.01, value: getVol(game, ch),
+        onInput: (v) => { setVol(game, ch, v); out.textContent = `${Math.round(v * 100)}`; },
+      });
+      out.textContent = `${Math.round(getVol(game, ch) * 100)}`;
+      vols.append(el('div', { class: 'set-vol' }, [el('span', { class: 'set-vol-lab', text: t(`panel.settings.vol.${ch}`) }), s, out]));
+    }
+    body.append(section(t('panel.settings.volumes'), [
+      vols,
+      el('div', { class: 'set-row' }, [toggle(isMuted(game), (b) => setMuted(game, b), t('panel.settings.mute'))]),
+    ]));
+
+    // night report
+    const nr = game ? game.state.options?.nightReport !== false : getSettings().nightReport;
+    body.append(el('div', { class: 'set-row' }, [
+      toggle(nr, (b) => {
+        setSettings({ nightReport: b });
+        if (game?.state?.options) game.state.options.nightReport = b;
+      }, t('panel.settings.nightReport')),
+    ]));
+    body.append(el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }));
+    body.append(el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => modal.close() })));
+  }
+
+  off = onLangChange(render);
+  render();
+  return modal;
+}

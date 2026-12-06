@@ -1,0 +1,121 @@
+// Daily events (F4) — src/sim/events.js, src/ui/eventCard.js
+export default {
+  'event.tag.tomorrow': 'Tomorrow',
+  'event.tag.today': 'Today',
+  'event.decideBy': 'Answer before {time}',
+  'event.minimize': 'Minimise',
+  'event.expand': 'Show the event',
+  'event.btn.decline': 'No thanks',
+  'event.status.declined': 'Offer declined',
+  'event.toast.announce': 'Tomorrow: {title}',
+  'event.toast.start': 'Today: {title}',
+  'event.toast.autoDecline': '{title}: no answer, offer declined',
+  'event.goal.mood': 'Average mood: {cur} / {target}',
+  'event.goal.clubMood': 'Club mood: {cur} / {target}',
+  'event.goal.inspection': 'Compliant pistes: {cur} / {target}',
+  'event.goal.check': '{what}: {state}',
+  'event.goal.yes': 'yes ✓',
+  'event.goal.no': 'not yet',
+  'event.goal.waiting': 'Waiting for the first skiers…',
+  'event.report.title': 'Event of the day',
+  'event.report.next': 'Tomorrow',
+  'event.color.1': 'blue', 'event.color.2': 'red', 'event.color.3': 'black',
+
+  // --- beginners' club
+  'event.beginnerClub.title': 'Beginners’ ski club',
+  'event.beginnerClub.text': 'A club of {n} beginners is coming to ski. Keep them happy (mood ≥ {goal}) for a {reward} bonus and +{rep} reputation.',
+  'event.beginnerClub.hint': 'Green pistes, a magic carpet and a ski school make them happy.',
+  'event.beginnerClub.win': 'The beginners’ club is delighted (mood {mood}): {money} bonus and +{rep} reputation!',
+  'event.beginnerClub.lose': 'The beginners’ club leaves lukewarm (mood {mood} / {goal}).',
+  'event.beginnerClub.none': 'The beginners’ club could not come after all.',
+
+  // --- journalist
+  'event.journalist.title': 'Journalist from “Snow” magazine',
+  'event.journalist.text': 'A journalist is testing the resort. Average mood ≥ {goal}: a glowing article (+{repWin} reputation). Otherwise, a small critique.',
+  'event.journalist.hint': 'A fair ticket price, short queues, somewhere to eat.',
+  'event.journalist.win': 'Glowing article in “Snow” (mood {mood}): +{rep} reputation!',
+  'event.journalist.lose': 'Mixed article in “Snow” (mood {mood} / {goal}): {rep} reputation.',
+  'event.journalist.none': 'The journalist did not meet a single skier…',
+
+  // --- slalom
+  'event.slalom.title': 'Slalom race',
+  'event.slalom.text': 'The local club wants a race on a red or black piste, closed to the public for the day: {n} spectators, a sponsor ({reward}) and +{rep} reputation.',
+  'event.slalom.btn': 'On “{name}”',
+  'event.slalom.status': 'Race on “{name}” (closed to the public)',
+  'event.slalom.win': 'Great slalom race on “{name}”: {money} from the sponsor and +{rep} reputation!',
+  'event.slalom.lose': 'Race cancelled: “{name}” reopened to the public.',
+  'event.slalom.declined': 'No slalom race this time.',
+
+  // --- festival
+  'event.festival.title': 'Village festival',
+  'event.festival.text': 'A music festival livens up the village this weekend. Main stage ({cost}): +{nA} visitors and food +{foodA} %. Otherwise, a small party: +{nD} visitors.',
+  'event.festival.btnYes': 'Fund the stage ({cost})',
+  'event.festival.btnNo': 'Small party',
+  'event.festival.statusYes': 'Main stage: +{nA} visitors, food +{foodA} %',
+  'event.festival.statusNo': 'Small village party: +{nD} visitors',
+  'event.festival.resYes': 'Great festival: {n} extra visitors and the restaurants were packed!',
+  'event.festival.resNo': 'Small village party: {n} extra visitors.',
+
+  // --- cold snap
+  'event.coldSnap.title': 'Cold snap',
+  'event.coldSnap.text': 'Bitter cold ahead ({temp} °C in the village): slightly fewer visitors (−{drop} %), but the snow stays perfect{drinks}.',
+  'event.coldSnap.drinks': ' and hot drinks sell +{food} %',
+  'event.coldSnap.drinksNone': ' (a café would sell plenty of hot drinks)',
+  'event.coldSnap.hint': 'A well-placed café warms the skiers up (and the till).',
+  'event.coldSnap.res': 'Cold snap: {food} of food sales, and the snow held.',
+  'event.coldSnap.resNoCafe': 'Cold snap: the snow held, but there was no café to warm up in.',
+
+  // --- thaw
+  'event.thaw.title': 'Thaw',
+  'event.thaw.text': 'Mild weather ahead ({temp} °C): the snow will melt tonight (≈ {melt} cm in the village). Protective grooming ({cost}) saves {cm} cm on every piste.',
+  'event.thaw.hint': 'Snowmaking also helps the low pistes.',
+  'event.thaw.btnYes': 'Protect the snow ({cost})',
+  'event.thaw.btnNo': 'Never mind',
+  'event.thaw.statusYes': 'Protective grooming planned tonight (+{cm} cm)',
+  'event.thaw.statusNo': 'No protection: the snow will melt',
+  'event.thaw.resYes': 'Thaw: protective grooming saved {cm} cm of snow on every piste.',
+  'event.thaw.resNo': 'Thaw: the snow melted tonight.',
+
+  // --- breakdown
+  'event.breakdown.title': 'Lift breakdown',
+  'event.breakdown.text': 'The mechanic spotted a worn part on “{name}”. Repair it ({cost}) or leave it closed for the day?',
+  'event.breakdown.hint': 'Reopening the lift by hand counts as repairing it.',
+  'event.breakdown.btnYes': 'Repair ({cost})',
+  'event.breakdown.btnNo': 'Leave it closed',
+  'event.breakdown.statusOk': '“{name}” is repaired',
+  'event.breakdown.statusClosed': '“{name}” is closed for the day',
+  'event.breakdown.toastRepaired': '“{name}” is repaired and reopens!',
+  'event.breakdown.resOk': 'Breakdown avoided: “{name}” ran all day.',
+  'event.breakdown.resClosed': '“{name}” was repaired during the day and reopens tomorrow.',
+  'event.breakdown.resNone': 'False alarm for “{name}”.',
+
+  // --- celebrity
+  'event.celebrity.title': 'Celebrity visit',
+  'event.celebrity.text': '{who} is coming to ski and dreams of {what}. Reward: {reward} and +{rep} reputation.',
+  'event.celebrity.hint': 'It must be open and connected to the village during the day.',
+  'event.celebrity.whatPiste': 'an open {color} piste',
+  'event.celebrity.whatLift': 'riding a {type}',
+  'event.celebrity.who.0': 'Champion Lea Montblanc',
+  'event.celebrity.who.1': 'Singer Max Flake',
+  'event.celebrity.who.2': 'Actor Hugo Pine',
+  'event.celebrity.who.3': 'Influencer Zoe Powder',
+  'event.celebrity.toastWin': '{who} loved the resort! {money} reward.',
+  'event.celebrity.win': '{who} loved it: {money} and +{rep} reputation!',
+  'event.celebrity.lose': '{who} did not find what they wanted this time.',
+
+  // --- full moon
+  'event.torchlight.title': 'Full moon: torchlight descent',
+  'event.torchlight.text': 'It’s a full moon! A torchlight descent at the end of the day ({cost}): great atmosphere, food +{food} % and +{rep} reputation.',
+  'event.torchlight.btnYes': 'Organise it ({cost})',
+  'event.torchlight.btnNo': 'Not this time',
+  'event.torchlight.statusYes': 'Torchlight descent tonight!',
+  'event.torchlight.resYes': 'Magnificent torchlight descent: +{rep} reputation.',
+  'event.torchlight.resNo': 'The full moon shone over quiet pistes.',
+
+  // --- inspection
+  'event.inspection.title': 'Safety inspection',
+  'event.inspection.text': 'An inspector checks the open pistes tonight: all groomed, with at least {depth} cm of snow. Pass: +{repWin} reputation; otherwise a {fine} fine.',
+  'event.inspection.hint': 'Turn grooming on, or close the pistes in poor condition.',
+  'event.inspection.win': 'Inspection passed: resort certified safe, +{rep} reputation.',
+  'event.inspection.lose': 'Inspection failed ({bad} non-compliant piste(s)): {fine} fine and {rep} reputation.',
+};

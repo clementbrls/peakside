@@ -1,0 +1,154 @@
+// createGame(): builds the shared `game` context, instantiates every system in the documented
+// order, calls init() / rebuildFromState(), and exposes the main-loop update.
+import * as THREE from 'three';
+import { getMap } from '../config/maps.js';
+import { QUALITY_PRESETS } from '../config/balance.js';
+import { EventBus } from './events.js';
+import { createRng } from './rng.js';
+import { createState } from './state.js';
+import { Clock } from './clock.js';
+
+import { Terrain } from '../world/terrain.js';
+import { Trees } from '../world/trees.js';
+import { Scenery } from '../world/scenery.js';
+import { CameraController } from '../input/camera.js';
+import { ToolManager } from '../input/tools.js';
+import { SelectTool } from '../input/tools/selectTool.js';
+import { DemolishTool } from '../input/tools/demolishTool.js';
+import { PisteTool } from '../input/tools/pisteTool.js';
+import { LiftTool } from '../input/tools/liftTool.js';
+import { BuildTool } from '../input/tools/buildTool.js';
+
+import { PisteSystem } from '../entities/pistes.js';
+import { LiftSystem } from '../entities/lifts.js';
+import { BuildingSystem } from '../entities/buildings.js';
+import { DecorationSystem } from '../entities/decorations.js';
+import { Graph } from '../sim/graph.js';
+import { SkierSystem } from '../sim/skiers.js';
+import { Simulation } from '../sim/simulation.js';
+import { EconomySystem } from '../sim/economy.js';
+import { WeatherSystem } from '../sim/weather.js';
+import { ObjectivesSystem } from '../sim/objectives.js';
+import { AudioSystem } from '../audio/audio.js';
+import { UISystem } from '../ui/ui.js';
+
+/**
+ * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
+ * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, uiRoot?: HTMLElement}} opts
+ */
+export function createGame(mapIdOrState, opts = {}) {
+  const loaded = typeof mapIdOrState === 'object' && mapIdOrState !== null;
+  const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox });
+  const map = getMap(state.mapId);
+  if (!map) throw new Error(`Unknown map "${state.mapId}"`);
+  const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';
+  const quality = { id: qid, ...QUALITY_PRESETS[qid] };
+  const renderer = opts.renderer;
+  const dom = renderer.domElement;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, (dom.clientWidth || 16) / (dom.clientHeight || 9), 2, 7000);
+
+  /** @type {any} */
+  const game = {
+    state, map, quality, renderer, scene, camera,
+    events: new EventBus(),
+    rng: createRng((map.seed * 2654435761) ^ (Date.now() & 0xfffff)),
+    uiRoot: opts.uiRoot || document.getElementById('ui'),
+    time: 0, // real seconds since start (animations)
+  };
+
+  // ---- systems, in documented order
+  game.clock = new Clock(game);
+  game.terrain = new Terrain(game);
+  game.trees = new Trees(game);
+  game.scenery = new Scenery(game);
+  game.cameraCtl = new CameraController(game);
+  game.economy = new EconomySystem(game);
+  game.weather = new WeatherSystem(game);
+  game.objectives = new ObjectivesSystem(game);
+  game.pistes = new PisteSystem(game);
+  game.lifts = new LiftSystem(game);
+  game.buildings = new BuildingSystem(game);
+  game.decorations = new DecorationSystem(game);
+  game.graph = new Graph(game);
+  game.skiers = new SkierSystem(game);
+  game.simulation = new Simulation(game);
+  game.audio = new AudioSystem(game);
+  game.ui = new UISystem(game);
+  game.tools = new ToolManager(game);
+
+  game.tools.register('select', new SelectTool(game));
+  game.tools.register('demolish', new DemolishTool(game));
+  game.tools.register('piste', new PisteTool(game));
+  game.tools.register('lift', new LiftTool(game));
+  game.tools.register('building', new BuildTool(game, 'building'));
+  game.tools.register('lodging', new BuildTool(game, 'lodging'));
+  game.tools.register('decoration', new BuildTool(game, 'decoration'));
+
+  // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
+  const initOrder = [
+    game.terrain, game.trees, game.cameraCtl, game.scenery, game.economy, game.weather, game.objectives,
+    game.pistes, game.lifts, game.buildings, game.decorations, game.graph, game.skiers, game.simulation,
+    game.audio, game.ui, game.tools,
+  ];
+  for (const s of initOrder) s.init?.();
+  if (loaded) {
+    // terrain & trees already replay state in init()
+    for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.economy, game.weather,
+      game.objectives, game.graph, game.skiers, game.simulation, game.scenery, game.ui]) s.rebuildFromState?.();
+  }
+
+  // ---- per-frame update. Entity systems expose tick() because update(id, patch) is their edit API.
+  /**
+   * @param {number} dt real seconds, already clamped to 0.1
+   */
+  game.update = (dt) => {
+    game.time += dt;
+    const clock = game.clock;
+    clock.update(dt);
+    const simDt = clock.paused ? 0 : dt * clock.speed;
+    game.weather.update?.(dt, simDt);
+    game.economy.update?.(dt, simDt);
+    game.objectives.update?.(dt, simDt);
+    game.graph.update?.(dt, simDt);
+    game.simulation.update?.(dt, simDt);
+    game.lifts.tick?.(dt, simDt);
+    game.skiers.update?.(dt, simDt);
+    game.pistes.tick?.(dt, simDt);
+    game.buildings.tick?.(dt, simDt);
+    game.decorations.tick?.(dt, simDt);
+    game.scenery.update(dt, simDt);
+    game.cameraCtl.update(dt);
+    game.tools.update(dt);
+    game.ui.update?.(dt, simDt);
+    game.audio.update?.(dt, simDt);
+  };
+
+  game.render = () => renderer.render(scene, camera);
+
+  /** call on window resize */
+  game.resize = (w, h) => {
+    renderer.setSize(w, h);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+  };
+
+  game.dispose = () => {
+    const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.decorations,
+      game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
+      game.cameraCtl, game.trees, game.terrain];
+    for (const s of order) {
+      try { s.dispose?.(); } catch (e) { console.error('[game] dispose failed', e); }
+    }
+    scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+    });
+    scene.clear();
+    game.events.clear();
+  };
+
+  game.resize(dom.clientWidth || window.innerWidth, dom.clientHeight || window.innerHeight);
+  return game;
+}
