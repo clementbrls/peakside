@@ -1,0 +1,22 @@
+// Weather and snow.
+export default {
+  'weather.sunny': 'Sunny',
+  'weather.cloudy': 'Cloudy',
+  'weather.snow': 'Snow',
+  'weather.storm': 'Storm',
+  'weather.today': 'Today',
+  'weather.tomorrow': 'Tomorrow',
+  'weather.forecast': 'Forecast',
+  'weather.temp': '{deg} °C',
+  'weather.powder': 'Powder',
+  'weather.powderDay': 'Powder day! {cm} cm of fresh snow, skiers are thrilled (+15 % visitors).',
+  'weather.stormToday': 'Storm today: chairlifts are closed and skiers stay home.',
+  'weather.stormClosed': 'Closed: storm',
+  'weather.windClosed': 'Closed because of wind',
+  'weather.snowDepth': 'Snow: {cm} cm',
+  'weather.snowQuality': 'Snow quality',
+  'weather.pisteClosedSnow': 'Closed: not enough snow',
+  'weather.pisteReopened': 'Reopened: the snow is back',
+  'weather.poorSnow': 'Thin snow cover',
+  'weather.snowmakingHint': 'Snowmaking starts at -3 °C or colder, up to 80 cm.',
+};

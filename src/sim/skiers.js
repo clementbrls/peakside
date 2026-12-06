@@ -1,0 +1,1534 @@
+// Peakside — skier agents (owner: sim agent). Contract: docs/ARCHITECTURE.md "Skiers".
+//
+// Pooled agents driven by a small state machine:
+//   ticket -> (rental) -> (lesson) -> choose -> walk | queue -> ride | ski -> ... -> leaving -> gone   (+ stuck)
+// Movement follows the navigation graph (src/sim/graph.js). Rendering = two InstancedMeshes (upright / seated).
+import * as THREE from 'three';
+import {
+  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE,
+} from '../config/balance.js';
+import { t, getLang } from '../core/i18n.js';
+import { INF } from './graph.js';
+import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
+
+const MIN_PER_S = (TIME.DAY_END_MIN - TIME.DAY_START_MIN) / TIME.DAY_SECONDS; // game minutes per sim second
+const INF_HALF = INF * 0.5;
+const TAU = Math.PI * 2;
+
+// states
+const ST_ARRIVING = 0, ST_TICKET = 1, ST_RENTAL = 2, ST_LESSON = 3, ST_CHOOSE = 4, ST_WALK = 5, ST_QUEUE = 6,
+  ST_RIDE = 7, ST_SKI = 8, ST_EAT = 9, ST_LEAVING = 10, ST_GONE = 11, ST_STUCK = 12;
+const STATE_NAMES = ['arriving', 'ticket', 'rental', 'lesson', 'choose', 'walk', 'queue', 'ride', 'ski', 'eat', 'leaving', 'gone', 'stuck'];
+// goals
+const G_NONE = 0, G_HOME = 1, G_FOOD = 2, G_CAFE = 3, G_RENTAL = 4, G_SCHOOL = 5;
+const GOAL_KIND = ['', 'home', 'food', 'cafe', 'rental', 'school'];
+// edge kinds held by an agent
+const E_NONE = 0, E_PISTE = 1, E_LIFT = 2, E_WALK = 3;
+
+const WAVELENGTH = [34, 26, 20, 15];     // S-turn wavelength (m) by level
+const SCALE = 2.0;                        // skiers are drawn ~1.8x oversized to read from the RTS camera (builder-game style)
+const SEAT_DY = 0;                        // seated model origin = seat point returned by lifts.positionAt
+const PATIENCE = 150;                     // sim seconds in a queue before giving up
+const QUEUE_SPEED = 3;
+const MAX_STEP = 0.5;
+
+// bright, saturated-pastel jackets: they must pop against white snow and dark firs
+const PALETTE = [
+  '#ff6b6b', '#ff9248', '#ffd23f', '#6fdc6f', '#2ec4b6', '#4cc9f0', '#5b86ff', '#a46bff', '#ff6fb5', '#ff7f6e',
+  '#b8e336', '#00c2a8', '#ff4d8d', '#35a7ff', '#f7b32b', '#8ac926', '#e8505b', '#7a6bff', '#ff9ec4', '#3dd6a3',
+].map((h) => new THREE.Color(h));
+const BUBBLE_MAX = 64;
+
+// ---- F2 juice: emote bubbles (atlas cells, see _initBubbles) -------------------------------------------------------
+const EM_LOVE = 0, EM_HAPPY = 1, EM_ANGRY = 2, EM_COLD = 3, EM_HUNGRY = 4, EM_TIRED = 5, EM_WOW = 6, EM_LOST = 7;
+const EMOTE_NAMES = { love: EM_LOVE, happy: EM_HAPPY, angry: EM_ANGRY, cold: EM_COLD, hungry: EM_HUNGRY, tired: EM_TIRED, wow: EM_WOW };
+/** thought key -> emote */
+const EMOTE_FOR = {
+  greatView: EM_WOW, powder: EM_WOW,
+  cheapTicket: EM_HAPPY, greatRun: EM_HAPPY, goodFood: EM_HAPPY, lessonDone: EM_HAPPY, sunny: EM_HAPPY, fun: EM_HAPPY,
+  goodCafe: EM_LOVE, cozy: EM_LOVE, comfyLift: EM_LOVE, leavingHappy: EM_LOVE,
+  longQueue: EM_ANGRY, tooHard: EM_ANGRY, noRental: EM_ANGRY, noSchool: EM_ANGRY, expensiveTicket: EM_ANGRY, expensiveFood: EM_ANGRY,
+  fullHouse: EM_ANGRY, nothingForMe: EM_ANGRY, liftClosed: EM_ANGRY, leavingSad: EM_ANGRY, broke: EM_ANGRY, liftRemoved: EM_ANGRY, impatient: EM_ANGRY,
+  noFood: EM_HUNGRY, noCafe: EM_COLD, badSnow: EM_COLD, storm: EM_COLD,
+  tired: EM_TIRED, tooEasy: EM_TIRED, tbarHard: EM_TIRED,
+};
+const EMOTE_LIFE = 2.5;   // s on screen
+const EMOTE_GAP = 20;     // s between two bubbles of the same skier
+const EMOTE_MAX = 14;     // bubbles on screen at once (excluding "lost" ones)
+const _frustum = new THREE.Frustum();
+const _pv = new THREE.Matrix4();
+
+const _tmp = { x: 0, y: 0, z: 0, yaw: 0 };
+const _dir = { x: 0, y: 0, z: 0 };
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+
+function lerpAngle(a, b, k) {
+  let d = (b - a) % TAU;
+  if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU;
+  return a + d * k;
+}
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+class Agent {
+  constructor(slot) {
+    this.slot = slot;
+    this.active = false;
+    this.id = 0;
+    this.thoughts = [];
+    this.said = new Set();
+    this.view = { id: 0, name: '', level: 0, levelName: '', mood: 0, hunger: 0, cold: 0, fatigue: 0, budget: 0, activity: '', thoughts: [], x: 0, y: 0, z: 0, pos: { x: 0, y: 0, z: 0 } };
+    this.x = 0; this.y = 0; this.z = 0; this.yaw = 0; this.pitch = 0; this.roll = 0;
+    this.vis = false; this.sit = false;
+    this.reset();
+  }
+
+  reset() {
+    this.name = ''; this.level = 0; this.color = 0; this.sz = 1;
+    this.mood = 0; this.hunger = 0; this.cold = 0; this.fatigue = 0; this.budget = 0;
+    this.needsGear = false; this.hasGear = true; this.wantsLesson = false; this.lodgeId = 0; this.lodgeMood = 0;
+    this.state = ST_GONE; this.goal = G_NONE; this.leaving = false; this.inside = false; this.bid = 0; this.retries = 0;
+    this.node = -1; this.toKey = ''; this.toNode = -1; this.plan = -1;
+    this.timer = 0; this.eKind = E_NONE; this.ePiste = 0; this.eLift = 0; this.eDiff = 0; this.es0 = 0; this.es1 = 0;
+    this.s = 0; this.v = 0; this.lat0 = 0; this.amp = 0; this.phase = 0; this.wl = 20; this.cx = 0; this.cz = 0;
+    this.wx = 0; this.wz = 0; this.wspeed = 0; this.tx = 0; this.tz = 0; this.stuckMode = 0; this.stuckNode = -1; this.stuckTries = 0; this.lostCounted = false;
+    this.lastPiste = 0; this.lastLift = 0; this.runs = 0; this.lastDecor = -1; this.noSeekUntil = 0; this.noMoney = false;
+    this.starving = false; this.chilled = false; this.leaveNoted = false; this.anim = 0; this.checkT = 0; this.thinkT = 0;
+    this.rideLiftId = null; this.rideStart = 0; this.rideTime = 0; this.rideUntil = 0; this.rideSeat = 0; this.waitTime = 0;
+    this.queueLiftId = null; this.queueEnterTime = 0;
+    this.thoughts.length = 0; this.said.clear();
+    this.emote = -1; this.emoteStart = 0; this.emoteUntil = 0; this.emoteNext = 0;
+  }
+}
+
+export class SkierSystem {
+  constructor(game) {
+    this.game = game;
+    /** @type {Agent[]} */
+    this.agents = [];
+    this.free = [];
+    this.byId = new Map();
+    this.nextId = 1;
+    this.active = 0;
+    this.virtualLeave = [];   // sim-clock times at which virtual visitors are gone
+    this.virtualToday = 0;
+    this.simClock = 0;
+    this.meshStand = null;
+    this.meshSit = null;
+    this.meshBubble = null;
+    this._bubbles = [];      // one InstancedMesh per emote (shared atlas texture)
+    this._bn = new Int32Array(8);
+    this._emoteN = 0;
+    this._offs = [];
+    this._names = null; this._namesLang = '';
+    this._ce = new Int32Array(96); this._cw = new Int32Array(96); this._cc = new Float32Array(96); this._cwt = new Float32Array(96);
+    this._stamp = null; this._stampN = 0;
+    this._followPos = { x: 0, y: 0, z: 0 };
+    this.stats = { spawned: 0, virtual: 0, runs: 0, rides: 0, meals: 0, stuck: 0, gone: 0 };
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+  init() {
+    const g = this.game;
+    const cap = Math.max(50, g.quality.maxAgents | 0);
+    for (let i = 0; i < cap; i++) { this.agents.push(new Agent(i)); }
+    for (let i = cap - 1; i >= 0; i--) this.free.push(i);
+    this._initMeshes(cap);
+    const ev = g.events;
+    this._offs.push(ev.on('network:rebuilt', () => this._onNetwork()));
+    this._offs.push(ev.on('lifts:closing', () => this._onClosing()));
+  }
+
+  rebuildFromState() { this.clearAll(); }
+
+  dispose() {
+    for (const off of this._offs) off();
+    this._offs.length = 0;
+    for (const m of [this.meshStand, this.meshSit, ...this._bubbles]) {
+      if (!m) continue;
+      m.removeFromParent(); m.geometry.dispose();
+    }
+    if (this._mat) this._mat.dispose();
+    if (this._bubbles.length) { this._bubbles[0].material.map?.dispose(); this._bubbles[0].material.dispose(); }
+    this._bubbles.length = 0;
+    this.meshStand = this.meshSit = this.meshBubble = null;
+  }
+
+  // ------------------------------------------------------------------ public API
+  /** skiers currently on the resort (HUD): real agents + virtual visitors still "around" */
+  presentCount() { return this.active + this.virtualLeave.length; }
+
+  /** real agents within r meters (horizontal) of (x,z) */
+  countNear(x, z, r) {
+    const r2 = r * r;
+    let n = 0;
+    for (const a of this.agents) {
+      if (!a.active || !a.vis) continue;
+      const dx = a.x - x, dz = a.z - z;
+      if (dx * dx + dz * dz <= r2) n++;
+    }
+    return n;
+  }
+
+  /** view object for the info panel (reused per skier; do not keep it) */
+  get(id) {
+    const a = this.byId.get(id);
+    if (!a || !a.active) return null;
+    const v = a.view;
+    v.id = a.id; v.name = a.name; v.level = a.level; v.levelName = t(`skier.level.${a.level}`);
+    v.mood = a.mood; v.hunger = clamp(a.hunger, 0, 1); v.cold = clamp(a.cold, 0, 1); v.fatigue = clamp(a.fatigue, 0, 1);
+    v.budget = Math.max(0, Math.round(a.budget));
+    v.activity = t(`skier.activity.${this._activityKey(a)}`);
+    v.x = a.x; v.y = a.y; v.z = a.z; v.pos.x = a.x; v.pos.y = a.y; v.pos.z = a.z;
+    const out = [];
+    for (const th of a.thoughts) out.push({ key: th.key, params: th.params, positive: th.positive, text: t(`skier.thought.${th.key}`, th.params) });
+    v.thoughts = out;
+    return v;
+  }
+
+  follow(id) {
+    const cam = this.game.cameraCtl;
+    const a = this.byId.get(id);
+    if (!cam || !a) return;
+    const out = this._followPos;
+    cam.follow(() => {
+      const b = this.byId.get(id);
+      if (!b || !b.active) return null;
+      out.x = b.x; out.y = b.y; out.z = b.z;
+      return out;
+    });
+  }
+
+  /** ray picking: closest skier to the ray (tolerance grows with distance ~ a few screen pixels) */
+  pick(raycaster) {
+    if (!this.active) return null;
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    let best = null, bs = 1;
+    for (const a of this.agents) {
+      if (!a.active || !a.vis) continue;
+      const px = a.x - o.x, py = a.y + 1.8 - o.y, pz = a.z - o.z;
+      const tt = px * d.x + py * d.y + pz * d.z;
+      if (tt < 0) continue;
+      const cx = px - d.x * tt, cy = py - d.y * tt, cz = pz - d.z * tt;
+      const dist = Math.sqrt(cx * cx + cy * cy + cz * cz);
+      const tol = Math.max(2.2, tt * 0.014);
+      const sc = dist / tol;
+      if (sc < bs) { bs = sc; best = { id: a.id, distance: tt }; }
+    }
+    return best;
+  }
+
+  /**
+   * Create a real skier (low level; use arrive() to count a visitor).
+   * @param {{buildingId?:number, node?:number, x?:number, z?:number}} origin where to appear
+   * @param {{level?:number, lodgeId?:number, moodBonus?:number}} [opts]
+   * @returns {Agent|null}
+   */
+  spawn(origin = {}, opts = {}) {
+    if (!this.free.length) return null;
+    const g = this.game, gr = g.graph;
+    let node = origin.node ?? -1;
+    if (node < 0 && origin.buildingId) node = gr.buildingNode(origin.buildingId);
+    if (node < 0) {
+      // arrive at one of the villages, weighted by the served piste length reachable from it
+      const hw = gr.homeWeights();
+      let tot = 0;
+      for (const h of hw) tot += h.w;
+      let r = g.rng() * tot;
+      node = gr.homeNode;
+      for (const h of hw) { r -= h.w; if (r <= 0) { node = h.node; break; } }
+    }
+    if (node < 0) return null;
+    const idx = this.free.pop();
+    const a = this.agents[idx];
+    a.reset();
+    const rng = g.rng;
+    a.id = this.nextId++;
+    a.active = true;
+    this.active++;
+    this.byId.set(a.id, a);
+    a.name = this._pickName();
+    a.level = opts.level ?? this._rollLevel();
+    a.color = (rng() * PALETTE.length) | 0;
+    a.sz = 0.94 + rng() * 0.14;
+    a.mood = SKIER.START_MOOD + (opts.moodBonus || 0);
+    a.hunger = SKIER.HUNGER_START[0] + rng() * (SKIER.HUNGER_START[1] - SKIER.HUNGER_START[0]);
+    a.cold = 0.02 + rng() * 0.15;
+    a.fatigue = 0;
+    const sigma = SKIER.BUDGET_SPREAD;
+    a.budget = SKIER.BUDGET_MEAN * (1 + 0.1 * (g.state.stars || 0)) * Math.exp(sigma * rng.gaussian(0, 1) - sigma * sigma / 2);
+    a.needsGear = rng() < SKIER.NEEDS_GEAR[a.level];
+    a.hasGear = !a.needsGear;
+    a.wantsLesson = a.level === 0 && rng() < SKIER.TAKES_LESSON;
+    a.lodgeId = opts.lodgeId || 0;
+    a.node = node;
+    const n = gr.nodes[node];
+    const ang = rng() * TAU, rr = 1 + rng() * 3;
+    a.x = n.x + Math.cos(ang) * rr; a.z = n.z + Math.sin(ang) * rr;
+    a.y = g.terrain.heightAt(a.x, a.z);
+    a.yaw = rng() * TAU;
+    a.state = ST_TICKET;
+    a.timer = 1 + rng() * 3;
+    a.vis = true;
+    this.stats.spawned++;
+    return a;
+  }
+
+  /**
+   * A visitor shows up: counts it, and creates a real agent when a slot is free, else a "virtual" one
+   * (pays the ticket + an average spend estimate, counts with the average mood of the real agents).
+   * @param {number} [lodgeId] lodging building the guest wakes up in
+   */
+  arrive(lodgeId = 0) {
+    const g = this.game, st = g.state;
+    st.stats.today.visitors++;
+    let moodBonus = 0;
+    if (lodgeId) {
+      const b = st.buildings.find((x) => x.id === lodgeId);
+      moodBonus = (b && BUILDINGS[b.type] && BUILDINGS[b.type].guestMood) || 0;
+    }
+    const a = this.spawn(lodgeId ? { buildingId: lodgeId } : {}, { lodgeId, moodBonus });
+    if (a) return a;
+    this._virtualVisitor();
+    return null;
+  }
+
+  /** day start: reset per-day counters */
+  beginDay() {
+    this.virtualToday = 0;
+    this.virtualLeave.length = 0;
+  }
+
+  /** day end: everybody leaves; virtual visitors are credited with the average mood of the real ones */
+  endDay() {
+    const today = this.game.state.stats.today;
+    for (const a of this.agents) if (a.active) this._despawn(a, true);
+    if (this.virtualToday > 0) {
+      const avg = today.moodCount > 0 ? today.moodSum / today.moodCount : SKIER.START_MOOD;
+      today.moodSum += avg * this.virtualToday;
+      today.moodCount += this.virtualToday;
+    }
+    this.virtualToday = 0;
+    this.virtualLeave.length = 0;
+  }
+
+  /** remove everybody without touching stats (load / reset) */
+  clearAll() {
+    for (const a of this.agents) if (a.active) this._despawn(a, false);
+    this.virtualLeave.length = 0;
+    this.virtualToday = 0;
+    this._updateMeshes();
+  }
+
+  /** called by the lift system when a lift is demolished: queued + riding skiers are released */
+  onLiftRemoved(id, skiers) {
+    for (const a of skiers) {
+      if (!a || !a.active) continue;
+      a.eKind = E_NONE; a.plan = -1;
+      if (a.state === ST_QUEUE || a.state === ST_RIDE) {
+        a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; a.sit = false;
+        a.y = this.game.terrain.heightAt(a.x, a.z);
+        a.mood = clamp(a.mood - 3, 0, 100);
+        this._think(a, 'liftRemoved', false);
+      }
+    }
+  }
+
+  /** lifts.tick -> a queued skier boards (fields rideStart/rideTime/waitTime/rideSeat set by the lift) */
+  onBoard(a, liftId) {
+    const g = this.game;
+    if (!a || !a.active) return;
+    const rt = g.lifts.getRuntime(liftId);
+    a.state = ST_RIDE; a.eKind = E_LIFT; a.eLift = liftId; a.lastLift = liftId;
+    a.sit = !!(rt && !rt.def.ground);
+    a.vis = true;
+    this.stats.rides++;
+    const M = SKIER.MOOD;
+    const wait = a.waitTime || 0;
+    const over = wait - M.queueFreeSeconds;
+    if (over > 0) {
+      a.mood += M.queuePerSecond * over;
+      if (over > 3) {
+        this._think(a, 'longQueue', false, { name: this._liftName(liftId), minutes: Math.max(1, Math.round(wait * MIN_PER_S)) });
+        this._note(a, 'complaints', 'queue:' + liftId);
+      }
+    }
+    if (rt) {
+      const def = rt.def;
+      a.mood += M.liftComfort * def.comfort;
+      if (a.level === 0 && rt.type === 'tbar') {
+        a.mood += M.beginnerOnTbar;
+        if (g.rng() < 0.5) this._think(a, 'tbarHard', false);
+      }
+      if (def.comfort >= 2 && g.rng() < 0.12) this._think(a, 'comfyLift', true);
+      else if (!def.ground && g.state.weather.today !== 'storm' && g.rng() < 0.15) this._think(a, 'greatView', true);
+      if (def.comfort >= 3 && g.rng() < 0.2) this._note(a, 'compliments', 'greatLift:' + liftId);
+    }
+    a.mood = clamp(a.mood, 0, 100);
+  }
+
+  // ------------------------------------------------------------------ per-frame
+  update(dt, simDt) {
+    if (simDt > 0 && this.active > 0) {
+      const sdt = Math.min(simDt, MAX_STEP);
+      this.simClock += simDt;
+      // virtual visitors going home
+      const vl = this.virtualLeave;
+      for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
+      for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
+    } else if (simDt > 0) {
+      this.simClock += simDt;
+      const vl = this.virtualLeave;
+      for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
+    }
+    this._updateMeshes();
+  }
+
+  // ------------------------------------------------------------------ agent step
+  _step(a, dt) {
+    const g = this.game;
+    // needs
+    if (!a.inside) {
+      a.hunger += SKIER.HUNGER_RATE * dt;
+      const w = g.state.weather;
+      let cold = SKIER.COLD_RATE * dt;
+      const temp = w.tempBase - 0.006 * a.y;
+      if (temp <= -5) cold *= 1.5;
+      if (w.today === 'sunny') cold *= 0.6;
+      a.cold += cold;
+      if (a.starving) a.mood = Math.max(0, a.mood + SKIER.MOOD.starvingPerSecond * dt);
+    }
+    switch (a.state) {
+      case ST_TICKET:
+        a.timer -= dt;
+        if (a.timer <= 0) this._afterTicket(a);
+        break;
+      case ST_CHOOSE:
+        a.timer -= dt;
+        if (a.timer <= 0) this._decide(a);
+        break;
+      case ST_WALK: this._stepWalk(a, dt); break;
+      case ST_QUEUE: this._stepQueue(a, dt); break;
+      case ST_RIDE: this._stepRide(a, dt); break;
+      case ST_SKI: this._stepSki(a, dt); break;
+      case ST_STUCK: this._stepStuck(a, dt); break;
+      case ST_RENTAL: case ST_LESSON: case ST_EAT:
+        a.timer -= dt;
+        if (a.timer <= 0) {
+          if (a.inside) this._finishService(a);
+          else {
+            const bn = this.game.graph.buildingNode(a.bid);
+            if (bn >= 0) this._enterBuilding(a, this.game.graph.nodes[bn]);
+            else { a.goal = G_NONE; a.state = ST_CHOOSE; a.timer = 0.2; }
+          }
+        }
+        break;
+      default: break;
+    }
+  }
+
+  _stepWalk(a, dt) {
+    const dx = a.wx - a.x, dz = a.wz - a.z;
+    const d = Math.hypot(dx, dz);
+    const step = a.wspeed * dt;
+    a.anim += dt * 9;
+    if (d <= step + 0.05) {
+      a.x = a.wx; a.z = a.wz;
+      a.y = this.game.terrain.heightAt(a.x, a.z);
+      this._resolveArrival(a);
+      return;
+    }
+    a.x += dx / d * step; a.z += dz / d * step;
+    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
+    a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
+    a.roll = Math.sin(a.anim) * 0.07; a.pitch = 0.04;
+  }
+
+  _stepStuck(a, dt) {
+    const dx = a.tx - a.x, dz = a.tz - a.z;
+    const d = Math.hypot(dx, dz);
+    const step = (a.stuckMode === 2 ? SKIER.WALK_SPEED : SKIER.STUCK_WALK_SPEED) * dt;
+    a.anim += dt * 7;
+    if (d <= Math.max(step, 4)) {
+      if (a.stuckMode === 1) { this._recover(a); return; }
+      this._despawn(a, true);
+      return;
+    }
+    a.x += dx / d * step; a.z += dz / d * step;
+    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
+    a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 5));
+    a.roll = Math.sin(a.anim) * 0.09; a.pitch = 0.1;
+  }
+
+  /** a lost skier reached the node it was walking to: pick the way home up again */
+  _recover(a) {
+    const gr = this.game.graph;
+    a.pitch = 0; a.roll = 0; a.eKind = E_NONE; a.plan = -1;
+    let n = a.stuckNode;
+    if (n < 0 || n >= gr.nodes.length || gr.nodes[n].dead) n = gr.nearestNode(a.x, a.z, 120);
+    if (n < 0) { this._despawn(a, true); return; }
+    a.node = n; a.stuckNode = -1; a.goal = G_HOME;
+    a.state = ST_CHOOSE; a.timer = 0.1;
+    this._followRoute(a);
+  }
+
+  _stepQueue(a, dt) {
+    const g = this.game, lifts = g.lifts;
+    const rt = lifts.getRuntime(a.eLift);
+    if (!rt) { a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; return; }
+    a.checkT -= dt;
+    if (a.checkT <= 0) {
+      a.checkT = 1;
+      if (!this._liftUsable(rt)) {
+        lifts.dequeue(a.eLift, a);
+        this._think(a, 'liftClosed', false, { name: this._liftName(a.eLift) });
+        this._note(a, 'complaints', 'closed');
+        this._backToNode(a);
+        return;
+      }
+      if (lifts.simTime - a.queueEnterTime > PATIENCE) {
+        lifts.dequeue(a.eLift, a);
+        a.mood = clamp(a.mood + SKIER.MOOD.queuePerSecond * (PATIENCE - SKIER.MOOD.queueFreeSeconds), 0, 100);
+        this._think(a, 'impatient', false);
+        this._note(a, 'complaints', 'queue:' + a.eLift);
+        a.leaving = true;
+        this._backToNode(a);
+        return;
+      }
+    }
+    const idx = lifts.queueIndex(a.eLift, a);
+    if (idx < 0) { // released without boarding (should not happen): pick again
+      this._backToNode(a);
+      return;
+    }
+    lifts.queueSpot(a.eLift, idx, _tmp);
+    const dx = _tmp.x - a.x, dz = _tmp.z - a.z;
+    const d = Math.hypot(dx, dz);
+    const step = QUEUE_SPEED * dt;
+    if (d > 0.05) {
+      const k = d <= step ? 1 : step / d;
+      a.x += dx * k; a.z += dz * k;
+      a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 6));
+      a.anim += dt * 8;
+      a.roll = Math.sin(a.anim) * 0.05;
+    } else {
+      a.yaw = lerpAngle(a.yaw, _tmp.yaw, Math.min(1, dt * 4));
+      a.roll = 0;
+    }
+    a.pitch = 0;
+    a.y = g.terrain.heightAt(a.x, a.z);
+  }
+
+  _stepRide(a, dt) {
+    const g = this.game, lifts = g.lifts;
+    const rt = lifts.getRuntime(a.eLift);
+    if (!rt) { a.sit = false; a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; return; }
+    const d = (lifts.simTime - a.rideStart) * rt.def.speed;
+    if (d >= rt.length) {
+      lifts.exitSpot(a.eLift, _tmp);
+      a.x = _tmp.x; a.y = _tmp.y; a.z = _tmp.z; a.yaw = _tmp.yaw;
+      a.sit = false; a.pitch = 0; a.roll = 0;
+      const gr = g.graph;
+      let n = gr.nodeByKey('lt:' + a.eLift);
+      if (n < 0) n = gr.nearestNode(a.x, a.z, 60);
+      a.eKind = E_NONE;
+      a.node = n;
+      a.state = ST_CHOOSE; a.timer = 0.2 + g.rng() * 0.8;
+      return;
+    }
+    lifts.positionAt(a.eLift, d, _tmp, a.rideSeat);
+    a.x = _tmp.x; a.y = _tmp.y + (a.sit ? SEAT_DY : 0); a.z = _tmp.z; a.yaw = _tmp.yaw;
+    a.pitch = 0; a.roll = a.sit ? Math.sin(a.anim += dt * 2) * 0.03 : 0;
+  }
+
+  _stepSki(a, dt) {
+    const g = this.game, pistes = g.pistes;
+    const rt = pistes.getRuntime(a.ePiste);
+    if (!rt) { this._backToNode(a); return; }
+    // speed from local slope
+    pistes.sampleAt(a.ePiste, a.s, _tmp, _dir);
+    const h = Math.hypot(_dir.x, _dir.z) || 1;
+    const slope = -_dir.y / h;
+    const fit = FIT[a.level][a.eDiff];
+    const factor = clamp(0.45 + slope * 2, 0.35, 1.25) * (fit < 0 ? 0.75 : 1);
+    const vt = PISTE.SKI_SPEED[a.level] * factor;
+    a.v += (vt - a.v) * Math.min(1, dt * 1.4);
+    const ds = a.v * dt;
+    a.s += ds;
+    a.phase += TAU * ds / a.wl;
+    if (a.s >= a.es1) { this._finishRun(a); return; }
+    pistes.sampleAt(a.ePiste, a.s, _tmp, _dir);
+    const hh = Math.hypot(_dir.x, _dir.z) || 1;
+    const lat = a.lat0 + a.amp * Math.sin(a.phase);
+    const k = Math.exp(-dt * 2.2);
+    a.cx *= k; a.cz *= k;
+    const px = -_dir.z / hh, pz = _dir.x / hh;
+    const nx = _tmp.x + px * lat + a.cx, nz = _tmp.z + pz * lat + a.cz;
+    const mx = nx - a.x, mz = nz - a.z;
+    const ml = Math.hypot(mx, mz);
+    if (ml > 0.02) a.yaw = lerpAngle(a.yaw, Math.atan2(mx, mz), Math.min(1, dt * 9));
+    a.x = nx; a.z = nz;
+    a.y = g.terrain.heightAt(nx, nz) + 0.1;
+    a.pitch = 0.3;
+    a.roll = clamp(-Math.cos(a.phase) * a.amp * TAU / a.wl * 0.9, -0.5, 0.5);
+  }
+
+  // ------------------------------------------------------------------ flow: ticket / services
+  _afterTicket(a) {
+    const g = this.game, st = g.state, M = SKIER.MOOD;
+    const price = st.prices.ticket;
+    g.economy.earn(price, 'ticket');
+    this._fxTicket(price);
+    // ticket price vs fair price
+    const fair = Math.max(1, g.economy.fairTicketPrice());
+    const dm = clamp((fair - price) / fair * 20, M.ticketMin, M.ticketMax);
+    a.mood += dm;
+    if (dm <= -6) { this._think(a, 'expensiveTicket', false); this._note(a, 'complaints', 'expensiveTicket'); }
+    else if (dm >= 4) { this._think(a, 'cheapTicket', true); this._note(a, 'compliments', 'cheapTicket'); }
+    // weather
+    const wk = st.weather.today;
+    a.mood += M.weather[wk] || 0;
+    if (wk === 'storm') this._think(a, 'storm', false);
+    else if (wk === 'sunny' && g.rng() < 0.4) this._think(a, 'sunny', true);
+    if (g.weather && g.weather.isPowderDay && g.weather.isPowderDay()) {
+      a.mood += 5;
+      this._think(a, 'powder', true);
+      this._note(a, 'compliments', 'powder');
+    }
+    a.mood = clamp(a.mood, 0, 100);
+    this._nextStep(a);
+  }
+
+  /** after ticket / rental / lesson: go rent, take a lesson or start skiing */
+  _nextStep(a) {
+    const g = this.game;
+    if (a.needsGear && !a.hasGear) {
+      const def = BUILDINGS.rental;
+      if (!this._hasRoute(a, 'rental')) {
+        a.hasGear = true; // skis anyway (rented elsewhere / own old pair), but unhappy
+        a.mood = clamp(a.mood + SKIER.MOOD.noRental, 0, 100);
+        this._think(a, 'noRental', false);
+        this._note(a, 'complaints', 'noRental');
+      } else if (a.budget < def.price) {
+        a.hasGear = true; // lead: short on budget -> brings their own old pair; not a "no rental shop" complaint
+      } else if (this._startGoal(a, G_RENTAL)) return;
+    }
+    if (a.wantsLesson) {
+      a.wantsLesson = false;
+      if (this._hasRoute(a, 'school') && a.budget >= BUILDINGS.school.price) { if (this._startGoal(a, G_SCHOOL)) return; }
+      else if (g.state.buildings.every((b) => b.type !== 'school')) {
+        this._think(a, 'noSchool', false);
+        this._note(a, 'complaints', 'noSchool');
+        a.mood = clamp(a.mood - 3, 0, 100);
+      }
+    }
+    a.state = ST_CHOOSE; a.timer = 0.2 + g.rng() * 0.6;
+  }
+
+  _hasRoute(a, kind) {
+    const r = this.game.graph.routeTo(kind);
+    return a.node >= 0 && a.node < r.dist.length && r.dist[a.node] < INF_HALF;
+  }
+
+  _startGoal(a, goal) {
+    a.goal = goal;
+    a.plan = -1;
+    return this._followRoute(a);
+  }
+
+  _matches(btype, goal) {
+    switch (goal) {
+      case G_FOOD: return btype === 'restaurant' || btype === 'summitRestaurant';
+      case G_CAFE: return btype === 'cafe';
+      case G_RENTAL: return btype === 'rental';
+      case G_SCHOOL: return btype === 'school';
+      default: return false;
+    }
+  }
+
+  /** at a node with a goal: arrive, or take the next edge of the route table. returns false when no route */
+  _followRoute(a) {
+    const gr = this.game.graph;
+    const node = gr.nodes[a.node];
+    if (!node) return false;
+    if (a.goal === G_HOME) {
+      if (node.kind === 'home') { this._finishHome(a); return true; }
+    } else if (node.kind === 'building' && this._matches(node.btype, a.goal)) {
+      this._enterBuilding(a, node);
+      return true;
+    }
+    const r = gr.routeTo(GOAL_KIND[a.goal]);
+    const e = a.node < r.next.length ? r.next[a.node] : -1;
+    if (e < 0 || r.dist[a.node] > INF_HALF) {
+      if (a.goal === G_HOME) this._goStuck(a);
+      else { a.goal = G_NONE; a.noSeekUntil = this.simClock + 30; a.state = ST_CHOOSE; a.timer = 0.2; }
+      return false;
+    }
+    this._takeEdge(a, e);
+    return true;
+  }
+
+  _enterBuilding(a, node) {
+    const g = this.game;
+    const def = BUILDINGS[node.btype];
+    if (!def) { a.goal = G_NONE; a.state = ST_CHOOSE; a.timer = 0.2; return; }
+    a.bid = node.ref;
+    a.state = a.goal === G_RENTAL ? ST_RENTAL : a.goal === G_SCHOOL ? ST_LESSON : ST_EAT;
+    a.eKind = E_NONE;
+    if (g.buildings.tryEnter(node.ref)) {
+      a.inside = true; a.vis = false; a.timer = def.service; a.retries = 0;
+    } else {
+      a.retries++;
+      if (a.retries > 4) {
+        a.mood = clamp(a.mood - 2, 0, 100);
+        this._think(a, 'fullHouse', false);
+        a.retries = 0;
+        const wasGoal = a.goal;
+        a.goal = G_NONE; a.noSeekUntil = this.simClock + 40;
+        if (wasGoal === G_RENTAL) { a.hasGear = true; a.mood = clamp(a.mood + SKIER.MOOD.noRental, 0, 100); }
+        a.state = ST_CHOOSE; a.timer = 0.3;
+      } else {
+        a.inside = false; a.timer = 2 + g.rng() * 2; // wait outside, then retry
+      }
+    }
+  }
+
+  _finishService(a) {
+    const g = this.game, M = SKIER.MOOD;
+    const b = g.state.buildings.find((x) => x.id === a.bid);
+    g.buildings.leave(a.bid);
+    a.inside = false; a.vis = true;
+    const def = b && BUILDINGS[b.type];
+    const goal = a.goal;
+    a.goal = G_NONE;
+    if (def) {
+      if (goal === G_RENTAL) {
+        const price = def.price;
+        if (a.budget >= price) {
+          a.budget -= price; g.economy.earn(price, 'rental'); g.buildings.recordSale(a.bid, price);
+          a.hasGear = true;
+        } else { a.hasGear = true; a.mood += M.noRental; this._think(a, 'noRental', false); this._note(a, 'complaints', 'noRental'); }
+      } else if (goal === G_SCHOOL) {
+        const price = def.price;
+        if (a.budget >= price) {
+          a.budget -= price; g.economy.earn(price, 'school'); g.buildings.recordSale(a.bid, price);
+          a.mood += def.mood;
+          this._think(a, 'lessonDone', true);
+          this._note(a, 'compliments', 'lesson');
+        }
+      } else if (goal === G_FOOD || goal === G_CAFE) {
+        const fm = g.state.prices.foodMult;
+        const price = Math.round(def.price * fm * 100) / 100;
+        if (a.budget >= price) {
+          a.budget -= price; g.economy.earn(price, 'food'); g.buildings.recordSale(a.bid, price);
+          this.stats.meals++;
+          if (b.type === 'cafe') { a.cold = 0; a.hunger = Math.max(0, a.hunger - 0.35); }
+          else { a.hunger = 0; a.cold = 0; }
+          a.mood += def.mood + M.foodPriceFactor * (fm - 1);
+          if (def.mood >= 5 || g.rng() < 0.4) { this._think(a, b.type === 'cafe' ? 'goodCafe' : 'goodFood', true); }
+          if (def.mood >= 5 && g.rng() < 0.5) this._note(a, 'compliments', 'goodFood');
+          if (fm > 1.25) { this._think(a, 'expensiveFood', false); this._note(a, 'complaints', 'expensiveFood'); }
+          a.starving = false;
+        } else {
+          a.noMoney = true;
+          a.mood -= 3;
+          this._think(a, 'broke', false);
+          this._note(a, 'complaints', 'expensiveFood');
+        }
+      }
+    }
+    a.mood = clamp(a.mood, 0, 100);
+    if (goal === G_RENTAL) this._nextStep(a);
+    else { a.state = ST_CHOOSE; a.timer = 0.3; }
+  }
+
+  // ------------------------------------------------------------------ flow: decisions at nodes
+  _resolveArrival(a) {
+    const gr = this.game.graph;
+    let n = a.toKey ? gr.nodeByKey(a.toKey) : -1;
+    if (n < 0) n = gr.nearestNode(a.x, a.z, 80);
+    a.node = n; a.eKind = E_NONE;
+    if (n < 0) { this._goStuck(a); return; }
+    this._arriveNode(a);
+  }
+
+  _arriveNode(a) {
+    const gr = this.game.graph;
+    if (a.goal !== G_NONE) { this._followRoute(a); return; }
+    if (a.plan >= 0) {
+      const pe = gr.edges[a.plan];
+      if (pe && pe.usable) {
+        if (pe.from === a.node) { const p = a.plan; a.plan = -1; this._takeEdge(a, p); return; }
+        const w = this._walkToward(a.node, pe.from);
+        if (w >= 0) { this._takeEdge(a, w); return; }
+      }
+      a.plan = -1;
+    }
+    a.pitch = 0; a.roll = 0;
+    if (gr.nodes[a.node].kind === 'junction') { a.state = ST_CHOOSE; this._decide(a); return; }
+    a.state = ST_CHOOSE;
+    a.timer = 0.1 + this.game.rng() * 0.5;
+  }
+
+  _backToNode(a) {
+    const gr = this.game.graph;
+    a.eKind = E_NONE; a.plan = -1;
+    a.node = gr.nearestNode(a.x, a.z, 120);
+    a.state = ST_CHOOSE; a.timer = 0.2; a.pitch = 0; a.roll = 0;
+  }
+
+  _walkToward(from, target) {
+    const gr = this.game.graph, E = gr.edges;
+    const o1 = gr.out[from];
+    for (const ei of o1) { const e = E[ei]; if (e.kind === 'walk' && e.to === target) return ei; }
+    for (const ei of o1) {
+      const e = E[ei]; if (e.kind !== 'walk') continue;
+      for (const e2i of gr.out[e.to]) { const e2 = E[e2i]; if (e2.kind === 'walk' && e2.to === target) return ei; }
+    }
+    for (const ei of o1) {
+      const e = E[ei]; if (e.kind !== 'walk') continue;
+      for (const e2i of gr.out[e.to]) {
+        const e2 = E[e2i]; if (e2.kind !== 'walk') continue;
+        for (const e3i of gr.out[e2.to]) { const e3 = E[e3i]; if (e3.kind === 'walk' && e3.to === target) return ei; }
+      }
+    }
+    return -1;
+  }
+
+  _decide(a) {
+    const g = this.game, gr = g.graph, rng = g.rng, st = g.state;
+    if (a.node < 0 || a.node >= gr.nodes.length) {
+      a.node = gr.nearestNode(a.x, a.z, 120);
+      if (a.node < 0) { this._goStuck(a); return; }
+    }
+    const node = gr.nodes[a.node];
+    // decorations around this node
+    if (a.lastDecor !== a.node && g.decorations) {
+      a.lastDecor = a.node;
+      const bonus = g.decorations.moodBonusAt(node.x, node.z);
+      if (bonus > 0) {
+        a.mood = clamp(a.mood + bonus * 0.5, 0, 100);
+        if (bonus >= 2.5 && rng() < 0.3) { this._think(a, 'cozy', true); this._note(a, 'compliments', 'cozy'); }
+      }
+    }
+    // leave?
+    if (!a.leaving) {
+      if (a.fatigue >= 1) { a.leaving = true; this._think(a, 'tired', false); }
+      else if (st.time.minutes >= TIME.LAST_RIDE_MIN) a.leaving = true;
+      else if (a.mood <= 10) { a.leaving = true; this._think(a, 'leavingSad', false); }
+    }
+    if (a.leaving) { this._startLeaving(a); return; }
+
+    // needs
+    if (this.simClock >= a.noSeekUntil) {
+      if (a.hunger >= SKIER.HUNGER_SEEK && !a.noMoney) {
+        const food = gr.routeTo('food'), cafe = gr.routeTo('cafe');
+        const df = food.dist[a.node], dc = cafe.dist[a.node];
+        if (df < INF_HALF || dc < INF_HALF) {
+          this._startGoal(a, df < INF_HALF ? G_FOOD : G_CAFE);
+          return;
+        }
+        if (!a.starving && a.hunger >= 0.9) {
+          a.starving = true;
+          this._think(a, 'noFood', false);
+          this._note(a, 'complaints', 'hungry');
+        }
+      }
+      if (a.cold >= SKIER.COLD_SEEK && !a.noMoney) {
+        const food = gr.routeTo('food'), cafe = gr.routeTo('cafe');
+        const df = food.dist[a.node], dc = cafe.dist[a.node];
+        if (dc < INF_HALF || df < INF_HALF) {
+          this._startGoal(a, dc <= df ? G_CAFE : G_FOOD);
+          return;
+        }
+        if (!a.chilled && a.cold >= 0.9) {
+          a.chilled = true;
+          this._think(a, 'noCafe', false);
+          this._note(a, 'complaints', 'cold');
+        }
+      }
+    }
+
+    // pick the next piste / lift
+    const n = this._gather(a, node);
+    if (n === 0) { a.leaving = true; this._startLeaving(a, true); return; }
+    let bestFit = -2, total = 0;
+    const lifts = g.lifts, E = gr.edges;
+    for (let i = 0; i < n; i++) {
+      const e = E[this._ce[i]];
+      let fit, w;
+      if (e.kind === 'piste') {
+        fit = FIT[a.level][e.difficulty];
+        w = CHOICE_WEIGHT[fit];
+        if (e.pisteId === a.lastPiste && !(e.s0 > 0 && Math.abs(e.s0 - a.es1) < 1)) w *= 0.35;
+        const q = this._pisteQuality(e.pisteId);
+        w *= 0.7 + 0.3 * q;
+      } else {
+        fit = gr.liftFitness(e, a.level);
+        w = CHOICE_WEIGHT[fit];
+        const rt = lifts.getRuntime(e.liftId);
+        w /= 1 + lifts.estimatedWait(e.liftId) / 45;
+        if (rt) {
+          if (a.level === 0 && !rt.def.beginnerFriendly) w *= 0.25;
+          w *= 1 + 0.08 * rt.def.comfort;
+        }
+        if (e.liftId === a.lastLift) w *= 0.8;
+      }
+      if (fit > bestFit) bestFit = fit;
+      w /= 1 + this._cc[i] / 40;
+      w *= 0.6 + 0.8 * rng();
+      this._cwt[i] = w;
+      total += w;
+    }
+    // nothing at my level: sometimes give up for the day
+    if (bestFit <= -1 && a.runs >= 0) {
+      const pLeave = bestFit <= -2 ? 0.55 : 0.2;
+      if (rng() < pLeave) {
+        a.leaving = true;
+        this._think(a, 'nothingForMe', false);
+        this._note(a, 'complaints', 'tooHard');
+        this._startLeaving(a);
+        return;
+      }
+    }
+    if (!(total > 0)) { a.leaving = true; this._startLeaving(a, true); return; }
+    let r = rng() * total, pick = 0;
+    for (let i = 0; i < n; i++) { r -= this._cwt[i]; if (r <= 0) { pick = i; break; } pick = i; }
+    const ei = this._ce[pick], wi = this._cw[pick];
+    if (wi >= 0) { a.plan = ei; this._takeEdge(a, wi); } else { a.plan = -1; this._takeEdge(a, ei); }
+  }
+
+  _startLeaving(a, noExit) {
+    const g = this.game;
+    if (!a.leaveNoted) {
+      a.leaveNoted = true;
+      if (a.mood >= 70 && g.rng() < 0.4) this._think(a, 'leavingHappy', true);
+      else if (a.mood < 35 && g.rng() < 0.5) this._think(a, 'leavingSad', false);
+    }
+    a.goal = G_HOME; a.plan = -1;
+    void noExit;
+    this._followRoute(a);
+  }
+
+  _finishHome(a) {
+    const g = this.game;
+    if (a.lodgeId) {
+      const d = g.buildings.doorPosition(a.lodgeId, _tmp);
+      if (d) {
+        const dist = Math.hypot(d.x - a.x, d.z - a.z);
+        if (dist > 5 && dist < 250) {
+          a.tx = d.x; a.tz = d.z; a.stuckMode = 2; a.state = ST_STUCK; a.eKind = E_NONE; a.goal = G_HOME;
+          return;
+        }
+      }
+    }
+    this._despawn(a, true);
+  }
+
+  /**
+   * No way home from here: the skier is "lost" (a "?" bubble floats over his head), walks to the nearest network node
+   * that does lead home and re-routes. Falls back to walking all the way to the village and leaving.
+   */
+  _goStuck(a) {
+    const g = this.game, gr = g.graph;
+    if (a.state === ST_STUCK) return;
+    if (!a.lostCounted) {
+      a.lostCounted = true;
+      this.stats.stuck++;
+      const today = g.state.stats.today;
+      today.lostSkiers = (today.lostSkiers || 0) + 1;
+      a.mood = clamp(a.mood + SKIER.MOOD.stuckWalking, 0, 100);
+      this._think(a, 'stuck', false);
+      this._note(a, 'complaints', 'stuck');
+    }
+    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false;
+    a.stuckTries++;
+    let rn = a.stuckTries <= 2 ? this._recoveryNode(a) : -1;
+    a.stuckMode = 1; a.stuckNode = rn;
+    if (rn >= 0) { const n = gr.nodes[rn]; a.tx = n.x; a.tz = n.z; }
+    else {
+      const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
+      a.tx = hn ? hn.x : a.x; a.tz = hn ? hn.z : a.z;
+      a.stuckMode = 3; // nothing leads home: walk to the village (a "?" is still shown) and leave
+    }
+    a.state = ST_STUCK;
+  }
+
+  /** nearest live node (<= 450 m) from which the route home exists, excluding the node we are lost at */
+  _recoveryNode(a) {
+    const gr = this.game.graph;
+    const r = gr.routeTo('home');
+    let best = -1, bd = 450 * 450;
+    for (const n of gr.nodes) {
+      if (n.dead || n.id === a.node || n.id >= r.dist.length || r.dist[n.id] >= INF_HALF) continue;
+      if (n.kind === 'building') continue;
+      const d = (n.x - a.x) * (n.x - a.x) + (n.z - a.z) * (n.z - a.z);
+      if (d < bd) { bd = d; best = n.id; }
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------------ candidates
+  /** gather candidate piste/lift edges reachable from `node` directly or after <= 2 short walks */
+  _gather(a, node) {
+    const g = this.game, gr = g.graph, E = gr.edges, O = gr.out;
+    if (!this._stamp || this._stamp.length < E.length) this._stamp = new Int32Array(E.length + 64);
+    const stamp = this._stamp;
+    const mark = ++this._stampN;
+    let n = 0;
+    const ce = this._ce, cw = this._cw, cc = this._cc;
+    const add = (ei, first, cost) => {
+      if (n >= 96) return;
+      const e = E[ei];
+      if (e.kind === 'walk' || !e.usable || stamp[ei] === mark) return;
+      if (e.kind === 'lift') {
+        const rt = g.lifts.getRuntime(e.liftId);
+        if (!rt || !this._liftUsable(rt)) return;
+      }
+      stamp[ei] = mark;
+      ce[n] = ei; cw[n] = first; cc[n] = cost; n++;
+    };
+    const o0 = O[node.id];
+    for (const ei of o0) add(ei, -1, 0);
+    for (const wi of o0) {
+      const w = E[wi]; if (w.kind !== 'walk') continue;
+      for (const ei of O[w.to]) add(ei, wi, w.cost);
+    }
+    for (const wi of o0) {
+      const w = E[wi]; if (w.kind !== 'walk') continue;
+      for (const w2i of O[w.to]) {
+        const w2 = E[w2i];
+        if (w2.kind !== 'walk' || w2.to === node.id) continue;
+        for (const ei of O[w2.to]) add(ei, wi, w.cost + w2.cost);
+      }
+    }
+    return n;
+  }
+
+  _liftUsable(rt) {
+    const g = this.game;
+    return rt.rec.open !== false && !(g.weather && g.weather.windClosed(rt.type)) && g.state.time.minutes < TIME.LAST_RIDE_MIN;
+  }
+
+  _pisteQuality(id) {
+    for (const p of this.game.state.pistes) if (p.id === id) return p.quality == null ? 1 : p.quality;
+    return 1;
+  }
+
+  // ------------------------------------------------------------------ edge traversal
+  _takeEdge(a, ei) {
+    const g = this.game, gr = g.graph;
+    const e = gr.edges[ei];
+    if (!e) { this._backToNode(a); return; }
+    const to = gr.nodes[e.to];
+    a.toKey = to.key; a.toNode = e.to;
+    if (e.kind === 'walk') {
+      a.eKind = E_WALK; a.state = ST_WALK;
+      a.wx = to.x + (g.rng() - 0.5) * 2; a.wz = to.z + (g.rng() - 0.5) * 2;
+      a.wspeed = SKIER.WALK_SPEED;
+    } else if (e.kind === 'piste') {
+      const rt = g.pistes.getRuntime(e.pisteId);
+      if (!rt) { this._backToNode(a); return; }
+      a.eKind = E_PISTE; a.state = ST_SKI;
+      a.ePiste = e.pisteId; a.es0 = e.s0; a.es1 = e.s1; a.eDiff = e.difficulty; a.s = e.s0;
+      a.v = 1.5;
+      const hw = rt.width / 2;
+      a.lat0 = (g.rng() * 2 - 1) * hw * 0.3;
+      a.amp = Math.min(rt.width * 0.17 * (1.25 - 0.18 * a.level), hw * 0.55);
+      a.wl = WAVELENGTH[a.level] * (0.85 + g.rng() * 0.3);
+      a.phase = g.rng() * TAU;
+      g.pistes.sampleAt(e.pisteId, e.s0, _tmp);
+      let cx = a.x - _tmp.x, cz = a.z - _tmp.z;
+      const cl = Math.hypot(cx, cz);
+      if (cl > 25) { cx *= 25 / cl; cz *= 25 / cl; }
+      a.cx = cx; a.cz = cz;
+      a.vis = true;
+    } else {
+      a.eKind = E_LIFT; a.state = ST_QUEUE;
+      a.eLift = e.liftId; a.checkT = 1;
+      g.lifts.enqueue(e.liftId, a);
+    }
+  }
+
+  _finishRun(a) {
+    const g = this.game, M = SKIER.MOOD;
+    const fit = FIT[a.level][a.eDiff];
+    const id = a.ePiste;
+    this.stats.runs++;
+    a.runs++;
+    a.lastPiste = id;
+    g.pistes.recordPass(id);
+    const prt = g.pistes.getRuntime(id);
+    const frac = prt ? clamp((a.es1 - a.es0) / Math.max(1, prt.length), 0.1, 1) : 1;
+    a.fatigue += SKIER.FATIGUE_PER_RUN[a.level] * frac;
+    const q = this._pisteQuality(id);
+    const pname = this._pisteName(id);
+    // only whole-piste endings count as a "run" for mood (junction segments still count once per segment)
+    switch (fit) {
+      case 2: a.mood += M.runGoodFit * frac; break;
+      case 1: a.mood += M.runOkFit * frac; break;
+      case 0: a.mood += M.runTooEasy * frac; break;
+      case -1: a.mood += M.runTooHard * frac; break;
+      default: a.mood += M.runWayTooHard * frac; break;
+    }
+    a.mood += M.qualityFactor * (q - 0.5) * frac;
+    if (frac < 0.4) { /* short segment of a longer run: no commentary */ } else if (fit <= -1) {
+      this._think(a, 'tooHard', false, { diff: t(`skier.diff.${a.eDiff}`) });
+      this._note(a, 'complaints', 'tooHard');
+    } else if (fit === 0 && a.level >= 2 && g.rng() < 0.5) {
+      this._think(a, 'tooEasy', false);
+      if (g.rng() < 0.3) this._note(a, 'complaints', 'tooEasy');
+    } else if (fit >= 1 && q >= 0.75 && g.rng() < 0.45) {
+      this._think(a, 'greatRun', true, { name: pname });
+      if (fit === 2) this._note(a, 'compliments', 'greatPiste:' + id);
+    }
+    if (q < 0.35) {
+      this._think(a, 'badSnow', false);
+      this._note(a, 'complaints', 'badSnow');
+    } else if (q > 0.92 && fit >= 1 && g.rng() < 0.15) this._note(a, 'compliments', 'greatSnow');
+    a.mood = clamp(a.mood, 0, 100);
+    // arrive at the node at the bottom of the segment
+    a.eKind = E_NONE;
+    this._resolveArrival(a);
+  }
+
+  // ------------------------------------------------------------------ misc
+  _despawn(a, count) {
+    const g = this.game;
+    if (!a.active) return;
+    if (a.state === ST_QUEUE && a.eLift) g.lifts.dequeue(a.eLift, a);
+    if (a.inside) { g.buildings.leave(a.bid); a.inside = false; }
+    if (count) {
+      const today = g.state.stats.today;
+      today.moodSum += a.mood; today.moodCount++;
+    }
+    this.stats.gone++;
+    a.active = false; a.state = ST_GONE; a.vis = false; a.sit = false;
+    this.byId.delete(a.id);
+    this.active--;
+    this.free.push(a.slot);
+  }
+
+  /** F2 juice: floating "+€" over a village (the ticket office) */
+  _fxTicket(amount) {
+    const g = this.game, bl = g.state.buildings;
+    let n = 0;
+    for (let i = 0; i < bl.length; i++) if (bl[i].type === 'home') n++;
+    if (!n) return;
+    let k = (Math.random() * n) | 0, h = null; // Math.random: do not disturb the seeded gameplay RNG
+    for (let i = 0; i < bl.length; i++) if (bl[i].type === 'home' && k-- === 0) { h = bl[i]; break; }
+    if (!h) return;
+    g.events.emit('fx:sale', { x: h.x, y: g.terrain.heightAt(h.x, h.z) + 12, z: h.z, amount });
+  }
+
+  _virtualVisitor() {
+    const g = this.game, st = g.state, sv = g.buildings.servicesSummary();
+    g.economy.earn(st.prices.ticket, 'ticket');
+    this._fxTicket(st.prices.ticket);
+    let food = 0, rental = 0, school = 0;
+    const fm = st.prices.foodMult;
+    if (sv.food > 0) food = 0.6 * BUILDINGS.restaurant.price * fm;
+    else if (sv.cafe > 0) food = 0.8 * BUILDINGS.cafe.price * fm;
+    if (sv.rental > 0) { let p = 0; for (let i = 0; i < 4; i++) p += LEVEL_MIX[i] * SKIER.NEEDS_GEAR[i]; rental = p * BUILDINGS.rental.price; }
+    if (sv.school > 0) school = LEVEL_MIX[0] * SKIER.TAKES_LESSON * BUILDINGS.school.price;
+    if (food > 0) g.economy.earn(Math.round(food * 100) / 100, 'food');
+    if (rental > 0) g.economy.earn(Math.round(rental * 100) / 100, 'rental');
+    if (school > 0) g.economy.earn(Math.round(school * 100) / 100, 'school');
+    this.virtualToday++;
+    this.stats.virtual++;
+    this.virtualLeave.push(this.simClock + 90 + g.rng() * 110);
+  }
+
+  _onNetwork() {
+    const gr = this.game.graph;
+    for (const a of this.agents) {
+      if (!a.active) continue;
+      a.plan = -1;
+      if (a.state === ST_CHOOSE || a.state === ST_TICKET || a.state === ST_RENTAL || a.state === ST_LESSON || a.state === ST_EAT) {
+        a.node = gr.nearestNode(a.x, a.z, 120);
+      }
+    }
+    this._stamp = null;
+  }
+
+  _onClosing() {
+    const lifts = this.game.lifts;
+    for (const a of this.agents) {
+      if (!a.active) continue;
+      a.leaving = true;
+      if (a.state === ST_QUEUE) {
+        lifts.dequeue(a.eLift, a);
+        this._backToNode(a);
+      }
+    }
+  }
+
+  _pisteName(id) { for (const p of this.game.state.pistes) if (p.id === id) return p.name; return ''; }
+  _liftName(id) { for (const l of this.game.state.lifts) if (l.id === id) return l.name; return ''; }
+
+  _pickName() {
+    const lang = getLang();
+    if (this._namesLang !== lang || !this._names) {
+      this._names = t('skier.names').split('|').filter(Boolean);
+      this._namesLang = lang;
+    }
+    return this._names[(this.game.rng() * this._names.length) | 0];
+  }
+
+  _rollLevel() {
+    let r = this.game.rng();
+    for (let i = 0; i < LEVEL_MIX.length; i++) { r -= LEVEL_MIX[i]; if (r <= 0) return i; }
+    return LEVEL_MIX.length - 1;
+  }
+
+  _activityKey(a) {
+    if (a.state === ST_STUCK) return a.stuckMode === 2 ? 'leaving' : 'stuck';
+    if (a.state === ST_RENTAL) return 'rental';
+    if (a.state === ST_LESSON) return 'lesson';
+    if (a.state === ST_EAT) return 'eat';
+    if (a.goal === G_HOME && a.state !== ST_QUEUE) return 'leaving';
+    if (a.state === ST_WALK || a.state === ST_SKI || a.state === ST_RIDE) {
+      if (a.state === ST_WALK) {
+        if (a.goal === G_FOOD || a.goal === G_CAFE) return 'toFood';
+        if (a.goal === G_RENTAL) return 'toRental';
+        if (a.goal === G_SCHOOL) return 'toSchool';
+      }
+    }
+    return STATE_NAMES[a.state] || 'walk';
+  }
+
+  _think(a, key, positive, params) {
+    const th = a.thoughts;
+    if (th.length && th[th.length - 1].key === key) return;
+    th.push({ key, params, positive });
+    if (th.length > 5) th.shift();
+    this.game.events.emit('skier:thought', { id: a.id, key, positive, params, x: a.x, z: a.z });
+    const em = EMOTE_FOR[key];
+    if (em !== undefined) this._emote(a, em, false);
+  }
+
+  /** show an emote bubble over a skier (rate limited per skier + global cap unless `force`) */
+  _emote(a, em, force) {
+    const g = this.game, now = g.time;
+    if (!a.active || !a.vis) return;
+    if (!force && (now < a.emoteNext || this._emoteN >= EMOTE_MAX)) return;
+    _p.set(a.x, a.y, a.z);
+    if (!force && !_frustum.containsPoint(_p)) return;     // nobody sees it: don't burn the cooldown
+    a.emote = em; a.emoteStart = now; a.emoteUntil = now + EMOTE_LIFE; a.emoteNext = now + EMOTE_GAP;
+    this._emoteN++;
+  }
+
+  /**
+   * Emote bubble over up to `max` visible skiers within r meters (e.g. hearts at a lift inauguration).
+   * @param {string} name love|happy|angry|cold|hungry|tired|wow
+   */
+  emoteNear(x, z, r, name, max = 6) {
+    const em = EMOTE_NAMES[name];
+    if (em === undefined) return 0;
+    const r2 = r * r;
+    let n = 0;
+    for (const a of this.agents) {
+      if (n >= max) break;
+      if (!a.active || !a.vis) continue;
+      const dx = a.x - x, dz = a.z - z;
+      if (dx * dx + dz * dz > r2) continue;
+      this._emote(a, em, true);
+      n++;
+    }
+    return n;
+  }
+
+  /** aggregate a complaint/compliment once per skier and key */
+  _note(a, kind, key) {
+    const tag = (kind === 'complaints' ? 'c:' : 'p:') + key;
+    if (a.said.has(tag)) return;
+    a.said.add(tag);
+    const map = this.game.state.stats.today[kind];
+    map[key] = (map[key] || 0) + 1;
+  }
+
+  // ------------------------------------------------------------------ rendering
+  _updateBubbles() {
+    const bubs = this._bubbles;
+    if (!bubs.length) return;
+    const g = this.game;
+    const cam = g.camera;
+    // view frustum (previous render's matrices are fine): lets _emote() skip skiers nobody can see
+    _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    const dist = g.cameraCtl ? g.cameraCtl.distance : 200;
+    const size0 = clamp(dist * 0.03, 3, 22);
+    const now = g.time;
+    const bn = this._bn;
+    bn.fill(0);
+    let active = 0;
+    for (const a of this.agents) {
+      if (!a.active || !a.vis) continue;
+      let e = -1, k = 1, bob;
+      if (a.state === ST_STUCK && a.stuckMode !== 2) {
+        e = EM_LOST;
+        bob = Math.sin(now * 4 + a.id) * 0.25 * size0 * 0.3;
+      } else if (a.emote >= 0) {
+        const left = a.emoteUntil - now;
+        if (left <= 0) { a.emote = -1; continue; }
+        const age = now - a.emoteStart;
+        e = a.emote; active++;
+        k = age < 0.3 ? easeOutBack(age / 0.3) : left < 0.35 ? left / 0.35 : 1;
+        bob = Math.sin(now * 3 + a.id) * 0.1 * size0 + (1 - k) * -size0 * 0.3;
+      } else continue;
+      const i = bn[e];
+      if (i >= BUBBLE_MAX) continue;
+      const size = size0 * (k < 0.001 ? 0.001 : k);
+      _p.set(a.x, a.y + 2.5 * SCALE * a.sz + size0 * 0.55 + bob, a.z);
+      _s.set(size, size, 1);
+      _m.compose(_p, cam.quaternion, _s);
+      _m.toArray(bubs[e].instanceMatrix.array, i * 16);
+      bn[e] = i + 1;
+    }
+    this._emoteN = active;
+    for (let e = 0; e < bubs.length; e++) {
+      const M = bubs[e];
+      if (M.count !== bn[e] || bn[e] > 0) { M.count = bn[e]; M.instanceMatrix.needsUpdate = true; }
+    }
+  }
+
+  _initMeshes(cap) {
+    const g = this.game;
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'attribute float aMask;\n' + shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vColor.xyz = color.xyz * mix(vec3(1.0), instanceColor.xyz, aMask);
+        #endif`,
+      );
+    };
+    this._mat = mat;
+    this.meshStand = this._makeMesh(buildSkierGeometry(false), mat, cap);
+    this.meshSit = this._makeMesh(buildSkierGeometry(true), mat, cap);
+    g.scene.add(this.meshStand, this.meshSit);
+    this._initBubbles();
+  }
+
+  /**
+   * Emote atlas (4x2 cells of 128 px, drawn procedurally so it never depends on emoji fonts) shown as instanced
+   * billboards over skiers' heads: one InstancedMesh per emote sharing a single texture (always on top).
+   * Cells: love, happy, angry, cold, hungry, tired, wow, lost("?").
+   */
+  _initBubbles() {
+    const CELL = 128;
+    const cv = document.createElement('canvas');
+    cv.width = CELL * 4; cv.height = CELL * 2;
+    const c = cv.getContext('2d');
+    const draw = [drawLove, drawHappy, drawAngry, drawCold, drawHungry, drawTired, drawWow, drawLost];
+    const border = ['#ff6f9c', '#f2b52c', '#e0504d', '#4aa8e8', '#e8892b', '#8e7cf0', '#f2b81e', '#e8892b'];
+    for (let i = 0; i < 8; i++) {
+      c.save();
+      c.translate((i % 4) * CELL + 64, ((i / 4) | 0) * CELL + 60);
+      c.fillStyle = '#ffffff'; c.strokeStyle = border[i]; c.lineWidth = 8;
+      c.beginPath(); c.arc(0, 0, 50, 0, TAU); c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(-12, 44); c.lineTo(0, 66); c.lineTo(12, 44); c.closePath(); c.fillStyle = '#ffffff'; c.fill();
+      c.fillStyle = border[i]; c.strokeStyle = border[i]; c.lineCap = 'round'; c.lineJoin = 'round';
+      draw[i](c);
+      c.restore();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false });
+    for (let i = 0; i < 8; i++) {
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const uv = geo.attributes.uv;
+      const u0 = (i % 4) / 4, v1 = 1 - ((i / 4) | 0) / 2;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / 4, v1 - 0.5 + uv.getY(k) / 2);
+      const m = new THREE.InstancedMesh(geo, mat, BUBBLE_MAX);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false; m.count = 0; m.renderOrder = 20; m.name = 'bubble-' + i;
+      this._bubbles.push(m);
+      this.game.scene.add(m);
+    }
+    this.meshBubble = this._bubbles[EM_LOST];
+  }
+
+  _makeMesh(geo, mat, cap) {
+    const m = new THREE.InstancedMesh(geo, mat, cap);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.count = 0;
+    m.name = 'skiers';
+    return m;
+  }
+
+  _updateMeshes() {
+    const A = this.meshStand, B = this.meshSit;
+    if (!A) return;
+    const am = A.instanceMatrix.array, ac = A.instanceColor.array;
+    const bm = B.instanceMatrix.array, bc = B.instanceColor.array;
+    let nA = 0, nB = 0;
+    for (const a of this.agents) {
+      if (!a.active || !a.vis) continue;
+      _e.set(a.pitch, a.yaw, a.roll, 'YXZ');
+      _q.setFromEuler(_e);
+      const sc = SCALE * a.sz;
+      _p.set(a.x, a.y, a.z);
+      _s.set(sc, sc * (a.state === ST_SKI ? 0.93 : 1), sc);
+      _m.compose(_p, _q, _s);
+      const col = PALETTE[a.color];
+      if (a.sit) {
+        _m.toArray(bm, nB * 16);
+        bc[nB * 3] = col.r; bc[nB * 3 + 1] = col.g; bc[nB * 3 + 2] = col.b;
+        nB++;
+      } else {
+        _m.toArray(am, nA * 16);
+        ac[nA * 3] = col.r; ac[nA * 3 + 1] = col.g; ac[nA * 3 + 2] = col.b;
+        nA++;
+      }
+    }
+    this._updateBubbles();
+    if (A.count !== nA || nA > 0) { A.count = nA; A.instanceMatrix.needsUpdate = true; A.instanceColor.needsUpdate = true; }
+    if (B.count !== nB || nB > 0) { B.count = nB; B.instanceMatrix.needsUpdate = true; B.instanceColor.needsUpdate = true; }
+  }
+}
+
+
+// ---------------------------------------------------------------------------------------------- emote glyphs (F2)
+// each draws around (0,0) inside a 50px-radius bubble; fillStyle/strokeStyle already set to the emote color
+function drawLove(c) {
+  c.fillStyle = '#ff6f9c';
+  c.beginPath(); c.moveTo(0, 24);
+  c.bezierCurveTo(-38, -2, -26, -32, -10, -28); c.bezierCurveTo(-4, -26, 0, -20, 0, -15);
+  c.bezierCurveTo(0, -20, 4, -26, 10, -28); c.bezierCurveTo(26, -32, 38, -2, 0, 24);
+  c.fill();
+}
+function drawHappy(c) {
+  c.fillStyle = '#ffd94d'; c.strokeStyle = '#f2a81c'; c.lineWidth = 5;
+  c.beginPath(); c.arc(0, 0, 28, 0, TAU); c.fill(); c.stroke();
+  c.fillStyle = '#6a4b2a';
+  c.beginPath(); c.arc(-10, -7, 4.2, 0, TAU); c.arc(10, -7, 4.2, 0, TAU); c.fill();
+  c.strokeStyle = '#6a4b2a'; c.lineWidth = 5;
+  c.beginPath(); c.arc(0, 2, 15, 0.25, Math.PI - 0.25); c.stroke();
+}
+function drawAngry(c) {
+  c.lineWidth = 9;
+  for (let k = 0; k < 4; k++) {
+    const sx = k & 1 ? 1 : -1, sy = k & 2 ? 1 : -1;
+    const ang = Math.atan2(-sy, -sx);
+    c.beginPath(); c.arc(sx * 21, sy * 21, 15, ang - 1.0, ang + 1.0); c.stroke();
+  }
+}
+function drawCold(c) {
+  c.lineWidth = 6;
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI / 3, x = Math.cos(a) * 30, y = Math.sin(a) * 30;
+    c.beginPath(); c.moveTo(-x, -y); c.lineTo(x, y); c.stroke();
+  }
+  for (let k = 0; k < 6; k++) {
+    const a = k * Math.PI / 3;
+    c.beginPath(); c.arc(Math.cos(a) * 30, Math.sin(a) * 30, 4.5, 0, TAU); c.fill();
+  }
+}
+function drawHungry(c) {
+  c.lineWidth = 5;
+  for (const x of [-20, -13, -6]) { c.beginPath(); c.moveTo(x, -28); c.lineTo(x, -8); c.stroke(); }
+  c.beginPath(); c.moveTo(-20, -9); c.quadraticCurveTo(-13, 4, -6, -9); c.stroke();
+  c.beginPath(); c.moveTo(-13, -1); c.lineTo(-13, 28); c.stroke();
+  c.beginPath(); c.moveTo(9, -28); c.bezierCurveTo(26, -22, 26, -4, 9, 2); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(11, 0); c.lineTo(11, 28); c.stroke();
+}
+function drawTired(c) {
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '900 52px Nunito, system-ui, sans-serif'; c.fillText('Z', -6, 10);
+  c.font = '900 32px Nunito, system-ui, sans-serif'; c.fillText('z', 20, -16);
+}
+function sparkle(c, x, y, r) {
+  c.beginPath(); c.moveTo(x, y - r);
+  c.quadraticCurveTo(x, y, x + r, y); c.quadraticCurveTo(x, y, x, y + r);
+  c.quadraticCurveTo(x, y, x - r, y); c.quadraticCurveTo(x, y, x, y - r); c.fill();
+}
+function drawWow(c) {
+  c.fillStyle = '#f7bd1e';
+  sparkle(c, -7, 5, 29); sparkle(c, 21, -19, 13); sparkle(c, 23, 21, 9);
+}
+function drawLost(c) {
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '800 78px Nunito, system-ui, sans-serif'; c.fillText('?', 0, 4);
+}
+
+// ---------------------------------------------------------------------------------------------- geometry
+const C = {
+  ski: '#33384f', pants: '#2c3558', skin: '#f5cba7', helmet: '#2b3252', goggle: '#bfe6ff', boot: '#262a3e', glove: '#2b3252',
+};
+const _cache = {};
+function rgb(hex) {
+  let v = _cache[hex];
+  if (!v) { const c = new THREE.Color(hex); v = _cache[hex] = [c.r, c.g, c.b]; }
+  return v;
+}
+
+/** chunky flat-colored low-poly skier (~110 tris). aMask = 1 for the parts tinted by the per-instance jacket color.
+ *  Dark trousers/helmet/gloves contrast with the bright jacket so the figure reads against the snow. */
+function buildSkierGeometry(seated) {
+  const pos = [], col = [], mask = [];
+  const tri = (a, b, c, color, m) => {
+    const k = rgb(color);
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (let i = 0; i < 3; i++) { col.push(k[0], k[1], k[2]); mask.push(m); }
+  };
+  const quad = (a, b, c, d, color, m) => { tri(a, b, c, color, m); tri(a, c, d, color, m); };
+  // faces: f=front(+z) b=back r=right l=left t=top d=bottom
+  const box = (x0, y0, z0, x1, y1, z1, color, m, faces) => {
+    if (faces.includes('f')) quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, m);
+    if (faces.includes('b')) quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color, m);
+    if (faces.includes('r')) quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color, m);
+    if (faces.includes('l')) quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color, m);
+    if (faces.includes('t')) quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], color, m);
+    if (faces.includes('d')) quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, m);
+  };
+  const head = (y0) => {
+    box(-0.15, y0, -0.14, 0.15, y0 + 0.26, 0.14, C.skin, 0, 'fbrl');            // face
+    box(-0.17, y0 + 0.14, -0.16, 0.17, y0 + 0.36, 0.16, C.helmet, 0, 'fbrlt');   // helmet
+    box(-0.13, y0 + 0.1, 0.14, 0.13, y0 + 0.2, 0.17, C.goggle, 0, 'f');          // goggles strip
+  };
+  if (!seated) {
+    // skis
+    for (const sx of [-0.15, 0.15]) box(sx - 0.06, 0, -0.55, sx + 0.06, 0.06, 0.95, C.ski, 0, 'tfrl');
+    // legs (dark trousers) + boots
+    for (const sx of [-0.11, 0.11]) {
+      box(sx - 0.09, 0.06, -0.09, sx + 0.09, 0.2, 0.11, C.boot, 0, 'fbrl');
+      box(sx - 0.09, 0.2, -0.08, sx + 0.09, 0.78, 0.08, C.pants, 0, 'fbrl');
+    }
+    // jacket (bright, chunky) + arms with dark gloves
+    box(-0.27, 0.74, -0.17, 0.27, 1.36, 0.17, '#ffffff', 1, 'fbrlt');
+    for (const sx of [-1, 1]) {
+      box(sx > 0 ? 0.27 : -0.37, 0.8, -0.08, sx > 0 ? 0.37 : -0.27, 1.3, 0.12, '#ffffff', 1, sx > 0 ? 'fbrt' : 'fblt');
+      box(sx > 0 ? 0.27 : -0.37, 0.72, -0.06, sx > 0 ? 0.38 : -0.27, 0.82, 0.13, C.glove, 0, 'fbrl');
+    }
+    head(1.36);
+  } else {
+    // origin = seat point
+    for (const sx of [-0.11, 0.11]) {
+      box(sx - 0.09, 0, 0, sx + 0.09, 0.16, 0.5, C.pants, 0, 'tfrl');            // thighs
+      box(sx - 0.09, -0.55, 0.4, sx + 0.09, 0, 0.58, C.pants, 0, 'fbrl');        // shins
+      box(sx - 0.07, -0.62, 0.3, sx + 0.07, -0.56, 1.3, C.ski, 0, 'tfrl');       // skis dangling
+    }
+    box(-0.27, 0.08, -0.17, 0.27, 0.7, 0.17, '#ffffff', 1, 'fbrlt');
+    for (const sx of [-1, 1]) {
+      box(sx > 0 ? 0.27 : -0.37, 0.14, -0.08, sx > 0 ? 0.37 : -0.27, 0.64, 0.12, '#ffffff', 1, sx > 0 ? 'fbrt' : 'fblt');
+      box(sx > 0 ? 0.27 : -0.37, 0.06, -0.06, sx > 0 ? 0.38 : -0.27, 0.16, 0.13, C.glove, 0, 'fbrl');
+    }
+    head(0.7);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('aMask', new THREE.Float32BufferAttribute(mask, 1));
+  geo.computeVertexNormals();
+  return geo;
+}

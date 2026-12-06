@@ -1,0 +1,325 @@
+// Instanced low-poly firs: deterministic placement, forest clustering, removal API. Never on rock (terrain.rockAt).
+// The full candidate list is generated once per map (independent of quality) so tree indices are stable
+// across sessions; the quality preset only hides a stable random fraction of them.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createSimplex, fbm, mulberry32, smoothstep as sm, clamp } from '../core/rng.js';
+import { VILLAGE_FLAT } from './heightgen.js';
+import { getHomes } from '../config/maps.js';
+
+const SPACING = 4.4;       // jittered grid spacing of candidate positions (m)
+const GRID_CELL = 16;      // spatial index cell (m)
+const TREE_RADIUS = 1.5;   // collision margin used by removal tests
+
+const COL = {
+  trunk: new THREE.Color('#7a5a48'),
+  darkLow: new THREE.Color('#3f6e5a'),
+  darkTip: new THREE.Color('#6c9a82'),
+  lightLow: new THREE.Color('#5b8c6e'),
+  lightTip: new THREE.Color('#8fb89a'),
+  snow: new THREE.Color('#eef3f9'),
+};
+
+/** build a merged fir geometry with baked vertex colors */
+function buildFir({ height, radius, low, tip, tiers }) {
+  const parts = [];
+  const trunkH = height * 0.2;
+  const trunk = new THREE.CylinderGeometry(radius * 0.09, radius * 0.13, trunkH, 5, 1);
+  trunk.translate(0, trunkH / 2, 0);
+  paint(trunk, COL.trunk, COL.trunk, 0, trunkH);
+  parts.push(trunk);
+  const foliageH = height - trunkH * 0.6;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const r = radius * (1 - t * 0.55);
+    const h = (foliageH / tiers) * 1.55;
+    const y0 = trunkH * 0.6 + foliageH * t * 0.82;
+    const cone = new THREE.ConeGeometry(r, h, 6, 1, true);
+    cone.translate(0, y0 + h / 2, 0);
+    // vertex gradient: dark base -> lighter tip; the topmost tier gets a snowy tip
+    const tipCol = i === tiers - 1 ? tip.clone().lerp(COL.snow, 0.55) : tip.clone().lerp(COL.snow, 0.25);
+    paint(cone, low, tipCol, y0, y0 + h);
+    parts.push(cone);
+  }
+  const geo = mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g), false);
+  parts.forEach((g) => g.dispose());
+  return geo;
+}
+
+function paint(geo, c0, c1, y0, y1) {
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const k = clamp((pos.getY(i) - y0) / Math.max(1e-6, y1 - y0), 0, 1);
+    tmp.copy(c0).lerp(c1, k);
+    col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // keep attribute sets identical for merging
+  if (geo.attributes.uv) geo.deleteAttribute('uv');
+}
+
+export class Trees {
+  constructor(game) {
+    this.game = game;
+    this.map = game.map;
+    this.count = 0; // total candidates (stable ids)
+    this.meshes = [];
+    this.group = new THREE.Group();
+    this.group.name = 'trees';
+    this._removed = null;
+    this._stamp = null;
+    this._stampId = 0;
+  }
+
+  init() {
+    this._generate();
+    this._buildMeshes();
+    this._applyState();
+    this.game.scene.add(this.group);
+  }
+
+  rebuildFromState() {
+    this._removed.fill(0);
+    this._applyState();
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    for (const m of this.meshes) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
+    this.meshes.length = 0;
+  }
+
+  // ------------------------------------------------------------------ generation
+  _generate() {
+    const { game, map } = this;
+    const terrain = game.terrain;
+    const noise = createSimplex(map.seed + 777);
+    const rnd = mulberry32(map.seed * 31 + 5);
+    const size = map.size;
+    const maxH = Math.max(1, terrain.maxHeight);
+    const treeline = map.treeline ?? 0.68; // fraction of max height where firs thin out
+    const spacing = map.treeSpacing ?? SPACING; // bigger maps use a coarser grid (instance budget)
+    const cover = map.forestCover ?? 0; // raises the forest-mass threshold: fewer, still dense forests
+    const xs = [], zs = [], ys = [], scl = [], rot = [], variant = [], rank = [];
+    const homes = getHomes(map); // every base area gets a tree-free village and open meadows around it
+    const steps = Math.floor(size / spacing);
+    for (let j = 1; j < steps; j++) {
+      for (let i = 1; i < steps; i++) {
+        // always consume the same random numbers so the sequence stays stable
+        const jx = rnd(), jz = rnd(), pRand = rnd(), sRand = rnd(), vRand = rnd(), rRand = rnd(), qRand = rnd();
+        const x = (i + jx - 0.5) * spacing;
+        const z = (j + jz - 0.5) * spacing;
+        const edge = Math.min(x, z, size - x, size - z);
+        if (edge < 9) continue;
+        let dh = Infinity;
+        for (const hm of homes) dh = Math.min(dh, Math.hypot(x - hm.x, z - hm.z));
+        if (dh < VILLAGE_FLAT + 14) continue;
+        const h = terrain.heightAt(x, z);
+        const slope = terrain.slopeAt(x, z);
+        if (slope > 0.85) continue;
+        if (terrain.rockAt && terrain.rockAt(x, z) > 0.2) continue; // never on rock bands / cliffs
+        // forest masses (large scale) broken by clearings; partial density at the edges makes glades
+        const f = fbm(noise, x * 0.0045, z * 0.0045, 3) + 0.4 * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
+        let d = sm(-0.08 + cover, 0.28 + cover, f);
+        d *= 1 - sm(treeline - 0.16, treeline + 0.06, h / maxH);
+        d *= sm(9, 30, edge);
+        d *= 1 - sm(0.5, 0.85, slope) * 0.9;
+        d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
+        if (pRand >= d * map.treeDensity * 2.1) continue;
+        xs.push(x); zs.push(z); ys.push(h);
+        const big = (0.8 + sRand * 0.65) * (map.treeScale ?? 1);
+        scl.push(big);
+        rot.push(rRand * Math.PI * 2);
+        variant.push(vRand < 0.55 ? 0 : 1);
+        rank.push(qRand);
+      }
+    }
+    this.count = xs.length;
+    this.x = Float32Array.from(xs);
+    this.z = Float32Array.from(zs);
+    this.y = Float32Array.from(ys);
+    this.scale = Float32Array.from(scl);
+    this.rot = Float32Array.from(rot);
+    this.variant = Uint8Array.from(variant);
+    this.rank = Float32Array.from(rank);
+    this._removed = new Uint8Array(this.count);
+    this._stamp = new Uint32Array(this.count);
+    this._buildGrid();
+  }
+
+  _buildGrid() {
+    const gs = Math.ceil(this.map.size / GRID_CELL) + 1;
+    this.gs = gs;
+    const counts = new Int32Array(gs * gs + 1);
+    const cellOf = new Int32Array(this.count);
+    for (let i = 0; i < this.count; i++) {
+      const c = Math.floor(this.z[i] / GRID_CELL) * gs + Math.floor(this.x[i] / GRID_CELL);
+      cellOf[i] = c;
+      counts[c + 1]++;
+    }
+    for (let i = 0; i < gs * gs; i++) counts[i + 1] += counts[i];
+    this.gridStart = counts;
+    this.gridItems = new Int32Array(this.count);
+    const fill = counts.slice(0, gs * gs);
+    for (let i = 0; i < this.count; i++) this.gridItems[fill[cellOf[i]]++] = i;
+  }
+
+  _buildMeshes() {
+    const q = this.game.quality;
+    const geos = [
+      buildFir({ height: 9, radius: 2.6, low: COL.darkLow, tip: COL.darkTip, tiers: 3 }),
+      buildFir({ height: 6.4, radius: 2.2, low: COL.lightLow, tip: COL.lightTip, tiers: 2 }),
+    ];
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    for (let v = 0; v < 2; v++) {
+      let cap = 0;
+      for (let i = 0; i < this.count; i++) if (this.variant[i] === v) cap++;
+      const m = new THREE.InstancedMesh(geos[v], v === 0 ? mat : mat.clone(), Math.max(1, cap));
+      m.count = 0;
+      m.frustumCulled = false;
+      m.castShadow = q.shadows > 0;
+      m.receiveShadow = false;
+      m.name = `firs-${v}`;
+      this.meshes.push(m);
+      this.group.add(m);
+    }
+  }
+
+  // ------------------------------------------------------------------ state / instances
+  _applyState() {
+    for (const idx of this.game.state.removedTrees) if (idx >= 0 && idx < this.count) this._removed[idx] = 1;
+    this._refresh();
+  }
+
+  _visible(i) {
+    return this.rank[i] < this.game.quality.treeDensity;
+  }
+
+  /** rewrite instance matrices (compacting removed / quality-hidden trees) */
+  _refresh() {
+    const m4 = _m4, pos = _v3, quat = _q, scl = _s;
+    const up = _up;
+    const counts = [0, 0];
+    for (let i = 0; i < this.count; i++) {
+      if (this._removed[i] || !this._visible(i)) continue;
+      const v = this.variant[i];
+      const k = this.scale[i];
+      pos.set(this.x[i], this.y[i] - 0.15, this.z[i]);
+      quat.setFromAxisAngle(up, this.rot[i]);
+      scl.set(k, k * (0.9 + 0.2 * ((i * 7919) % 13) / 13), k);
+      m4.compose(pos, quat, scl);
+      this.meshes[v].setMatrixAt(counts[v]++, m4);
+    }
+    for (let v = 0; v < 2; v++) {
+      this.meshes[v].count = counts[v];
+      this.meshes[v].instanceMatrix.needsUpdate = true;
+    }
+    this.visibleCount = counts[0] + counts[1];
+  }
+
+  /** number of trees currently standing (visible at this quality) */
+  get standing() { return this.visibleCount || 0; }
+
+  // ------------------------------------------------------------------ queries
+  /** visit un-removed trees whose position lies within `r` of segment a->b. fn(i) ; ids de-duplicated via stamp */
+  _eachNearSegment(ax, az, bx, bz, r, fn) {
+    const pad = r + TREE_RADIUS;
+    const gs = this.gs;
+    const c0 = clamp(Math.floor((Math.min(ax, bx) - pad) / GRID_CELL), 0, gs - 1);
+    const c1 = clamp(Math.floor((Math.max(ax, bx) + pad) / GRID_CELL), 0, gs - 1);
+    const r0 = clamp(Math.floor((Math.min(az, bz) - pad) / GRID_CELL), 0, gs - 1);
+    const r1 = clamp(Math.floor((Math.max(az, bz) + pad) / GRID_CELL), 0, gs - 1);
+    const dx = bx - ax, dz = bz - az;
+    const len2 = dx * dx + dz * dz || 1e-9;
+    const lim = pad * pad;
+    for (let rz = r0; rz <= r1; rz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const cell = rz * gs + cx;
+        for (let k = this.gridStart[cell]; k < this.gridStart[cell + 1]; k++) {
+          const i = this.gridItems[k];
+          if (this._removed[i] || this._stamp[i] === this._stampId) continue;
+          const px = this.x[i] - ax, pz = this.z[i] - az;
+          const t = clamp((px * dx + pz * dz) / len2, 0, 1);
+          const ex = px - t * dx, ez = pz - t * dz;
+          if (ex * ex + ez * ez <= lim) {
+            this._stamp[i] = this._stampId;
+            fn(i);
+          }
+        }
+      }
+    }
+  }
+
+  _collectPolyline(points, halfWidth, fn) {
+    this._stampId++;
+    if (points.length === 1) {
+      this._eachNearSegment(points[0].x, points[0].z, points[0].x, points[0].z, halfWidth, fn);
+      return;
+    }
+    for (let s = 0; s < points.length - 1; s++) {
+      this._eachNearSegment(points[s].x, points[s].z, points[s + 1].x, points[s + 1].z, halfWidth, fn);
+    }
+  }
+
+  _collectRect(x, z, w, d, rot, fn) {
+    this._stampId++;
+    const ext = Math.hypot(w, d) / 2 + TREE_RADIUS;
+    const gs = this.gs;
+    const c0 = clamp(Math.floor((x - ext) / GRID_CELL), 0, gs - 1), c1 = clamp(Math.floor((x + ext) / GRID_CELL), 0, gs - 1);
+    const r0 = clamp(Math.floor((z - ext) / GRID_CELL), 0, gs - 1), r1 = clamp(Math.floor((z + ext) / GRID_CELL), 0, gs - 1);
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const hw = w / 2 + TREE_RADIUS, hd = d / 2 + TREE_RADIUS;
+    for (let rz = r0; rz <= r1; rz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const cell = rz * gs + cx;
+        for (let k = this.gridStart[cell]; k < this.gridStart[cell + 1]; k++) {
+          const i = this.gridItems[k];
+          if (this._removed[i]) continue;
+          const dx = this.x[i] - x, dz = this.z[i] - z;
+          const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+          if (Math.abs(lx) <= hw && Math.abs(lz) <= hd) fn(i);
+        }
+      }
+    }
+  }
+
+  _count(collect) {
+    let c = 0;
+    collect((i) => { if (this._visible(i)) c++; });
+    return c;
+  }
+
+  _remove(collect) {
+    const ids = [];
+    collect((i) => ids.push(i));
+    if (!ids.length) return 0;
+    let visible = 0;
+    const rec = this.game.state.removedTrees;
+    for (const i of ids) {
+      this._removed[i] = 1;
+      rec.push(i);
+      if (this._visible(i)) visible++;
+    }
+    this._refresh();
+    this.game.events.emit('trees:changed', { removed: visible });
+    return visible;
+  }
+
+  // ------------------------------------------------------------------ public API (contract)
+  /** @returns {number} trees removed (visible ones) */
+  removeInPolyline(points, halfWidth) { return this._remove((fn) => this._collectPolyline(points, halfWidth, fn)); }
+  removeInRect(x, z, w, d, rot = 0) { return this._remove((fn) => this._collectRect(x, z, w, d, rot, fn)); }
+  removeInSegment(ax, az, bx, bz, halfWidth) { return this._remove((fn) => { this._stampId++; this._eachNearSegment(ax, az, bx, bz, halfWidth, fn); }); }
+
+  countInPolyline(points, halfWidth) { return this._count((fn) => this._collectPolyline(points, halfWidth, fn)); }
+  countInRect(x, z, w, d, rot = 0) { return this._count((fn) => this._collectRect(x, z, w, d, rot, fn)); }
+  countInSegment(ax, az, bx, bz, halfWidth) { return this._count((fn) => { this._stampId++; this._eachNearSegment(ax, az, bx, bz, halfWidth, fn); }); }
+}
+
+const _m4 = new THREE.Matrix4();
+const _v3 = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);

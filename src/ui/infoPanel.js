@@ -1,0 +1,571 @@
+// Contextual info panel (right side, bottom sheet on mobile) for the selected piste / lift / building / skier.
+// Built once per selection, then refreshed ~4x/s with cached text writes (no DOM rebuild).
+import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
+import { icon } from './icons.js';
+import { bar, kv, toggle, fmtSeconds, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { t, hasKey, onLangChange } from '../core/i18n.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
+import { pisteConnection, liftConnection } from '../entities/networkMarkers.js';
+
+const REFRESH = 0.25;
+const KINDS = new Set(['piste', 'lift', 'building', 'skier']);
+
+export class InfoPanel {
+  constructor(game, parent) {
+    this.game = game;
+    this.sel = null;
+    this.view = null;
+    this._acc = 0;
+    this.p = panel('', { className: 'info-panel', closable: false });
+    this.p.header.append(el('button', { class: 'icon-btn panel-close', 'aria-label': t('panel.close'), onclick: () => this.close(), html: '&times;' }));
+    this.p.root.hidden = true;
+    parent.append(this.p.root);
+    const ev = game.events;
+    this._offs = [
+      ev.on('select', (s) => this.show(s)),
+      ev.on('pistes:changed', () => this._changed('piste')),
+      ev.on('lifts:changed', () => this._changed('lift')),
+      ev.on('buildings:changed', () => this._changed('building')),
+      onLangChange(() => { if (this.sel) this.show(this.sel, true); }),
+    ];
+  }
+
+  get isOpen() { return !this.p.root.hidden; }
+
+  /** closes the panel and clears the selection */
+  close() { this.hide(); this.game.events.emit('select', null); }
+
+  hide() {
+    this.view?.dispose?.();
+    this.view = null;
+    this.sel = null;
+    this.p.root.hidden = true;
+    clear(this.p.body);
+  }
+
+  _changed(kind) {
+    if (!this.sel || this.sel.kind !== kind) return;
+    const list = this.game.state[`${kind}s`] || [];
+    const rec = list.find((e) => e.id === this.sel.id);
+    if (!rec) { this.hide(); this.game.events.emit('select', null); return; }
+    if (kind === 'lift' && this.view && this.view.liftType !== rec.type) { this.show(this.sel, true); return; }
+    this.view?.update?.();
+  }
+
+  show(sel, force = false) {
+    if (!sel || !KINDS.has(sel.kind)) { if (this.sel) this.hide(); return; }
+    if (!force && this.sel && this.sel.kind === sel.kind && this.sel.id === sel.id) return;
+    this.view?.dispose?.();
+    clear(this.p.body);
+    const g = this.game;
+    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView }[sel.kind];
+    let v = null;
+    try { v = builder(g, sel.id, this); } catch (e) { console.error('[infoPanel]', e); }
+    if (!v) { this.sel = null; this.p.root.hidden = true; return; }
+    this.sel = { kind: sel.kind, id: sel.id };
+    this.view = v;
+    this.p.setTitle(v.title);
+    this.p.body.append(...v.nodes);
+    v.update?.();
+    this.p.root.hidden = false;
+  }
+
+  update(dt) {
+    if (!this.sel) return;
+    this._acc += dt;
+    if (this._acc < REFRESH) return;
+    this._acc = 0;
+    try {
+      if (this.view?.update() === false) { this.hide(); this.game.events.emit('select', null); }
+    } catch (e) { console.error('[infoPanel] update', e); }
+  }
+
+  dispose() {
+    for (const off of this._offs) off();
+    this.view?.dispose?.();
+    this.p.root.remove();
+  }
+}
+
+// ------------------------------------------------------------------ shared widgets
+function badge(text, cls = '', color) {
+  const b = el('span', { class: `badge ${cls}`, text });
+  if (color) b.style.setProperty('--badge', color);
+  return b;
+}
+
+function notice(kind) {
+  const n = el('div', { class: `notice notice-${kind}` });
+  n.hidden = true;
+  n.setText = cached(n);
+  return n;
+}
+
+/** toggle row bound to a getter; `set(v)` is called on user change */
+function switchRow(label, get, set, sub) {
+  const sw = toggle(get(), (v) => { set(v); }, label);
+  const subEl = sub ? el('div', { class: 'sw-sub' }) : null;
+  const subSet = subEl ? cached(subEl) : null;
+  const root = el('div', { class: 'sw-row' }, [sw, subEl]);
+  return {
+    root,
+    sync() { const v = !!get(); if (sw.input.checked !== v) sw.input.checked = v; },
+    setSub(txt) { subSet?.(txt); },
+  };
+}
+
+/** two-step destructive button */
+function deleteButton(label, hint, onConfirm) {
+  let timer = 0, armed = false;
+  const b = el('button', { class: 'btn btn-danger-soft wide', html: `${icon('demolish', 16)}<span>${label}</span>` });
+  const txt = b.querySelector('span');
+  const reset = () => { armed = false; b.classList.remove('armed'); txt.textContent = label; };
+  b.onclick = () => {
+    if (!armed) {
+      armed = true; b.classList.add('armed'); txt.textContent = t('panel.confirmQ', { hint });
+      timer = setTimeout(reset, 3500);
+    } else { clearTimeout(timer); reset(); onConfirm(); }
+  };
+  b.dispose = () => clearTimeout(timer);
+  return b;
+}
+
+function kvs(list) { return el('div', { class: 'kvs' }, list.map((k) => k.root)); }
+
+function itemName(type) { return t(`ui.item.${type}`); }
+
+function findIn(g, list, id) { return (g.state[list] || []).find((e) => e.id === id) || null; }
+
+function removeEntity(g, sys, id) {
+  const ok = sys && typeof sys.remove === 'function' ? sys.remove(id) : false;
+  // the entity systems emit the demolish sfx + toast themselves
+  if (ok === false) { g.events.emit('sfx', { name: 'error' }); return; }
+  g.events.emit('select', null);
+}
+
+// ------------------------------------------------------------------ piste
+function pisteView(g, id) {
+  const p = findIn(g, 'pistes', id);
+  if (!p) return null;
+  const rtOf = () => g.pistes?.getRuntime?.(id) || null;
+
+  const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: 30, value: p.name || '', 'aria-label': t('panel.name') });
+  const commitName = () => {
+    const v = nameInput.value.trim();
+    if (!v || v === p.name) { nameInput.value = p.name || ''; return; }
+    g.pistes?.update?.(id, { name: v });
+    if (p.name !== v) p.name = v;
+  };
+  nameInput.addEventListener('change', commitName);
+  nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
+
+  const diffBadge = badge('');
+  const statusBadge = badge('');
+  const warn = notice('warn');
+  // connections (same rule as the graph: sim/graph.js findLink), recomputed when the network changes
+  const connState = el('div', { class: 'pc-state pc-ok' });
+  const connStart = el('div', { class: 'pc-line' }), connEnd = el('div', { class: 'pc-line' });
+  const conn = el('div', { class: 'pc-links' }, [connState, connStart, connEnd]);
+  let connKey = '', connInfo = null;
+  const connection = () => {
+    const rt = rtOf();
+    const key = `${g.graph?.version ?? 0}|${g.state.lifts.length}|${g.state.pistes.length}|${rt?.length ?? 0}`;
+    if (key !== connKey) { connKey = key; connInfo = pisteConnection(g, id); }
+    return connInfo;
+  };
+  const kLen = kv(t('panel.piste.length')), kWidth = kv(t('panel.piste.width')), kArea = kv(t('panel.piste.area'));
+  const kSnow = kv(t('panel.piste.snow')), kPass = kv(t('panel.piste.passes'));
+  const qBar = bar({ className: 'quality' });
+  const qVal = el('span', { class: 'q-val' });
+  const qSet = cached(qVal);
+  const quality = el('div', { class: 'quality-row' }, [el('span', { class: 'kv-lab', text: t('panel.piste.quality') }), qBar.root, qVal]);
+  const snowBar = bar({ className: 'snowbar' });
+
+  const sOpen = switchRow(t('panel.piste.open'), () => p.open !== false, (v) => { g.pistes?.update?.(id, { open: v }); if ((p.open !== false) !== v) p.open = v; });
+  const sGroom = switchRow(t('panel.piste.groom'), () => p.groom !== false, (v) => { g.pistes?.update?.(id, { groom: v }); if ((p.groom !== false) !== v) p.groom = v; }, true);
+  const installed = () => !!p.snowmaking || !!p.snowmakingPaid || !!p.snowmakingInstalled;
+  const sSnow = switchRow(t('panel.piste.snowmaking'), () => !!p.snowmaking, (v) => { g.pistes?.update?.(id, { snowmaking: v }); }, true);
+
+  // width: slider shows the extra cost live and applies on release (pistes.update with the cost delta; no refund if narrower)
+  const wLabel = el('div', { class: 'kv-lab' });
+  const wInfo = el('div', { class: 'sw-sub' });
+  const wSlider = el('input', { type: 'range', min: String(PISTE.WIDTH_MIN), max: String(PISTE.WIDTH_MAX), step: '1', value: String(p.width || PISTE.WIDTH_DEFAULT), style: { width: '100%', accentColor: 'var(--accent)' } });
+  let wDrag = false;
+  const wPreview = () => {
+    const w = Number(wSlider.value);
+    wLabel.textContent = `${t('panel.piste.widthSet')} : ${w} m`;
+    if (w === Math.round(p.width || 0)) { wInfo.textContent = ''; return null; }
+    const res = g.pistes?.previewEdit?.(id, p.points, w);
+    if (!res) return null;
+    wInfo.style.color = res.valid ? '' : 'var(--bad)';
+    wInfo.textContent = res.valid ? t('panel.piste.widthCost', { cost: fmtMoney(res.cost) }) : t(res.reason || 'piste.invalid.unknown', res.reasonParams || undefined);
+    return res;
+  };
+  wSlider.addEventListener('pointerdown', () => { wDrag = true; });
+  wSlider.addEventListener('input', () => { wDrag = true; wPreview(); });
+  wSlider.addEventListener('change', () => {
+    wDrag = false;
+    const w = Number(wSlider.value);
+    if (w !== Math.round(p.width || 0)) {
+      const ok = g.pistes?.update?.(id, { width: w });
+      if (!ok) wSlider.value = String(Math.round(p.width || PISTE.WIDTH_DEFAULT));
+    }
+    wPreview();
+    wSlider.blur();
+  });
+  const widthRow = el('div', { class: 'field' }, [wLabel, wSlider, wInfo]);
+
+  const editBtn = el('button', { class: 'btn wide', html: `${icon('piste', 16)}<span>${t('panel.piste.edit')}</span>`, onclick: () => g.tools?.activate?.('piste', { editId: id }) });
+  const del = deleteButton(t('panel.delete'), t('panel.piste.refund'), () => removeEntity(g, g.pistes, id));
+
+  const nodes = [
+    el('div', { class: 'field' }, nameInput),
+    el('div', { class: 'badges' }, [diffBadge, statusBadge]),
+    warn,
+    conn,
+    kvs([kLen, kWidth, kArea]),
+    widthRow,
+    quality,
+    kvs([kSnow]), snowBar.root,
+    kvs([kPass]),
+    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root]),
+    el('div', { class: 'btn-col' }, [editBtn, del]),
+  ];
+
+  const setDiff = cached(diffBadge), setStatus = cached(statusBadge);
+  return {
+    title: t('panel.piste.title'),
+    nodes,
+    dispose() { del.dispose(); },
+    update() {
+      if (!findIn(g, 'pistes', id)) return false;
+      const rt = rtOf();
+      const d = Math.max(0, Math.min(3, (rt?.difficulty ?? 0) | 0));
+      setDiff(t(`panel.diff.${DIFF_IDS[d]}`));
+      diffBadge.style.setProperty('--badge', g.pistes?.difficultyColor?.(d) || PISTE_COLORS[d]);
+      const length = rt?.length ?? 0;
+      const area = rt?.area > 0 ? rt.area : length * (p.width || PISTE.WIDTH_DEFAULT);
+      kLen.set(fmtMeters(length));
+      kWidth.set(`${Math.round(p.width || 0)} m`);
+      if (!wDrag && document.activeElement !== wSlider) { wSlider.value = String(Math.round(p.width || PISTE.WIDTH_DEFAULT)); wPreview(); }
+      kArea.set(`${fmtNumber(Math.round(area))} m²`);
+      const q = clamp01(p.quality ?? 1);
+      qBar.set(q, q > 0.66 ? '#7cc9a0' : q > 0.33 ? '#f0c060' : '#ee8c8a');
+      qSet(fmtPct(q));
+      const depth = p.snowDepth ?? 0;
+      kSnow.set(`${Math.round(depth)} cm`);
+      snowBar.set(depth / 100, depth < PISTE.CLOSE_BELOW_CM ? '#ee8c8a' : depth < PISTE.POOR_BELOW_CM ? '#f0c060' : '#9fc4ff');
+      kPass.set(String(rt?.passesToday ?? p.passesToday ?? 0));
+
+      // status + connections ("Reliée ✓" / "Inaccessible : …" / "Sans issue : …" with the fix)
+      const c = connection();
+      const setLine = (node, st) => {
+        const txt = st ? st.text : '';
+        if (node.textContent !== txt) node.textContent = txt;
+        node.className = `pc-line pc-${st ? st.level : 'ok'}`;
+        node.hidden = !st;
+      };
+      setLine(connStart, c.start); setLine(connEnd, c.end);
+      connState.hidden = !c.ok;
+      if (c.ok && connState.textContent !== t('panel.piste.linked')) connState.textContent = t('panel.piste.linked');
+      let key = 'open', cls = 'good';
+      if (p.autoClosed) { key = 'autoClosed'; cls = 'bad'; }
+      else if (p.open === false) { key = 'closed'; cls = 'warn'; }
+      else if (!c.reachable) { key = 'notConnected'; cls = 'warn'; }
+      else if (!c.returns) { key = 'deadEnd'; cls = 'bad'; }
+      setStatus(t(`panel.status.${key}`));
+      statusBadge.className = `badge status-${cls}`;
+      // the connection problem is shown even when the piste is closed (it is what the player has to fix)
+      const problem = !c.reachable ? 'panel.piste.unreachable' : !c.returns ? 'panel.piste.deadEnd' : null;
+      warn.hidden = key !== 'autoClosed' && !problem;
+      if (!warn.hidden) {
+        const fix = c.fixKey ? ` ${t(c.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS })}` : '';
+        warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
+      }
+
+      sOpen.sync(); sGroom.sync(); sSnow.sync();
+      const groomCost = area * PISTE.GROOM_COST_PER_M2;
+      sGroom.setSub(t('panel.piste.perNight', { cost: fmtMoney(groomCost) }));
+      const run = area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
+      sSnow.setSub(installed()
+        ? t('panel.piste.perNight', { cost: fmtMoney(run) })
+        : t('panel.piste.installCost', { cost: fmtMoney(PISTE.SNOWMAKING_COST_PER_M * length), run: fmtMoney(run) }));
+      if (document.activeElement !== nameInput && nameInput.value !== (p.name || '')) nameInput.value = p.name || '';
+      return true;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ lift
+function liftView(g, id) {
+  const l = findIn(g, 'lifts', id);
+  if (!l) return null;
+  const def = LIFTS[l.type] || {};
+  const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: 30, value: l.name || '', 'aria-label': t('panel.name') });
+  nameInput.addEventListener('change', () => {
+    const v = nameInput.value.trim();
+    if (!v) { nameInput.value = l.name || ''; return; }
+    g.lifts?.update?.(id, { name: v });
+    if (l.name !== v) l.name = v;
+  });
+  nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
+
+  const statusBadge = badge('');
+  const warn = notice('warn');
+  const kLen = kv(t('panel.lift.length')), kRise = kv(t('panel.lift.rise')), kThr = kv(t('panel.lift.throughput'));
+  const kQueue = kv(t('panel.lift.queue')), kWait = kv(t('panel.lift.wait'));
+  const kRides = kv(t('panel.lift.rides')), kAvg = kv(t('panel.lift.avgWait')), kUp = kv(t('panel.lift.upkeep'));
+  const sOpen = switchRow(t('panel.lift.open'), () => l.open !== false, (v) => { g.lifts?.update?.(id, { open: v }); if ((l.open !== false) !== v) l.open = v; });
+  const del = deleteButton(t('panel.delete'), t('panel.lift.refund'), () => removeEntity(g, g.lifts, id));
+  const setStatus = cached(statusBadge);
+  const throughput = def.interval ? Math.round((def.seats / def.interval) * 60) : 0;
+  // connections of both stations (same rule as pistes)
+  const lcBottom = el('div', { class: 'pc-line' }), lcTop = el('div', { class: 'pc-line' }), lcFix = el('div', { class: 'pc-line pc-warn' });
+  const lconn = el('div', { class: 'pc-links' }, [lcBottom, lcTop, lcFix]);
+  let lcKey = '', lcInfo = null;
+
+  // ---- upgrade in place / move stations
+  const upBox = el('div', { class: 'upgrade-list', style: { display: 'none', flexDirection: 'column', gap: '6px' } });
+  const renderUpgrades = () => {
+    clear(upBox);
+    const opts = g.lifts?.upgradeOptions?.(id) || [];
+    upBox.append(el('div', { class: 'sw-sub', text: t('panel.lift.upgradeHint') }));
+    for (const o of opts) {
+      const d = LIFTS[o.type];
+      const disabled = o.locked || !o.valid || !o.affordable;
+      const sub = o.locked ? `${o.stars}\u2605 ${t('panel.lift.upgradeLocked')}` : !o.valid ? o.reason : !o.affordable ? t('lift.reason.cantAfford') : `${Math.round((d.seats / d.interval) * 60)} / min`;
+      const b = el('button', { class: 'btn wide', type: 'button', style: { justifyContent: 'space-between', opacity: disabled ? '0.5' : '1', display: 'flex', gap: '8px', textAlign: 'left' } }, [
+        el('span', { style: { display: 'flex', flexDirection: 'column' } }, [
+          el('span', { style: { fontWeight: '800' }, text: t(`ui.item.${o.type}`) }),
+          el('span', { class: 'sw-sub', style: { fontWeight: '600' }, text: sub }),
+        ]),
+        el('span', { style: { fontWeight: '800' }, text: o.locked ? `\u2605${o.stars}` : fmtMoney(o.cost) }),
+      ]);
+      b.dataset.type = o.type;
+      b.onclick = () => {
+        if (o.locked) { g.events.emit('toast', { text: t('ui.requiresStars', { n: o.stars }), kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
+        if (!o.valid) { g.events.emit('toast', { text: o.reason, kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
+        g.lifts.upgrade(id, o.type);
+      };
+      upBox.append(b);
+    }
+  };
+  let upOpen = false;
+  const upBtn = el('button', { class: 'btn wide', type: 'button', html: `${icon('lift', 16)}<span>${t('panel.lift.upgrade')}</span>`, onclick: () => {
+    upOpen = !upOpen;
+    upBox.style.display = upOpen ? 'flex' : 'none';
+    if (upOpen) renderUpgrades();
+  } });
+  if (!(g.lifts?.upgradeOptions?.(id)?.length > 0)) upBtn.style.display = 'none';
+  const moveBtn = el('button', { class: 'btn wide', type: 'button', html: `${icon('select', 16)}<span>${t('panel.lift.move')}</span>`, onclick: () => g.tools?.activate?.('lift', { editId: id }) });
+  const offUp = [g.events.on('money:changed', () => { if (upOpen) renderUpgrades(); }), g.events.on('stars:changed', () => { if (upOpen) renderUpgrades(); })];
+
+  return {
+    title: t(`ui.item.${l.type}`),
+    nodes: [
+      el('div', { class: 'field' }, nameInput),
+      el('div', { class: 'badges' }, statusBadge),
+      warn,
+      lconn,
+      kvs([kLen, kRise, kThr]),
+      kvs([kQueue, kWait, kRides, kAvg, kUp]),
+      el('div', { class: 'sw-list' }, sOpen.root),
+      el('div', { class: 'btn-col' }, [upBtn, upBox, moveBtn, del]),
+    ],
+    liftType: l.type,
+    dispose() { del.dispose(); for (const off of offUp) off(); },
+    update() {
+      if (!findIn(g, 'lifts', id)) return false;
+      const rt = g.lifts?.getRuntime?.(id);
+      const length = rt?.length ?? Math.hypot((l.b?.x ?? 0) - (l.a?.x ?? 0), (l.b?.z ?? 0) - (l.a?.z ?? 0));
+      const rise = rt && rt.by !== undefined && rt.ay !== undefined ? rt.by - rt.ay : 0;
+      kLen.set(fmtMeters(length));
+      kRise.set(`${Math.round(rise)} m`);
+      kThr.set(`${throughput} / min`);
+      const q = g.lifts?.queueLength?.(id) ?? rt?.queue?.length ?? 0;
+      kQueue.set(`${q}`);
+      kWait.set(fmtSeconds(g.lifts?.estimatedWait?.(id) ?? 0));
+      kRides.set(fmtNumber(rt?.ridesToday ?? 0));
+      kAvg.set(rt?.waitCount > 0 ? fmtSeconds(rt.waitSum / rt.waitCount) : '—');
+      kUp.set(`${fmtMoney((def.upkeep || 0) * (l.open === false ? 0.4 : 1))} / ${t('panel.day')}`);
+      const wind = !!(g.weather?.windClosed?.(l.type));
+      let key = 'open', cls = 'good';
+      if (wind) { key = 'wind'; cls = 'bad'; }
+      else if (l.open === false) { key = 'closed'; cls = 'warn'; }
+      setStatus(t(`panel.status.${key}`));
+      statusBadge.className = `badge status-${cls}`;
+      warn.hidden = !wind;
+      if (wind) warn.setText(t('weather.windClosed'));
+      const ck = `${g.graph?.version ?? 0}|${g.state.lifts.length}|${g.state.pistes.length}`;
+      if (ck !== lcKey) { lcKey = ck; lcInfo = liftConnection(g, id); }
+      const setL = (node, st) => { const txt = st ? st.text : ''; if (node.textContent !== txt) node.textContent = txt; node.className = `pc-line pc-${st ? st.level : 'ok'}`; node.hidden = !st; };
+      setL(lcBottom, lcInfo.bottom); setL(lcTop, lcInfo.top);
+      const fix = lcInfo.fixKey ? t(lcInfo.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS }) : '';
+      if (lcFix.textContent !== fix) lcFix.textContent = fix;
+      lcFix.hidden = !fix;
+      sOpen.sync();
+      return true;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ building
+function buildingView(g, id) {
+  const b = findIn(g, 'buildings', id);
+  if (!b) return null;
+  const def = BUILDINGS[b.type] || {};
+  const isHome = b.type === 'home';
+  const lodging = !!def.beds;
+  const investor = b.owner === 'investor';
+  const statusBadge = badge('');
+  const warn = notice('warn');
+  const kVisits = kv(t('panel.building.visits')), kRev = kv(t('panel.building.revenue'));
+  const kOcc = kv(t('panel.building.occupancy')), kUp = kv(t('panel.building.upkeep'));
+  const kBeds = kv(t('panel.building.beds')), kNight = kv(t('panel.building.lastNight')), kNightRev = kv(t('panel.building.nightRevenue'));
+  const occBar = bar({ className: 'occ' });
+  const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
+  const del = isHome || investor ? null : deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
+  const setStatus = cached(statusBadge);
+
+  const nodes = [
+    el('div', { class: 'badges' }, statusBadge),
+    warn,
+    isHome ? el('div', { class: 'info-note', text: t('panel.building.homeNote') }) : null,
+    investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
+    lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
+    lodging ? null : occBar.root,
+    investor ? null : kvs([kUp]),
+    isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
+    del ? el('div', { class: 'btn-col' }, del) : null,
+  ];
+
+  return {
+    title: isHome && b.nameKey && hasKey(b.nameKey) ? `${itemName(b.type)} \u2014 ${t(b.nameKey)}` : itemName(b.type),
+    nodes: nodes.filter(Boolean),
+    dispose() { del?.dispose(); },
+    update() {
+      if (!findIn(g, 'buildings', id)) return false;
+      const rt = g.buildings?.getRuntime?.(id) || g.buildings?.stats?.(id) || null;
+      kVisits.set(rt?.visitsToday !== undefined ? fmtNumber(rt.visitsToday) : '—');
+      kRev.set(rt?.revenueToday !== undefined ? fmtMoney(rt.revenueToday) : '—');
+      const inside = rt?.occupancy ?? rt?.inside ?? rt?.occupants ?? rt?.count;
+      const inN = typeof inside === 'number' ? inside : Array.isArray(inside) ? inside.length : undefined;
+      if (def.capacity && inN !== undefined) { kOcc.set(`${inN} / ${def.capacity}`); occBar.set(inN / def.capacity, inN / def.capacity > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
+      else { kOcc.set(def.capacity ? `— / ${def.capacity}` : '—'); occBar.set(0); }
+      kUp.set(`${fmtMoney((def.upkeep || 0) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      if (lodging) {
+        const occ = g.economy?._demand?.occupancy;
+        kBeds.set(String(def.beds));
+        kNight.set(typeof occ === 'number' ? fmtPct(occ) : '—');
+        const tax = LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (g.state.stars || 0));
+        kNightRev.set(typeof occ === 'number' ? fmtMoney(Math.round(def.beds * occ * tax)) : '—');
+      }
+      const connected = g.graph?.isConnected?.('building', id);
+      let key = 'open', cls = 'good';
+      if (b.open === false) { key = 'closed'; cls = 'warn'; }
+      else if (!isHome && connected === false) { key = 'notConnected'; cls = 'warn'; }
+      setStatus(t(`panel.status.${key}`));
+      statusBadge.className = `badge status-${cls}`;
+      warn.hidden = key !== 'notConnected';
+      if (!warn.hidden) warn.setText(t('panel.building.notConnectedHint'));
+      sOpen.sync();
+      return true;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ skier
+const NEEDS = [
+  { id: 'hunger', color: '#f0a860' },
+  { id: 'cold', color: '#7fb3ff' },
+  { id: 'fatigue', color: '#b49cf0' },
+];
+
+function thoughtText(x) {
+  if (x === null || x === undefined) return '';
+  if (typeof x === 'object') {
+    const k = x.key || x.text;
+    if (k && hasKey(k)) return t(k, x.params);
+    if (k && hasKey(`skier.thought.${k}`)) return t(`skier.thought.${k}`, x.params);
+    return String(x.text || x.key || '');
+  }
+  const s = String(x);
+  if (hasKey(s)) return t(s);
+  if (hasKey(`skier.thought.${s}`)) return t(`skier.thought.${s}`);
+  const base = s.split(':')[0];
+  for (const k of [`econ.complaint.${base}`, `econ.compliment.${base}`]) if (hasKey(k)) return t(k, { name: '' }).replace(/\s*:\s*$/, '');
+  return s;
+}
+
+function skierView(g, id) {
+  const s0 = g.skiers?.get?.(id);
+  if (!s0) return null;
+  const faceEl = el('span', { class: 'face-wrap' });
+  const moodBar = bar({ className: 'mood' });
+  const moodVal = el('span', { class: 'q-val' });
+  const setMoodVal = cached(moodVal);
+  const kLevel = kv(t('panel.skier.level')), kBudget = kv(t('panel.skier.budget')), kAct = kv(t('panel.skier.activity'));
+  const needs = NEEDS.map((n) => ({ ...n, bar: bar({ className: 'need' }), lab: t(`panel.skier.need.${n.id}`) }));
+  const thoughts = el('ul', { class: 'thoughts' });
+  let lastThoughts = '';
+  let lastFace = '';
+  const followBtn = el('button', { class: 'btn wide', text: t('panel.skier.follow') });
+  const followState = cached(followBtn);
+  const posFn = () => {
+    const s = g.skiers?.get?.(id);
+    if (!s) return null;
+    const p = s.pos || s.position || s;
+    return p && isFinite(p.x) && isFinite(p.z) ? { x: p.x, y: p.y ?? 0, z: p.z } : null;
+  };
+  followBtn.onclick = (e) => {
+    const cam = g.cameraCtl;
+    if (cam?.following) { cam.stopFollow?.(); return; }
+    if (posFn() && cam?.follow) cam.follow(posFn); else g.skiers?.follow?.(id);
+  };
+
+  const mk = (label, barObj) => el('div', { class: 'need-row' }, [el('span', { class: 'kv-lab', text: label }), barObj.root]);
+  return {
+    title: s0.name || t('panel.skier.title'),
+    nodes: [
+      el('div', { class: 'mood-row' }, [faceEl, el('div', { class: 'mood-main' }, [el('div', { class: 'kv-lab', text: t('panel.skier.mood') }), moodBar.root]), moodVal]),
+      kvs([kLevel, kBudget, kAct]),
+      el('div', { class: 'sec-title', text: t('panel.skier.needs') }),
+      el('div', { class: 'needs' }, needs.map((n) => mk(n.lab, n.bar))),
+      el('div', { class: 'sec-title', text: t('panel.skier.thoughts') }),
+      thoughts,
+      el('div', { class: 'btn-col' }, followBtn),
+    ],
+    dispose() { if (g.cameraCtl?.following) g.cameraCtl.stopFollow?.(); },
+    update() {
+      const s = g.skiers?.get?.(id);
+      if (!s) return false;
+      const mood = typeof s.mood === 'number' ? s.mood : 50;
+      const kind = faceSvg(mood, 26);
+      if (kind !== lastFace) { lastFace = kind; faceEl.innerHTML = kind; }
+      faceEl.style.color = moodColor(mood);
+      moodBar.set(mood / 100, moodColor(mood));
+      setMoodVal(`${Math.round(mood)}`);
+      const lvl = s.level;
+      kLevel.set(typeof lvl === 'number' ? t(`panel.level.${Math.max(0, Math.min(3, lvl | 0))}`) : hasKey(`panel.level.${lvl}`) ? t(`panel.level.${lvl}`) : String(lvl ?? '—'));
+      const budget = s.budget ?? s.budgetLeft ?? s.money;
+      kBudget.set(typeof budget === 'number' ? fmtMoney(budget) : '—');
+      const act = s.activity ?? s.state;
+      kAct.set(act ? (hasKey(`panel.activity.${act}`) ? t(`panel.activity.${act}`) : String(act)) : '—');
+      const src = s.needs || s;
+      needs.forEach((n) => {
+        const v = clamp01(src[n.id] ?? 0);
+        n.bar.set(v, v > 0.75 ? '#ee8c8a' : n.color);
+      });
+      const list = (Array.isArray(s.thoughts) ? s.thoughts : []).slice(-5).reverse().map(thoughtText).filter(Boolean);
+      const sig = list.join('|');
+      if (sig !== lastThoughts) {
+        lastThoughts = sig;
+        clear(thoughts);
+        if (!list.length) thoughts.append(el('li', { class: 'dim', text: t('panel.skier.noThoughts') }));
+        for (const x of list) thoughts.append(el('li', { text: x }));
+      }
+      followState(g.cameraCtl?.following ? t('panel.skier.unfollow') : t('panel.skier.follow'));
+      return true;
+    },
+  };
+}

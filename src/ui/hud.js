@@ -1,0 +1,214 @@
+// HUD top bar: money, date, visitors, stars/reputation, weather, speed controls.
+import { el, fmtMoney, fmtNumber } from './dom.js';
+import { icon, starIcon } from './icons.js';
+import { t, onLangChange } from '../core/i18n.js';
+import { TIME } from '../config/balance.js';
+import { isTyping } from './dom.js';
+
+const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
+const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
+
+export class Hud {
+  constructor(game, parent) {
+    this.game = game;
+    this._cache = {};
+    this._acc = 1;
+    this._build(parent);
+    this._offs = [
+      game.events.on('money:changed', (p) => this._flashMoney(p)),
+      game.events.on('speed:changed', () => this._refreshSpeed()),
+      game.events.on('game:loaded', () => { this._shown = undefined; }),
+      onLangChange(() => { this._cache = {}; this._refreshStatic(); this.refresh(); }),
+    ];
+    this._onKey = (e) => this._key(e);
+    window.addEventListener('keydown', this._onKey);
+    this._refreshStatic();
+    this.refresh();
+    this._initTooltips(parent);
+  }
+
+  /** Replaces the tiny native `title` tooltips of the whole UI by a readable (>= 14 px) frosted bubble. */
+  _initTooltips(parent) {
+    const root = parent.closest('#ui') || parent;
+    const tip = el('div', { class: 'ui-tip' });
+    tip.style.display = 'none';
+    root.append(tip);
+    let cur = null, timer = 0;
+    const restore = () => {
+      clearTimeout(timer);
+      if (cur && cur.dataset.tip != null) { cur.title = cur.dataset.tip; delete cur.dataset.tip; }
+      cur = null;
+      tip.style.display = 'none';
+    };
+    const show = () => {
+      if (!cur || !cur.isConnected) { restore(); return; }
+      tip.textContent = cur.dataset.tip;
+      tip.style.display = 'block';
+      const r = cur.getBoundingClientRect(), tr = tip.getBoundingClientRect();
+      let x = r.left + r.width / 2 - tr.width / 2;
+      x = Math.max(8, Math.min(window.innerWidth - tr.width - 8, x));
+      let y = r.top - tr.height - 8;
+      if (y < 8) y = r.bottom + 8;
+      tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+    };
+    this._tipOver = (e) => {
+      if (e.pointerType === 'touch') return;
+      const n = e.target.closest ? e.target.closest('[title],[data-tip]') : null;
+      if (n === cur) return;
+      restore();
+      if (!n || !(n.title || n.dataset.tip) || !root.contains(n) || n === tip) return;
+      if (n.title) { n.dataset.tip = n.title; n.removeAttribute('title'); }
+      cur = n;
+      timer = setTimeout(show, 350);
+    };
+    this._tipOut = (e) => { if (cur && !cur.contains(e.relatedTarget)) restore(); };
+    root.addEventListener('pointerover', this._tipOver);
+    root.addEventListener('pointerout', this._tipOut);
+    root.addEventListener('pointerdown', restore);
+    this._tipRoot = root; this._tipEl = tip; this._tipRestore = restore;
+  }
+
+  _build(parent) {
+    const mk = (cls, iconName, title) => el('div', { class: `chip ${cls}`, title }, [el('span', { class: 'chip-ico', html: iconName ? icon(iconName, 20) : '' })]);
+    this.money = mk('chip-money', 'money');
+    this.moneyVal = el('span', { class: 'val' });
+    this.moneyDelta = el('span', { class: 'delta' });
+    this.money.append(el('span', { class: 'stack' }, [this.moneyVal, this.moneyDelta]));
+
+    this.date = el('div', { class: 'chip chip-date' });
+    this.dateMain = el('span', { class: 'val' });
+    this.datePeriod = el('span', { class: 'period' });
+    this.date.append(el('span', { class: 'stack' }, [this.dateMain, this.datePeriod]));
+
+    this.visitors = mk('chip-visitors', 'users');
+    this.visVal = el('span', { class: 'val' });
+    this.visitors.append(this.visVal);
+
+    this.rep = el('div', { class: 'chip chip-rep' });
+    this.starsEl = el('span', { class: 'stars' });
+    this.repVal = el('span', { class: 'sub' });
+    this.rep.append(el('span', { class: 'stack' }, [this.starsEl, this.repVal]));
+
+    this.weather = el('div', { class: 'chip chip-weather' });
+    this.weatherIco = el('span', { class: 'chip-ico' });
+    this.weatherVal = el('span', { class: 'val' });
+    this.weather.append(this.weatherIco, this.weatherVal);
+
+    this.speedWrap = el('div', { class: 'chip speed' });
+    this.speedBtns = TIME.SPEEDS.map((s, i) => {
+      const b = el('button', { class: 'speed-btn', 'data-i': i, onclick: () => this.game.clock.setSpeed(i), html: icon(SPEED_ICONS[i], 18) });
+      this.speedWrap.append(b);
+      return b;
+    });
+
+    this.root = el('div', { class: 'hud' }, [
+      el('div', { class: 'hud-group' }, [this.money, this.date]),
+      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather, this.speedWrap]),
+    ]);
+    parent.append(this.root);
+  }
+
+  _refreshStatic() {
+    this.money.title = t('ui.hud.money');
+    this.visitors.title = t('ui.hud.visitors');
+    this.rep.title = t('ui.hud.reputation');
+    this.speedBtns.forEach((b, i) => {
+      b.title = `${t(['ui.speed.pause', 'ui.speed.x1', 'ui.speed.x2', 'ui.speed.x4'][i])} [${i + 1}]`;
+    });
+  }
+
+  _set(key, node, value, html = false) {
+    if (this._cache[key] === value) return;
+    this._cache[key] = value;
+    if (html) node.innerHTML = value; else node.textContent = value;
+  }
+
+  _flashMoney(p) {
+    if (!p || !p.delta) return;
+    this.money.classList.remove('flash-up', 'flash-down');
+    void this.money.offsetWidth;
+    this.money.classList.add(p.delta > 0 ? 'flash-up' : 'flash-down');
+  }
+
+  _refreshSpeed() {
+    const cur = this.game.state.time.speed;
+    this.speedBtns.forEach((b, i) => b.classList.toggle('active', i === cur));
+  }
+
+  _key(e) {
+    if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const c = this.game.clock;
+    if (e.code === 'Space') { e.preventDefault(); c.togglePause(); return; }
+    if (e.key >= '1' && e.key <= '4') c.setSpeed(+e.key - 1);
+  }
+
+  /** @param {number} dt real seconds — refresh at ~5 Hz */
+  update(dt) {
+    this._countUp(dt);
+    this._acc += dt;
+    if (this._acc < 0.2) return;
+    this._acc = 0;
+    this.refresh();
+  }
+
+  /** F2 juice: soft count-up of the money display when it jumps by a lot (small sales stay instant) */
+  _countUp(dt) {
+    const m = this.game.state.money;
+    const sh = this._shown;
+    if (sh === undefined || sh === m) { this._shown = m; return; }
+    const diff = m - sh;
+    if (Math.abs(diff) < 400) this._shown = m;
+    else {
+      this._shown = sh + diff * Math.min(1, dt * 5);
+      if (Math.abs(m - this._shown) < 1) this._shown = m;
+    }
+    this._set('money', this.moneyVal, fmtMoney(Math.round(this._shown)));
+    this.moneyVal.classList.toggle('neg', this._shown < 0);
+  }
+
+  refresh() {
+    const g = this.game, s = g.state, tm = s.time, c = g.clock;
+    this._set('money', this.moneyVal, fmtMoney(Math.round(this._shown ?? s.money)));
+    this.moneyVal.classList.toggle('neg', (this._shown ?? s.money) < 0);
+    const rev = Object.values(s.stats.today.revenue).reduce((a, b) => a + b, 0);
+    const exp = Object.values(s.stats.today.expenses).reduce((a, b) => a + b, 0);
+    const delta = Math.round(rev - exp);
+    this._set('delta', this.moneyDelta, delta === 0 ? '' : fmtMoney(delta, { sign: true }));
+    this.moneyDelta.classList.toggle('neg', delta < 0);
+
+    const dow = t(`ui.dow.${c.dayOfWeek()}`);
+    let timeStr = c.formatTime();
+    if (tm.phase === 'night') timeStr = t('ui.night');
+    else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
+    this._set('date', this.dateMain, t('ui.date', { season: tm.season, day: tm.day, dow, time: timeStr }));
+    const p = c.period();
+    this._set('period', this.datePeriod, p ? t(`ui.period.${p}`) : '');
+    this.datePeriod.style.display = p ? '' : 'none';
+
+    const present = g.skiers?.presentCount?.() ?? 0;
+    this._set('vis', this.visVal, `${fmtNumber(present)} / ${fmtNumber(s.stats.today.visitors)}`);
+
+    const stars = s.stars | 0;
+    this._set('stars', this.starsEl, [0, 1, 2, 3, 4].map((i) => starIcon(i < stars, 15)).join(''), true);
+    this._set('rep', this.repVal, `${Math.round(s.reputation)}%`);
+
+    const w = g.weather?.today || s.weather.today;
+    this._set('wico', this.weatherIco, icon(WEATHER_ICON[w] || 'sunny', 20), true);
+    const temp = g.weather ? g.weather.temperature(0) : s.weather.tempBase;
+    this._set('temp', this.weatherVal, `${Math.round(temp)}\u00b0C`);
+    this.weather.title = t(`ui.weather.${w}`);
+    this._refreshSpeed();
+  }
+
+  dispose() {
+    for (const off of this._offs) off();
+    window.removeEventListener('keydown', this._onKey);
+    if (this._tipRoot) {
+      this._tipRestore();
+      this._tipRoot.removeEventListener('pointerover', this._tipOver);
+      this._tipRoot.removeEventListener('pointerout', this._tipOut);
+      this._tipEl.remove();
+    }
+    this.root.remove();
+  }
+}

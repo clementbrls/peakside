@@ -1,0 +1,456 @@
+// Peakside — economy (GDD §7). Owned by the economy agent.
+// Money in/out, daily demand, nightly accounting (upkeep, grooming, loans, overdraft, reputation, history).
+// Daily visitor formula lives in the pure module ./demand.js.
+import * as balance from '../config/balance.js';
+import { t } from '../core/i18n.js';
+import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './demand.js';
+import { pisteAreaEstimate } from './weather.js';
+import { Investors } from './investors.js';
+
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING } = balance;
+
+/** Revenue categories (GameState.stats.today.revenue). */
+export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
+/** Expense categories (GameState.stats.today.expenses). */
+export const EXPENSE_KEYS = ['build', 'liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'loan', 'interest'];
+
+const CLOSED_LIFT_UPKEEP = 0.4;      // a closed lift still costs a little (security, snow clearing)
+const CLOSED_BUILDING_UPKEEP = 0.5;
+const HISTORY_MAX = 120;             // days kept for the finance charts
+const ZERO4 = [0, 0, 0, 0];
+
+/** Fresh daily statistics block (same shape as createState()). */
+export function emptyDayStats() {
+  return {
+    visitors: 0,
+    revenue: { ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, grant: 0 },
+    expenses: { build: 0, liftUpkeep: 0, buildingUpkeep: 0, grooming: 0, snowmaking: 0, loan: 0, interest: 0 },
+    moodSum: 0, moodCount: 0, complaints: {}, compliments: {},
+  };
+}
+
+/** "12 345 €" with narrow no-break spaces. */
+export function fmtEuro(n) {
+  const v = Math.round(n);
+  return String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' €';
+}
+
+function sumObj(o) { let s = 0; for (const k in o) s += o[k]; return s; }
+
+export class EconomySystem {
+  /** @param {object} game shared runtime context */
+  constructor(game) {
+    this.game = game;
+    this._demand = null;          // last computeDayDemand() result
+    this._demandKey = '';
+    this._fair = null;            // cached fair ticket price
+    this._fairDirty = true;
+    this._seasonSeen = -1;
+    this._offs = [];
+    this._rng05 = () => 0.5;
+    this.investors = new Investors(game); // builds lodging when the resort is attractive (night)
+  }
+
+  init() {
+    const ev = this.game.events;
+    this._seasonSeen = this.game.state.time.season;
+    if (ev && ev.on) {
+      const dirty = () => { this._fairDirty = true; };
+      for (const e of ['network:rebuilt', 'pistes:changed', 'lifts:changed', 'buildings:changed', 'stars:changed']) this._offs.push(ev.on(e, dirty));
+    }
+  }
+  rebuildFromState() { this._fairDirty = true; this._demand = null; this._seasonSeen = this.game.state.time.season; }
+  update() {}
+  dispose() { for (const off of this._offs) if (typeof off === 'function') off(); this._offs.length = 0; }
+
+  // ------------------------------------------------------------------ money
+  /**
+   * Can the player pay this construction cost? (never blocks in sandbox; blocked while overdrawn)
+   * @param {number} cost euros
+   * @returns {boolean}
+   */
+  canAfford(cost) {
+    const s = this.game.state;
+    if (s.sandbox || !(cost > 0)) return true;
+    return s.money >= 0 && s.money >= cost;
+  }
+
+  /**
+   * Pays `cost` and books it in today's expenses[category]. On failure: error toast + sfx, returns false.
+   * @param {number} cost euros (>= 0)
+   * @param {string} [category='build'] key of stats.today.expenses
+   * @returns {boolean} true if paid
+   */
+  spend(cost, category = 'build') {
+    if (!(cost > 0)) return true;
+    if (!this.canAfford(cost)) {
+      const ev = this.game.events;
+      ev.emit('toast', { text: this.game.state.money < 0 ? t('econ.overdrawn') : t('econ.cantAfford', { cost: fmtEuro(cost) }), kind: 'bad' });
+      ev.emit('sfx', { name: 'error' });
+      return false;
+    }
+    this._charge(cost, category);
+    return true;
+  }
+
+  /**
+   * Receives money. Revenue categories are booked in stats.today.revenue; category 'refund'
+   * (demolition, 50 %) counts as a negative construction expense; anything else ('loan') only moves cash.
+   * @param {number} amount euros (> 0)
+   * @param {string} category e.g. 'ticket','food','rental','school','lodging','grant','refund','loan'
+   */
+  earn(amount, category) {
+    if (!(amount > 0)) return;
+    const s = this.game.state, today = s.stats.today;
+    if (category !== 'grant') amount *= this.eventMult(category); // F4 daily events (e.g. festival: food x1.3)
+    if (category === 'refund') today.expenses.build = (today.expenses.build || 0) - amount;
+    else if (category in today.revenue) today.revenue[category] += amount;
+    s.money += amount;
+    this.game.events.emit('money:changed', { money: s.money, delta: amount, category });
+  }
+
+  /**
+   * F4 daily events: multiplier of today's event for a revenue category or 'demand' (1 when none).
+   * Read from the serializable state (`state.events.active.mult`, see src/sim/events.js).
+   * @param {string} key
+   * @returns {number}
+   */
+  eventMult(key) {
+    const ev = this.game.state.events && this.game.state.events.active;
+    const m = ev && ev.mult ? ev.mult[key] : 0;
+    return m > 0 ? m : 1;
+  }
+
+  /** Unconditional charge (upkeep, loans...). Overdraft is handled at night. */
+  _charge(amount, category) {
+    if (!(amount > 0)) return;
+    const s = this.game.state, ex = s.stats.today.expenses;
+    ex[category] = (ex[category] || 0) + amount;
+    s.money -= amount;
+    this.game.events.emit('money:changed', { money: s.money, delta: -amount, category });
+  }
+
+  /** Today's operating balance so far (revenue - expenses, construction excluded) for the HUD. */
+  todayNet() {
+    const t0 = this.game.state.stats.today;
+    return sumObj(t0.revenue) - sumObj(t0.expenses) + (t0.expenses.build || 0) + (t0.expenses.loan || 0);
+  }
+
+  // ------------------------------------------------------------------ demand
+  /** Gathers the plain-number inputs of demand.js from the live game (all sources optional). */
+  _demandInput() {
+    const g = this.game, s = g.state;
+    let connected = ZERO4;
+    if (g.graph && typeof g.graph.connectedPisteLength === 'function') {
+      const c = g.graph.connectedPisteLength();
+      if (c && c.length >= 4) connected = c;
+    } else {
+      connected = [0, 0, 0, 0];
+      for (let i = 0; i < s.pistes.length; i++) {
+        const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(s.pistes[i].id) : null;
+        if (rt && s.pistes[i].open !== false) connected[Math.max(0, Math.min(3, rt.difficulty | 0))] += rt.length || 0;
+      }
+    }
+    let services = null;
+    if (g.buildings && typeof g.buildings.servicesSummary === 'function') services = g.buildings.servicesSummary();
+    if (!services) services = this._servicesFromState();
+
+    const w = g.weather;
+    return {
+      connected,
+      reputation: s.reputation,
+      stars: s.stars,
+      services,
+      price: s.prices.ticket,
+      weather: s.weather.today,
+      powderDay: w && w.isPowderDay ? w.isPowderDay() : false,
+      avgSnowDepth: w && w.avgOpenDepth ? w.avgOpenDepth() : s.weather.villageDepthCm,
+      day: s.time.day,
+      lodgingBeds: this._lodgingBeds(),
+      eventFactor: this.eventMult('demand'), // F4 daily events (cold snap, thaw...)
+    };
+  }
+
+  _servicesFromState() {
+    const out = { food: 0, cafe: 0, rental: 0, school: 0 };
+    for (const b of this.game.state.buildings) {
+      if (b.open === false) continue;
+      if (b.type === 'restaurant' || b.type === 'summitRestaurant') out.food++;
+      else if (b.type === 'cafe') out.cafe++;
+      else if (b.type === 'rental') out.rental++;
+      else if (b.type === 'school') out.school++;
+    }
+    return out;
+  }
+
+  _lodgingBeds() {
+    const g = this.game;
+    let beds = 0;
+    for (const b of g.state.buildings) {
+      const def = BUILDINGS[b.type];
+      if (!def || !def.beds || b.open === false) continue;
+      if (g.graph && typeof g.graph.isConnected === 'function' && g.graph.isConnected('building', b.id) === false) continue;
+      beds += def.beds;
+    }
+    return beds;
+  }
+
+  /**
+   * Computes today's visitors (called by the simulation at day start) and remembers the result
+   * (occupancy is reused at night for the lodging revenue).
+   * `visitors` is the TOTAL; `lodgingGuests` of them wake up in the lodging buildings,
+   * `homeVisitors` (= visitors - lodgingGuests) arrive at the ticket office.
+   * @returns {{visitors:number, homeVisitors:number, marketVisitors:number, lodgingGuests:number, attract:number,
+   *   offer:number, pref:number, priceFactor:number, occupancy:number}}
+   */
+  computeDayDemand() {
+    const g = this.game, s = g.state;
+    if (g.weather && g.weather.syncSeason) g.weather.syncSeason();
+    if (this._seasonSeen !== s.time.season) {             // new season: fresh season ledger
+      this._seasonSeen = s.time.season;
+      s.stats.seasonNet = 0;
+    }
+    const rng = typeof g.rng === 'function' ? g.rng : (g.rng && g.rng.next ? () => g.rng.next() : Math.random);
+    const d = computeDemand(this._demandInput(), balance, g.map, rng);
+    d.homeVisitors = Math.max(0, d.visitors - d.lodgingGuests);
+    this._demand = d;
+    this._demandKey = s.time.season + ':' + s.time.day;
+    this._fair = d.pref; this._fairDirty = false;
+    return d;
+  }
+
+  /**
+   * "Fair" ticket price advice shown in the finance panel.
+   * @returns {number} euros (integer)
+   */
+  fairTicketPrice() {
+    if (this._fairDirty || this._fair == null) {
+      const inp = this._demandInput();
+      const offer = computeOffer(inp.connected, this.game.map, balance);
+      this._fair = fairPrice(offer, inp.stars, balance);
+      this._fairDirty = false;
+    }
+    return Math.round(this._fair);
+  }
+
+  // ------------------------------------------------------------------ night
+  /**
+   * Nightly accounting. Call after weather.night(). Books lodging revenue, upkeep, grooming,
+   * snowmaking, loan payments, overdraft interest; updates reputation, history and season ledger;
+   * runs the objectives; emits 'night:report' and returns it. Today's stats are reset afterwards.
+   *
+   * `net` = operating result of the day: revenue (grants excluded) minus all expenses except
+   * construction and loan principal repayments.
+   * @returns {object} report {season, day, visitors, revenue, expenses, net, cash, mood, complaintsTop3,
+   *   complimentsTop3, forecast, missionsDone[], money, reputation, stars}
+   */
+  night() {
+    const g = this.game, s = g.state, ev = g.events;
+    const today = s.stats.today;
+    const rev = today.revenue, exp = today.expenses;
+
+    // --- tourist tax: the only direct lodging income (lodging is built and run by investors)
+    let d = this._demand;
+    if (!d || this._demandKey !== s.time.season + ':' + s.time.day) d = computeDemand(this._demandInput(), balance, g.map, this._rng05);
+    const tax = (d.lodgingGuests || 0) * LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (s.stars || 0));
+    if (tax > 0) this.earn(Math.round(tax), 'lodging');
+
+    // --- upkeep
+    let lifts = 0;
+    for (const l of s.lifts) { const def = LIFTS[l.type]; if (def) lifts += def.upkeep * (l.open === false ? CLOSED_LIFT_UPKEEP : 1); }
+    this._charge(Math.round(lifts), 'liftUpkeep');
+    let blds = 0, schoolBonus = 0;
+    for (const b of s.buildings) {
+      const def = BUILDINGS[b.type];
+      if (!def) continue;
+      if (b.owner === 'investor') continue; // investor-owned: no upkeep for the player
+      blds += def.upkeep * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+      if (b.open !== false && def.reputationBonus > schoolBonus) schoolBonus = def.reputationBonus;
+    }
+    this._charge(Math.round(blds), 'buildingUpkeep');
+
+    // --- grooming & snowmaking (surfaces computed by weather.night(); fallback: estimate from state)
+    const wn = g.weather && g.weather.lastNight;
+    let groomArea, snowArea;
+    if (wn) { groomArea = wn.groomedArea; snowArea = wn.snowmakingArea; }
+    else {
+      groomArea = 0; snowArea = 0;
+      for (const p of s.pistes) {
+        if (p.open === false) continue;
+        const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
+        const area = rt && rt.area > 0 ? rt.area : pisteAreaEstimate(p, rt);
+        if (p.groom !== false) groomArea += area;
+      }
+    }
+    this._charge(Math.round(groomArea * PISTE.GROOM_COST_PER_M2), 'grooming');
+    this._charge(Math.round(snowArea * PISTE.SNOWMAKING_RUN_COST_PER_M2), 'snowmaking');
+
+    // --- loans: flat interest, constant daily payment
+    const rate = LOANS.FLAT_INTEREST;
+    for (let i = s.loans.length - 1; i >= 0; i--) {
+      const ln = s.loans[i];
+      const pay = Math.min(ln.dailyPayment, ln.remaining);
+      const interest = pay * rate / (1 + rate);
+      this._charge(Math.round(pay - interest), 'loan');
+      this._charge(Math.round(interest), 'interest');
+      ln.remaining -= pay;
+      ln.daysLeft -= 1;
+      if (ln.remaining <= 0.5 || ln.daysLeft <= 0) {
+        s.loans.splice(i, 1);
+        s.missions.flag_loanRepaid = true;
+        ev.emit('toast', { text: t('econ.loanDone'), kind: 'good' });
+      }
+    }
+
+    // --- overdraft
+    if (s.money < 0) {
+      const od = Math.ceil(-s.money * LOANS.OVERDRAFT_DAILY_RATE);
+      this._charge(od, 'interest');
+      ev.emit('toast', { text: t('econ.overdraft', { amount: fmtEuro(od) }), kind: 'bad' });
+    }
+
+    // --- reputation: R += (avg mood at departure (+school bonus) - R) * LERP
+    const avgMood = today.moodCount > 0 ? today.moodSum / today.moodCount : null;
+    if (avgMood != null) {
+      const target = Math.min(100, avgMood + schoolBonus);
+      s.reputation = Math.max(0, Math.min(100, s.reputation + (target - s.reputation) * REPUTATION.LERP));
+      s.reputation = Math.round(s.reputation * 100) / 100;
+    }
+
+    // --- investors: may open a new lodging tonight (needs the fresh reputation)
+    let investments = [];
+    if (this.investors && typeof this.investors.evaluate === 'function') investments = this.investors.evaluate() || [];
+
+    // --- totals, history
+    const revenueTotal = sumObj(rev);
+    const expenseTotal = sumObj(exp);
+    const net = (revenueTotal - rev.grant) - (expenseTotal - (exp.build || 0) - (exp.loan || 0));
+    const report = {
+      season: s.time.season, day: s.time.day,
+      visitors: today.visitors,
+      revenue: Object.assign({}, rev), expenses: Object.assign({}, exp),
+      net, cash: revenueTotal - expenseTotal,
+      mood: avgMood == null ? 0 : Math.round(avgMood * 10) / 10,
+      complaintsTop3: this._top3(today.complaints, 'complaint'),
+      complimentsTop3: this._top3(today.compliments, 'compliment'),
+      forecast: s.weather.forecast.slice(),
+      missionsDone: [],
+      investments,
+      events: [], eventNext: null, // F4: filled below (results of today's event, tomorrow's announced event)
+      money: s.money, reputation: s.reputation, stars: s.stars,
+    };
+    try {
+      const evInfo = g.dailyEvents && g.dailyEvents.reportInfo ? g.dailyEvents.reportInfo() : null;
+      if (evInfo) { report.events = evInfo.results; report.eventNext = evInfo.next; }
+    } catch (e) { console.error('[economy] event report', e); }
+    s.stats.history.push({
+      season: report.season, day: report.day, visitors: report.visitors,
+      revenue: report.revenue, expenses: report.expenses, net, mood: report.mood,
+    });
+    if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
+    s.stats.seasonNet = (s.stats.seasonNet || 0) + net;
+    if (today.visitors > (s.stats.bestDayVisitors || 0)) s.stats.bestDayVisitors = today.visitors;
+
+    // --- objectives (missions completed tonight go into the report)
+    const obj = g.objectives;
+    if (obj && typeof obj.check === 'function') {
+      obj.check();
+      if (typeof obj.drainDone === 'function') report.missionsDone = obj.drainDone();
+      report.stars = s.stars;
+    }
+    report.money = s.money;
+
+    // --- reset the day ledger and announce
+    s.stats.today = emptyDayStats();
+    this._fairDirty = true;
+    if (s.money < 0) ev.emit('sfx', { name: 'error' });
+    else if (net > 0) ev.emit('sfx', { name: 'cash' });
+    ev.emit('night:report', report);
+    return report;
+  }
+
+  _top3(map, kind) {
+    const arr = [];
+    for (const k in map) if (map[k] > 0) arr.push({ key: k, count: map[k] });
+    arr.sort((a, b) => b.count - a.count);
+    arr.length = Math.min(3, arr.length);
+    for (const e of arr) e.text = this._describe(kind, e.key);
+    return arr;
+  }
+
+  /** Human text of a complaint/compliment key such as 'queue:12' or 'hungry'. */
+  _describe(kind, key) {
+    const i = key.indexOf(':');
+    const base = i < 0 ? key : key.slice(0, i);
+    const id = i < 0 ? null : +key.slice(i + 1);
+    const s = this.game.state;
+    let name = '';
+    if (id != null) {
+      const o = s.lifts.find((l) => l.id === id) || s.pistes.find((p) => p.id === id) || s.buildings.find((b) => b.id === id);
+      name = o ? (o.name || o.type || '') : '';
+    }
+    const k = `econ.${kind}.${base}`;
+    const txt = t(k, { name });
+    return txt === k ? key : txt;
+  }
+
+  // ------------------------------------------------------------------ bank
+  /** Maximum outstanding principal for the current stars. */
+  maxDebt() { return LOANS.MAX_DEBT_BASE + LOANS.MAX_DEBT_PER_STAR * (this.game.state.stars || 0); }
+
+  /** Outstanding principal of all loans (without the unpaid flat interest). */
+  totalDebt() {
+    let d = 0;
+    for (const l of this.game.state.loans) d += l.remaining / (1 + LOANS.FLAT_INTEREST);
+    return d;
+  }
+
+  /** Can a loan of `amount` be taken now? */
+  canBorrow(amount) { return amount > 0 && this.totalDebt() + amount <= this.maxDebt() + 0.5; }
+
+  /**
+   * Takes a loan: cash in now, `principal x 1.10` repaid over 45 nights.
+   * @param {number} amount principal (one of LOANS.AMOUNTS)
+   * @returns {object|null} the loan, or null when above the debt ceiling
+   */
+  takeLoan(amount) {
+    const g = this.game, s = g.state;
+    if (!this.canBorrow(amount)) {
+      g.events.emit('toast', { text: t('econ.loanRefused', { max: fmtEuro(this.maxDebt()) }), kind: 'bad' });
+      g.events.emit('sfx', { name: 'error' });
+      return null;
+    }
+    const total = Math.round(amount * (1 + LOANS.FLAT_INTEREST));
+    const loan = { id: s.nextId++, principal: amount, remaining: total, dailyPayment: total / LOANS.DURATION_DAYS, daysLeft: LOANS.DURATION_DAYS };
+    s.loans.push(loan);
+    this.earn(amount, 'loan');
+    g.events.emit('toast', { text: t('econ.loanTaken', { amount: fmtEuro(amount) }), kind: 'money' });
+    g.events.emit('sfx', { name: 'cash' });
+    return loan;
+  }
+
+  /** Early repayment price of a loan: remaining principal (the unaccrued flat interest is forgiven). */
+  repayCost(id) {
+    const l = this.game.state.loans.find((x) => x.id === id);
+    return l ? Math.round(l.remaining / (1 + LOANS.FLAT_INTEREST)) : 0;
+  }
+
+  /**
+   * Repays a loan early.
+   * @param {number} id loan id
+   * @returns {boolean} true when repaid
+   */
+  repayLoan(id) {
+    const g = this.game, s = g.state;
+    const i = s.loans.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    const cost = this.repayCost(id);
+    if (!this.spend(cost, 'loan')) return false;
+    s.loans.splice(i, 1);
+    s.missions.flag_loanRepaid = true;
+    g.events.emit('toast', { text: t('econ.loanRepaid', { amount: fmtEuro(cost) }), kind: 'good' });
+    g.events.emit('sfx', { name: 'cash' });
+    if (g.objectives && g.objectives.check) g.objectives.check();
+    return true;
+  }
+}
