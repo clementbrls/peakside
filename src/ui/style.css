@@ -116,7 +116,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .tb-btn.active { background: var(--accent); color: #fff; box-shadow: 0 3px 10px rgba(108, 140, 255, .45); }
 .tb-btn.has-menu::after { content: ''; position: absolute; top: 5px; right: 8px; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 5px solid currentColor; opacity: .5; }
 .tb-label { font-size: 13px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; }
-.tb-menu {
+.tb-menu { box-sizing: border-box;
   position: absolute; bottom: calc(100% + 10px); padding: 6px; display: flex; flex-direction: column; gap: 2px;
   background: var(--bg-solid); border-radius: 16px; box-shadow: var(--shadow); animation: pop .14s ease-out; transform-origin: bottom center;
 }
@@ -124,7 +124,11 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .tb-item:hover { background: var(--accent-soft); }
 .tb-item.locked { color: #a4abc4; cursor: not-allowed; }
 .tb-item.locked:hover { background: rgba(0, 0, 0, .03); }
-.tb-item-meta { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); font-weight: 800; }
+.tb-item-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; white-space: normal; }
+.tb-item-name { overflow-wrap: anywhere; }
+.tb-item-extra { font-size: 12px; font-weight: 700; color: var(--muted); }
+.tb-item.locked .tb-item-extra { color: #b6bcd3; }
+.tb-item-meta { flex-shrink: 0; display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); font-weight: 800; }
 .tb-cost { color: var(--accent); }
 .tb-lock { display: flex; align-items: center; gap: 3px; color: #b6bcd3; }
 
