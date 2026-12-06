@@ -278,9 +278,9 @@ export const MISSIONS = [
 ];
 
 export const QUALITY_PRESETS = {
-  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 800 },
-  medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 2000 },
-  high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 4000 },
+  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 2500 },
+  medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 6000 },
+  high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
 };
 
 // F4 — daily events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per day, rolled at night for the
