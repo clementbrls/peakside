@@ -6,6 +6,7 @@
 //                100 m grid, firs (dark dots), home (orange) + village flat radius.
 // <id>-relief.png: hypsometric tint + hillshade + contours (landforms only, no trees).
 // <id>-3d.png  : oblique view from behind the village, looking north (up-map).
+// --side / --north: extra oblique views from the east edge / from the north edge (<id>-3d-east.png, <id>-3d-north.png).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ import { buildWorld, terrainStats, printStats, renderTop, renderOblique } from '
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'previews');
 fs.mkdirSync(dir, { recursive: true });
-const only = process.argv[2];
+const only = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : null;
 for (const map of MAPS) {
   if (only && map.id !== only) continue;
   const { terrain, trees } = buildWorld(map);
@@ -25,6 +26,9 @@ for (const map of MAPS) {
   fs.writeFileSync(path.join(dir, `${map.id}-3d.png`), renderOblique(map, terrain, trees));
   if (process.argv.includes('--side')) {
     fs.writeFileSync(path.join(dir, `${map.id}-3d-east.png`), renderOblique(map, terrain, trees, { yaw: -Math.PI / 2, cx: map.size * 1.0, cz: map.size / 2, back: map.size * 0.25 }));
+  }
+  if (process.argv.includes('--north')) {
+    fs.writeFileSync(path.join(dir, `${map.id}-3d-north.png`), renderOblique(map, terrain, trees, { yaw: Math.PI, cx: map.size / 2, cz: 0, back: map.size * 0.25 }));
   }
 }
 console.log(`\npreviews written to ${dir}`);

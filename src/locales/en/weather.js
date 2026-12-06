@@ -18,5 +18,5 @@ export default {
   'weather.pisteClosedSnow': 'Closed: not enough snow',
   'weather.pisteReopened': 'Reopened: the snow is back',
   'weather.poorSnow': 'Thin snow cover',
-  'weather.snowmakingHint': 'Snowmaking starts at -3 °C or colder, up to 80 cm.',
+  'weather.snowmakingHint': 'Snowmaking runs on nights at -3 °C or colder at the piste bottom, up to 80 cm at the bottom.',
 };

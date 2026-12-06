@@ -61,6 +61,7 @@ export default {
   'piste.info.snowDepth': 'Épaisseur de neige',
   'piste.info.groom': 'Damage',
   'piste.info.snowmaking': 'Neige de culture',
+  'piste.info.snowGuns': '{n} enneigeurs',
   'piste.info.snowmakingInstall': 'Installer la neige de culture',
   'piste.info.open': 'Ouverte',
   'piste.info.closed': 'Fermée',

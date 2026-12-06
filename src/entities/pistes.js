@@ -5,6 +5,8 @@ import { PISTE, BUILDINGS, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
+import { naturalDepthAt } from '../sim/snow.js';
+import { snowOverlayColor } from '../world/terrain.js';
 
 const FADE_TIME = 0.6; // F2 juice: new ribbons fade in
 
@@ -162,6 +164,8 @@ export function analyzePolyline(poly, n) {
   return { cum, hcum, windowSlope: win, p85, minSlope: min, maxSlope: max, maxClimb, length: cum[last] };
 }
 
+function smooth01(x) { const t = x < 0 ? 0 : x > 1 ? 1 : x; return t * t * (3 - 2 * t); }
+
 function hash2(a, b) {
   let h = (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
@@ -170,8 +174,11 @@ function hash2(a, b) {
 
 const _C = {
   snow: new THREE.Color('#fbfdff'),
+  machine: new THREE.Color('#e4eefb'),   // machine snow: slightly bluish white
   grey: new THREE.Color('#a9b0bf'),
+  slush: new THREE.Color('#c3c6c4'),     // thin, worn snow
   earth: new THREE.Color('#9d9a8c'),
+  mud: new THREE.Color('#9c8670'),       // bare piste: warm brown earth (same family as the bare terrain)
   closed: new THREE.Color(CLOSED_GREY),
   white: new THREE.Color('#ffffff'),
   tmp: new THREE.Color(),
@@ -228,6 +235,8 @@ export class PisteSystem {
       ev.on('night:report', () => this._refreshTints(true)),
       ev.on('weather:changed', () => this._refreshTints(true)),
       ev.on('pistes:changed', () => this._refreshTints(false)),
+      ev.on('snow:changed', () => this._refreshTints(false)),     // signature includes the snow version
+      ev.on('overlay:changed', () => this._refreshTints(false)),  // ... and the snow overlay
     );
     if (g.state.pistes.length) this._rebuildAll();
   }
@@ -474,10 +483,11 @@ export class PisteSystem {
       id: s.nextId++, name: this._genName(),
       points: this._cleanPoints(res.points), width: res.width,
       groom: true, snowmaking: false, open: true, autoClosed: false,
-      quality: 1, snowDepth: s.weather ? s.weather.villageDepthCm : 45, cost: res.cost,
+      quality: 1, snowDepth: s.weather ? s.weather.villageDepthCm : 45, snowExtra: 0, cost: res.cost,
     };
     s.pistes.push(p);
     const item = this._buildItem(p);
+    this._refreshSnow(p);
     this._startFade(item);
     this._polesDirty = true;
     g.events.emit('pistes:changed', { id: p.id });
@@ -554,7 +564,7 @@ export class PisteSystem {
       if (nm) p.name = nm;
     }
 
-    if (geometryChanged) this._buildItem(p);
+    if (geometryChanged) { this._buildItem(p); this._refreshSnow(p); }
     else this._repaint(p);
     if (geometryChanged || patch.open !== undefined) this._polesDirty = true;
     if (!geometryChanged && patch.name !== undefined) this._rebuildSignFor(p);
@@ -569,6 +579,7 @@ export class PisteSystem {
           if (!q) return false;
           q.points = u.points; q.width = u.width; q.cost = u.cost;
           this._buildItem(q);
+          this._refreshSnow(q);
           this._polesDirty = true;
           g.events.emit('pistes:changed', { id });
           return true;
@@ -789,6 +800,12 @@ export class PisteSystem {
     this.items.delete(id);
   }
 
+  /** bottom / top snow of a piste follow its altitudes (weather owns the numbers), then repaint */
+  _refreshSnow(p) {
+    const w = this.game.weather;
+    if (w && w.refreshPiste) { w.refreshPiste(p); this._repaint(p); }
+  }
+
   _repaint(p) {
     const it = this.items.get(p.id);
     if (!it) return;
@@ -843,35 +860,64 @@ export class PisteSystem {
   }
 
   _sigOf(p) {
-    const depth = p.snowDepth == null ? 45 : p.snowDepth;
-    const band = depth < PISTE.POOR_BELOW_CM ? Math.floor(depth / 4) : 99;
-    return `${Math.round((p.quality == null ? 1 : p.quality) * 20)}|${band}|${p.open === false ? 0 : 1}|${p.groom === false ? 0 : 1}`;
+    const ver = this.game.weather ? this.game.weather.snowVersion | 0 : 0;
+    const ov = this.game.terrain && this.game.terrain.overlay === 'snow' ? 1 : 0;
+    // index 2 must stay the open flag (_refreshTints)
+    return `${Math.round((p.quality == null ? 1 : p.quality) * 20)}|${ver}|${p.open === false ? 0 : 1}|${p.groom === false ? 0 : 1}|` +
+      `${p.snowmaking ? 1 : 0}|${ov}|${Math.round(p.snowExtra || 0)}|${Math.round(p.snowDepth == null ? 45 : p.snowDepth)}`;
   }
 
-  /** (re)write the vertex colours of a ribbon from the piste state */
+  /**
+   * (re)write the vertex colours of a ribbon from the piste state. Snow is read PER SEGMENT: natural snow at the
+   * segment altitude + the piste's resort layer (p.snowExtra), so the bottom of a long piste thins first.
+   *   deep  -> groomed white corduroy (machine snow: slightly bluish where it is what holds the piste)
+   *   < POOR_BELOW_CM -> grey / earthy patches, growing as it thins
+   *   < CLOSE_BELOW_CM -> mostly earth with a few snow strips
+   *   closed -> greyed; 'snow' overlay -> depth colour scale (same as the terrain legend)
+   */
   _paint(it, p) {
-    const rt = it.rt, n = rt.n;
+    const rt = it.rt, n = rt.n, P = rt.polyline;
     const col = it.mesh.geometry.attributes.color;
     const arr = col.array;
     const q = Math.max(0, Math.min(1, p.quality == null ? 1 : p.quality));
-    const depth = p.snowDepth == null ? 45 : p.snowDepth;
+    const w = this.game.state.weather;
+    const extra = Math.max(0, p.snowExtra || 0);
+    const overlay = this.game.terrain && this.game.terrain.overlay === 'snow';
     const open = p.open !== false, groom = p.groom !== false;
-    const patch = depth < PISTE.POOR_BELOW_CM ? Math.min(0.7, (PISTE.POOR_BELOW_CM - depth) / PISTE.POOR_BELOW_CM) : 0;
+    const POOR = PISTE.POOR_BELOW_CM, CLOSE = PISTE.CLOSE_BELOW_CM;
     const dcol = _dc[rt.difficulty] || _dc[0];
     const c = _C.tmp;
     let qd = 0;
     for (let i = 0; i < n - 1; i++) {
+      const y = (P[i * 3 + 1] + P[i * 3 + 4]) * 0.5;
+      const nat = naturalDepthAt(w, y);
+      const depth = nat + extra;
+      // share of the snow here that the resort made (machine snow / packing): only visible where it matters
+      const machine = extra > 0.5 ? Math.min(1, extra / Math.max(1, depth)) * (1 - smooth01((nat - 20) / 50)) : 0;
+      // patch amount (0 = clean snow): thin -> grey / earthy patches, very thin -> mostly earth
+      let patch = 0;
+      if (depth < POOR) patch = depth < CLOSE ? 0.62 + 0.33 * (CLOSE - depth) / CLOSE : 0.12 + 0.45 * (POOR - depth) / (POOR - CLOSE);
+      if (overlay) snowOverlayColor(depth, _C.tmp2);
       for (let k = 0; k < NCOL; k++, qd++) {
         if (k === 0 || k === NCOL - 1) {
           c.copy(dcol).lerp(_C.white, 0.12);
           if (!open) c.lerp(_C.closed, 0.65);
         } else {
           const stripe = groom ? ((k & 1) ? 0.965 : 1) : 0.94;
-          c.copy(_C.snow).multiplyScalar(stripe);
+          c.copy(_C.snow);
+          if (machine > 0) c.lerp(_C.machine, machine * 0.9);
+          c.multiplyScalar(stripe);
           // faint cross bands (corduroy rows) on groomed snow
           if (groom && ((i >> 1) & 1)) c.multiplyScalar(0.99);
           if (q < 1) c.lerp(_C.grey, (1 - q) * 0.55);
-          if (patch > 0 && hash2(i >> 1, k) < patch) c.lerp(_C.earth, 0.7);
+          if (patch > 0) {
+            const h = hash2(i >> 1, k * 7 + (i >> 4));
+            // very thin snow keeps a few strips (packed lines) in the inner columns
+            const strip = depth < CLOSE && (k === 2 || k === 3) && ((i >> 3) & 1) === 0;
+            if (h < patch && !strip) c.lerp(depth < CLOSE ? _C.mud : (h < patch * 0.5 ? _C.earth : _C.slush), depth < CLOSE ? 0.85 : 0.7);
+            else if (depth < POOR) c.lerp(_C.slush, 0.25 * patch);
+          }
+          if (overlay) c.lerp(_C.tmp2, 0.72);
           if (!open) c.lerp(_C.closed, 0.5);
         }
         const o = qd * 12;
@@ -915,6 +961,7 @@ export class PisteSystem {
       if (!near) continue;
       const prev = rt.difficulty;
       this._buildItem(p);
+      this._refreshSnow(p);
       any = true;
       if (this.items.get(p.id).rt.difficulty !== prev) this.game.events.emit('pistes:changed', { id: p.id });
     }

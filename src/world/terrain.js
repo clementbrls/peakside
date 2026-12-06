@@ -3,9 +3,10 @@
 // rotation.y: local (lx,lz) -> world x = cx + lx*cos + lz*sin ; z = cz - lx*sin + lz*cos.
 import * as THREE from 'three';
 import { generateHeights, gridFor, VILLAGE_FLAT, ROCK_HOME_CLEAR } from './heightgen.js';
-import { smoothstep, clamp } from '../core/rng.js';
+import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
+import { naturalDepthAt, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
@@ -32,7 +33,26 @@ const C = {
   depthMid: new THREE.Color('#f2c15e'),
   depthGood: new THREE.Color('#8fd08f'),
   depthDeep: new THREE.Color('#6fb0f0'),
+  // bare ground when the snow is thin / gone (warm muted low-poly tones)
+  meadow: new THREE.Color('#a4ad78'),     // dormant alpine grass
+  straw: new THREE.Color('#c4b58a'),      // dry winter grass
+  earth: new THREE.Color('#a68b6d'),      // brown earth (steep / sunny banks)
+  earthDark: new THREE.Color('#8a7360'),
+  plazaBare: new THREE.Color('#cbbfae'),  // village square without snow (gravel)
 };
+
+/**
+ * Colour of the 'snow' overlay scale for a depth (cm): red < 15, yellow 35, green 60, blue 100+
+ * (same as the toolbar legend; also used by the piste ribbons).
+ * @param {number} depth
+ * @param {THREE.Color} out
+ */
+export function snowOverlayColor(depth, out) {
+  if (depth < PISTE.CLOSE_BELOW_CM) return out.copy(C.depthLow);
+  if (depth < PISTE.POOR_BELOW_CM) return out.copy(C.depthLow).lerp(C.depthMid, (depth - PISTE.CLOSE_BELOW_CM) / (PISTE.POOR_BELOW_CM - PISTE.CLOSE_BELOW_CM));
+  if (depth < 60) return out.copy(C.depthMid).lerp(C.depthGood, (depth - PISTE.POOR_BELOW_CM) / (60 - PISTE.POOR_BELOW_CM));
+  return out.copy(C.depthGood).lerp(C.depthDeep, clamp((depth - 60) / 40, 0, 1));
+}
 const SUN_DIR = new THREE.Vector3(0.28, 0.72, 0.64).normalize(); // baked "shade" light direction
 
 const _c = new THREE.Color();
@@ -70,6 +90,13 @@ export class Terrain {
     this._buildSkirt();
     this._buildBoulders();
     this.game.scene.add(this.group);
+    // snow by altitude: recolour when the natural snow profile changes (night, new season, load)
+    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this.recolorSnow(); });
+  }
+
+  /** full recolour after a snow change (cost: see docs/ARCHITECTURE.md "Amendment: snow by altitude") */
+  recolorSnow() {
+    if (this.mesh) this._recolor(0, this.n, 0, this.n);
   }
 
   /** Regenerate from seed and replay state.terrainEdits. */
@@ -83,6 +110,7 @@ export class Terrain {
   }
 
   dispose() {
+    this._offSnow?.();
     this.group.removeFromParent();
     for (const m of [this.mesh, this.skirt, this.boulders]) {
       if (m) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
@@ -376,6 +404,7 @@ export class Terrain {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * n * 18), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * n * 18), 3));
     this.vcol = new Float32Array(V * V * 3);
+    this.vcov = new Float32Array(V * V); // snow cover 0..1 per vertex (facet shading: cool tint on snow only)
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.name = 'terrain-mesh';
@@ -427,7 +456,7 @@ export class Terrain {
   _recolor(ix0, ix1, iz0, iz1) {
     this._recolorVertices(ix0, ix1, iz0, iz1);
     const col = this.mesh.geometry.attributes.color;
-    const a = col.array, V = this.V, n = this.n, H = this.heights, cell = this.cell, vc = this.vcol;
+    const a = col.array, V = this.V, n = this.n, H = this.heights, cell = this.cell, vc = this.vcol, vv = this.vcov;
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
     const noiseAmt = this.overlay === 'none' ? 1 : 0.35;
     for (let iz = qz0; iz <= qz1; iz++) {
@@ -455,7 +484,12 @@ export class Terrain {
           const g = (vc[tv[0] * 3 + 1] + vc[tv[1] * 3 + 1] + vc[tv[2] * 3 + 1]) / 3;
           const b = (vc[tv[0] * 3 + 2] + vc[tv[1] * 3 + 2] + vc[tv[2] * 3 + 2]) / 3;
           _c.setRGB(r, g, b);
-          if (this.overlay === 'none') _c.lerp(C.coolShade, away * 0.4);
+          if (this.overlay === 'none') {
+            // snow faces turned away get the cool blue tint; bare ground just darkens a little
+            const cov = vv ? (vv[tv[0]] + vv[tv[1]] + vv[tv[2]]) / 3 : 1;
+            _c.lerp(C.coolShade, away * 0.4 * cov);
+            if (cov < 1) _c.multiplyScalar(1 - away * 0.16 * (1 - cov));
+          }
           const br = 1 + fh * 0.1 * noiseAmt;
           _c.r *= br; _c.g *= br * (1 + fh * 0.01); _c.b *= br * (1 - fh * 0.02);
           for (let v = 0; v < 3; v++) { a[o++] = _c.r; a[o++] = _c.g; a[o++] = _c.b; }
@@ -465,13 +499,29 @@ export class Terrain {
     this._markRows(col, qz0, qz1);
   }
 
-  /** per-vertex base colour (snow / baked shade / plaza / rock / overlays) into this.vcol */
+  /**
+   * Snow cover 0..1 of a ground vertex (snow by altitude, see src/sim/snow.js): natural depth at its height, minus
+   * exposure (sunny faces and steep banks lose their snow first), plus a two-scale noise so thin snow breaks into
+   * patches instead of fading uniformly. Deep snow (>= ~SNOW_FULL_CM + exposure) is fully white everywhere.
+   */
+  _snowCover(depth, px, pz, nl, s, jitter) {
+    if (depth >= SNOW_FULL_CM + 36) return 1;
+    if (depth <= 0) return 0;
+    const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
+    const nz = N(px * 0.021, pz * 0.021) * 0.65 + N(px * 0.083 + 31, pz * 0.083 - 17) * 0.35;
+    const sunny = smoothstep(0.62, 0.97, nl), steep = smoothstep(0.3, 0.85, s);
+    const eff = depth - 12 * sunny - 10 * steep + nz * 14 + (jitter - 0.5) * 5;
+    const k = smoothstep(SNOW_BARE_CM, SNOW_FULL_CM, eff);
+    return smoothstep(0.3, 0.7, k); // crisp patches (low-poly facets average their corners)
+  }
+
+  /** per-vertex base colour (snow or bare ground by altitude / baked shade / plaza / rock / overlays) into this.vcol */
   _recolorVertices(ix0, ix1, iz0, iz1) {
     const a = this.vcol, V = this.V, H = this.heights, cell = this.cell, n = this.n;
+    const cov = this.vcov;
     const mode = this.overlay;
     const homes = getHomes(this.map);
-    const depth0 = this.game.state?.weather?.villageDepthCm ?? 45;
-    const maxH = Math.max(1, this.maxHeight);
+    const wst = this.game.state?.weather;
     for (let iz = Math.max(0, iz0 - 1); iz <= Math.min(n, iz1 + 1); iz++) {
       for (let ix = Math.max(0, ix0 - 1); ix <= Math.min(n, ix1 + 1); ix++) {
         const i = iz * V + ix;
@@ -485,10 +535,27 @@ export class Terrain {
         const jitter = hash2(ix, iz);
         _c.copy(C.shade).lerp(C.snow, smoothstep(0.45, 0.95, nl));
         const px = ix * cell, pz = iz * cell;
+        // snow by altitude: thin snow breaks into patches, bare = alpine meadow / dry grass / brown earth
+        const depth = naturalDepthAt(wst, H[i]);
+        const sc = this._snowCover(depth, px, pz, nl, s, jitter);
+        if (cov) cov[i] = sc;
+        if (sc < 1) {
+          const g = _tmpG;
+          const N = this._snowNoise;
+          const tone = N ? N(px * 0.009 + 57, pz * 0.009 - 23) * 0.5 + 0.5 : 0.5; // soft patchwork of grass tones
+          g.copy(C.meadow).lerp(C.straw, clamp(tone * 0.8 + nl * 0.3 - 0.2 + (jitter - 0.5) * 0.15, 0, 1));
+          const dirt = clamp(smoothstep(0.32, 0.75, s) + (jitter - 0.5) * 0.3, 0, 1);
+          if (dirt > 0) g.lerp(C.earth, dirt * 0.85);
+          if (s > 0.6) g.lerp(C.earthDark, smoothstep(0.6, 0.95, s) * 0.5);
+          g.multiplyScalar(0.86 + 0.18 * nl);      // baked light on the ground
+          // the edge of a snow patch is a little grey (old, wet snow)
+          if (sc > 0) _c.lerp(_tmpRock.copy(C.shade).lerp(C.rockLight, 0.25), (1 - sc) * sc * 0.6);
+          _c.lerp(g, 1 - sc);
+        }
         let dh = Infinity;
         for (const hm of homes) dh = Math.min(dh, Math.hypot(px - hm.x, pz - hm.z));
         const plaza = (1 - smoothstep(VILLAGE_FLAT - 14, VILLAGE_FLAT + 6, dh)) * 0.45;
-        if (plaza > 0) _c.lerp(C.plaza, plaza);
+        if (plaza > 0) _c.lerp(sc >= 1 ? C.plaza : _tmpD.copy(C.plazaBare).lerp(C.plaza, sc), plaza);
         // rock: the rock grid (bands / cliffs) is fully rock-coloured; very steep snow gets a light grey hint
         const rk = this.rock[i];
         const rockK = Math.max(smoothstep(0.3, 0.55, rk), 0.45 * smoothstep(0.78 + jitter * 0.12, 1.05 + jitter * 0.12, s));
@@ -507,11 +574,8 @@ export class Terrain {
           const t = rk > 0.5 ? C.rock : s <= PISTE.DIFFICULTY_THRESHOLDS[0] ? C.green : s <= PISTE.DIFFICULTY_THRESHOLDS[1] ? C.blue : s <= PISTE.DIFFICULTY_THRESHOLDS[2] ? C.red : s <= PISTE.MAX_SLOPE ? C.black : C.rock;
           _c.lerp(t, 0.68);
         } else if (mode === 'snow') {
-          const depth = depth0 * (0.75 + 0.6 * (H[i] / maxH)) * (1 - 0.35 * smoothstep(0.5, 1.2, s));
-          const t = depth < 15 ? C.depthLow : depth < 35 ? _tmpD.copy(C.depthLow).lerp(C.depthMid, (depth - 15) / 20)
-            : depth < 60 ? _tmpD.copy(C.depthMid).lerp(C.depthGood, (depth - 35) / 25)
-              : _tmpD.copy(C.depthGood).lerp(C.depthDeep, clamp((depth - 60) / 40, 0, 1));
-          _c.lerp(t, 0.6);
+          // the real band model: natural depth at this altitude (pistes show their own depth, machine snow included)
+          _c.lerp(snowOverlayColor(depth, _tmpD), 0.6);
         }
         a[i * 3] = _c.r; a[i * 3 + 1] = _c.g; a[i * 3 + 2] = _c.b;
       }
@@ -601,6 +665,7 @@ const _tmpRock = new THREE.Color();
 const MAX_BOULDERS = 700;
 const _bm = new THREE.Matrix4(), _bp = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(), _be = new THREE.Euler();
 const _tmpD = new THREE.Color();
+const _tmpG = new THREE.Color();
 
 /** cheap deterministic 2D hash in [0,1) */
 function hash2(x, y) {

@@ -10,6 +10,7 @@ export default {
   'panel.saveFailed': 'Sauvegarde impossible (espace insuffisant ?)',
   'panel.exported': 'Fichier de sauvegarde exporté',
   'panel.import.invalid': 'Ce fichier n’est pas une sauvegarde Peakside valide.',
+  'panel.import.outdated': 'Cette sauvegarde a été faite sur une ancienne version de la carte et ne peut plus être chargée.',
   'panel.fb.otherBad': 'Quelques désagréments divers',
   'panel.fb.otherGood': 'Des petits plaisirs en tout genre',
 
@@ -34,6 +35,11 @@ export default {
   'panel.piste.links': 'Liaisons',
   'panel.piste.notConnectedHint': 'Aucun skieur ne peut y accéder : reliez-la à l’Accueil ou à une remontée.',
   'panel.piste.autoClosedHint': 'Pas assez de neige : elle rouvrira après une chute de neige ou avec de la neige de culture.',
+  'panel.piste.snowTopBottom': '{top} cm en haut · {bottom} cm en bas',
+  'panel.piste.snowLow': 'Le bas de la piste manque de neige (moins de {cm} cm) : c’est lui qui décide de la qualité et de la fermeture. La neige de culture le recouvre en priorité.',
+  'panel.piste.snowLowMaking': 'Le bas de la piste manque de neige : les canons le recouvrent chaque nuit où il fait {temp} °C ou moins en bas.',
+  'panel.station.snow': 'Neige',
+  'panel.station.snowVal': '{village} cm au village · {summit} cm au sommet',
 
   // remontée
   'panel.lift.length': 'Longueur', 'panel.lift.rise': 'Dénivelé', 'panel.lift.throughput': 'Débit',
@@ -127,6 +133,7 @@ export default {
   'panel.slot.auto': 'Sauvegarde auto', 'panel.slot.n': 'Emplacement {n}', 'panel.slot.empty': 'Emplacement vide',
   'panel.slot.when': 'Saison {season} · Jour {day}', 'panel.slot.delete': 'Supprimer',
   'panel.slot.deleteConfirm': 'Supprimer définitivement « {name} » ?',
+  'panel.slot.outdated': 'Ancienne version de la carte', 'panel.slot.outdatedHint': 'La carte a changé depuis cette sauvegarde : elle ne peut plus être chargée.',
   'panel.menu.save': 'Sauvegarder', 'panel.menu.load': 'Charger une partie', 'panel.menu.export': 'Exporter (fichier)', 'panel.menu.import': 'Importer un fichier',
   'panel.menu.overwrite': 'Cet emplacement contient déjà une partie. L’écraser ?',
   'panel.menu.loadConfirm': 'Charger cette partie ? La partie en cours sera abandonnée (pensez à sauvegarder).',
@@ -167,6 +174,8 @@ export default {
   'panel.advice.badSnowGroom': 'Neige de mauvaise qualité : activez le damage sur {name}.',
   'panel.advice.pisteDry': '{name} est fermée faute de neige : activez la neige de culture dans son panneau ou attendez une chute.',
   'panel.advice.pisteDryMaking': '{name} manque de neige malgré les canons : attendez le froid ou une chute de neige.',
+  'panel.advice.snowLowBottom': 'Le bas de {name} n’a plus que {cm} cm (contre {top} cm en haut) : la neige de culture protège les pistes basses.',
+  'panel.advice.snowLow': 'Neige fine sur {name} ({cm} cm) : la neige de culture la protège avant qu’elle ne ferme.',
   'panel.advice.buildingFull': '{name} est toujours plein : construisez-en un second à proximité.',
   'panel.advice.closed': 'Des remontées ferment à cause du vent : rouvrez-les dès que le vent tombe.',
   'panel.advice.closedLift': '{name} est fermé : rouvrez-le depuis son panneau pour désengorger les autres.',

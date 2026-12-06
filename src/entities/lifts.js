@@ -331,7 +331,7 @@ export class LiftSystem {
    */
   preview(type, a, b) {
     const g = this.game, st = g.state, def = LIFTS[type];
-    const res = { valid: false, reason: '', reasonKey: null, length: 0, rise: 0, slope: 0, cost: 0, trees: 0, affordable: true, ay: 0, by: 0, pylons: [], maxLen: def ? def.maxLen : 0, errAt: null, line: null };
+    const res = { valid: false, reason: '', reasonKey: null, length: 0, rise: 0, slope: 0, cost: 0, trees: 0, affordable: true, ay: 0, by: 0, pylons: [], maxLen: def ? def.maxLen : 0, maxRise: def ? def.maxRise || 0 : 0, errAt: null, line: null };
     const fail = (key, params) => { if (!res.reasonKey) { res.reasonKey = key; res.reason = t(key, params); } };
     if (!def || !a || !b) { fail('lift.reason.unknown'); return res; }
     const terr = g.terrain;
@@ -350,6 +350,7 @@ export class LiftSystem {
     if (!st.sandbox && def.stars > (st.stars || 0)) fail('lift.reason.stars', { n: def.stars });
     if (res.length < def.minLen) fail('lift.reason.tooShort', { min: def.minLen });
     if (res.length > def.maxLen) fail('lift.reason.tooLong', { max: def.maxLen, len: Math.round(res.length) });
+    else if (def.maxRise && Math.abs(res.rise) > def.maxRise) fail('lift.reason.tooHigh', { max: def.maxRise, h: Math.round(Math.abs(res.rise)) });
     if (res.rise < 1) fail('lift.reason.notUphill');
     else if (res.slope > def.maxSlope + 1e-6) {
       // suggest the first steeper-capable lift type (cable lifts only)
@@ -379,7 +380,7 @@ export class LiftSystem {
   }
 
   /**
-   * Point on the segment from -> to (in that direction) where a `type` lift reaches its max length
+   * Point on the segment from -> to (in that direction) where a `type` lift reaches its max length or max rise
    * (same length measure as preview(): straight 3D distance between the stations). Returns `to` itself when it fits.
    * @returns {{x:number,z:number,clamped:boolean}}
    */
@@ -391,10 +392,15 @@ export class LiftSystem {
       const x = from.x + (to.x - from.x) * u, z = from.z + (to.z - from.z) * u;
       return Math.hypot(Math.hypot(x - from.x, z - from.z), terr.heightAt(x, z) - h0);
     };
-    const max = def.maxLen - 0.5;
-    if (lenAt(1) <= max) return { x: to.x, z: to.z, clamped: false };
+    const max = def.maxLen - 0.5, maxRise = (def.maxRise || Infinity) - 0.5;
+    const fits = (u) => {
+      if (lenAt(u) > max) return false;
+      const x = from.x + (to.x - from.x) * u, z = from.z + (to.z - from.z) * u;
+      return Math.abs(terr.heightAt(x, z) - h0) <= maxRise;
+    };
+    if (fits(1)) return { x: to.x, z: to.z, clamped: false };
     let lo = 0, hi = 1;
-    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (lenAt(m) <= max) lo = m; else hi = m; }
+    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
     return { x: from.x + (to.x - from.x) * lo, z: from.z + (to.z - from.z) * lo, clamped: true };
   }
 

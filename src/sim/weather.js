@@ -1,10 +1,18 @@
 // Peakside — weather & snow (GDD §8). Owned by the economy agent.
-// Markov weather, 3-day forecast, temperature with altitude lapse rate, storms closing lifts,
-// nightly snowfall / melt / grooming / snowmaking per piste.
+// Markov weather, 3-day forecast, temperature with altitude lapse rate and warm / cold spells, storms closing lifts,
+// nightly snow BY ALTITUDE (profile state.weather.snowBands, see src/sim/snow.js) and per-piste snow:
+// piste depth at altitude y = natural snow(y) + p.snowExtra (machine snow + packing, laid by the resort).
+// p.snowDepth = depth at the piste's LOWEST point (drives "poor" quality and auto-closing), p.snowTop = at its top.
 import { WEATHER, PISTE, LIFTS, TIME } from '../config/balance.js';
 import { t } from '../core/i18n.js';
+import {
+  startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
+  rollTemp, tempAt,
+} from './snow.js';
 
 /** @typedef {'sunny'|'cloudy'|'snow'|'storm'} WeatherId */
+
+const r1 = (v) => Math.round(v * 10) / 10;
 
 export class WeatherSystem {
   /** @param {object} game shared runtime context */
@@ -13,13 +21,19 @@ export class WeatherSystem {
     /** Summary of the last night(): { groomedArea, snowmakingArea, snowfallCm, melted } (read by the economy). */
     this.lastNight = { groomedArea: 0, snowmakingArea: 0, snowfallCm: 0, melted: 0 };
     this._seasonSeen = -1;
-    this._altCache = new Map();
+    /** runtime counter, +1 whenever the snow (bands or a piste's layer) changed: cheap dirty check for visuals */
+    this.snowVersion = 0;
   }
 
-  init() { this._seasonSeen = this.game.state.time.season; }
-  rebuildFromState() { this._seasonSeen = this.game.state.time.season; this._altCache.clear(); }
+  init() { this._seasonSeen = this.game.state.time.season; this.ensureBands(); }
+  rebuildFromState() {
+    this._seasonSeen = this.game.state.time.season;
+    this.ensureBands();
+    this.refreshPistes();
+    this._snowChanged();
+  }
   update() { this.syncSeason(); }
-  dispose() { this._altCache.clear(); }
+  dispose() {}
 
   // ------------------------------------------------------------------ queries
   /** @returns {WeatherId} today's weather */
@@ -33,7 +47,7 @@ export class WeatherSystem {
    * @returns {number}
    */
   temperature(y = 0) {
-    return this.game.state.weather.tempBase + (WEATHER.LAPSE_PER_100M * y) / 100;
+    return tempAt(this.game.state.weather.tempBase, y);
   }
 
   /** @returns {boolean} true during a storm */
@@ -55,17 +69,85 @@ export class WeatherSystem {
     return !!(def && def.windClosed && this.game.state.weather.today === 'storm');
   }
 
-  /** Average snow depth (cm) over the open pistes, falling back to the village depth. Used for demand. */
+  /** natural snow depth (cm) at an altitude (m above the village floor) */
+  snowAt(y) { return naturalDepthAt(this.game.state.weather, y); }
+
+  /** snow depth (cm) of a piste at an altitude: natural + the resort-made layer */
+  pisteSnowAt(p, y) { return naturalDepthAt(this.game.state.weather, y) + Math.max(0, (p && p.snowExtra) || 0); }
+
+  /** natural snow at the highest point of the terrain (summit) */
+  summitDepth() { return this.snowAt(this.game.terrain ? this.game.terrain.maxHeight : 0); }
+
+  /**
+   * Average snow (cm) skied on the open pistes = mean of (bottom + top) / 2, falling back to the village depth.
+   * Used for demand (the bottom alone drives "poor" quality and closing).
+   */
   avgOpenDepth() {
     const s = this.game.state;
     let sum = 0, n = 0;
     for (let i = 0; i < s.pistes.length; i++) {
       const p = s.pistes[i];
       if (p.open === false) continue;
-      sum += p.snowDepth == null ? s.weather.villageDepthCm : p.snowDepth;
+      const lo = p.snowDepth == null ? s.weather.villageDepthCm : p.snowDepth;
+      const hi = p.snowTop == null ? lo : p.snowTop;
+      sum += (lo + hi) / 2;
       n++;
     }
     return n > 0 ? sum / n : s.weather.villageDepthCm;
+  }
+
+  // ------------------------------------------------------------------ snow profile
+  /** make sure state.weather.snowBands exists and covers the terrain (maps may grow). Returns the bands. */
+  ensureBands() {
+    const w = this.game.state.weather;
+    const maxH = this.game.terrain ? this.game.terrain.maxHeight : 0;
+    if (!Array.isArray(w.snowBands) || !w.snowBands.length) w.snowBands = bandsFromVillage(w.villageDepthCm, maxH); // old saves
+    else extendBands(w.snowBands, maxH);
+    w.villageDepthCm = w.snowBands[0];
+    return w.snowBands;
+  }
+
+  /** lowest / highest altitude of a piste (runtime polyline; else terrain at its control points) */
+  pisteRange(p) {
+    const g = this.game;
+    const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
+    let lo = Infinity, hi = -Infinity;
+    if (rt && rt.polyline && rt.polyline.length >= 3) {
+      const a = rt.polyline;
+      for (let i = 1; i < a.length; i += 3) { const y = a[i]; if (y < lo) lo = y; if (y > hi) hi = y; }
+    } else if (g.terrain && g.terrain.heightAt && p.points && p.points.length) {
+      for (const q of p.points) { const y = g.terrain.heightAt(q.x, q.z); if (y < lo) lo = y; if (y > hi) hi = y; }
+    }
+    if (!(lo <= hi)) { lo = 0; hi = 0; }
+    return { low: Math.max(0, lo), high: Math.max(0, hi) };
+  }
+
+  /** recompute p.snowDepth (bottom) and p.snowTop from the profile + the piste's layer (no closing logic) */
+  refreshPiste(p) {
+    if (!p) return;
+    const w = this.game.state.weather;
+    const r = this.pisteRange(p);
+    const ex = Math.max(0, p.snowExtra || 0);
+    p.snowDepth = r1(naturalDepthAt(w, r.low) + ex);
+    p.snowTop = r1(naturalDepthAt(w, r.high) + ex);
+  }
+
+  refreshPistes() {
+    for (const p of this.game.state.pistes) this.refreshPiste(p);
+  }
+
+  /** a piste's resort-made layer changed outside the night (events): refresh it and the visuals */
+  addPisteExtra(p, cm) {
+    if (!p || !(cm > 0)) return;
+    p.snowExtra = r1(Math.min(PISTE.MAX_EXTRA_CM, (p.snowExtra || 0) + cm));
+    this.refreshPiste(p);
+    this._snowChanged(false);
+  }
+
+  /** event `snow:changed` {version, bands}: bands = the natural profile changed (terrain / trees recolor) */
+  _snowChanged(bands = true) {
+    this.snowVersion++;
+    this.game.events?.emit('snow:changed', { version: this.snowVersion, bands });
   }
 
   // ------------------------------------------------------------------ season handling
@@ -79,35 +161,40 @@ export class WeatherSystem {
 
   _newSeason() {
     const s = this.game.state, w = s.weather;
-    w.villageDepthCm = WEATHER.START_DEPTH_CM;
+    w.snowBands = startBands(this.game.terrain ? this.game.terrain.maxHeight : 0);
+    w.villageDepthCm = w.snowBands[0];
     w.freshSnowCm = 0;
     w.today = this._nextWeather('cloudy');
     w.forecast = [];
     let prev = w.today;
     for (let i = 0; i < WEATHER.FORECAST_DAYS; i++) { prev = this._nextWeather(prev); w.forecast.push(prev); }
-    w.tempBase = this._rollTemp(1);
+    const rt = rollTemp(1, TIME.SEASON_DAYS, w.today, 0, () => this._rand());
+    w.tempBase = rt.temp; w.tempAnom = rt.anom;
     for (let i = 0; i < s.pistes.length; i++) {
       const p = s.pistes[i];
-      p.snowDepth = WEATHER.START_DEPTH_CM;
+      p.snowExtra = 0;
       p.quality = 1;
       if (p.autoClosed) { p.open = true; p.autoClosed = false; }
+      this.refreshPiste(p);
     }
     this.game.events?.emit('pistes:changed', { id: null });
+    this._snowChanged();
   }
 
   // ------------------------------------------------------------------ the night
   /**
-   * Advances to the next day: weather chain, snowfall of the day that just ended, melt, grooming,
-   * snowmaking, per-piste depth/quality. Returns (and stores in `lastNight`) the surfaces that were
-   * groomed / snowmade so the economy can bill them.
+   * Advances to the next day: weather chain, snowfall / rain / melt of the day that just ended at every altitude band,
+   * then per piste: resort layer (packing, machine snow), grooming, quality, auto-close on the BOTTOM depth.
+   * Returns (and stores in `lastNight`) the surfaces that were groomed / snowmade so the economy can bill them.
    * @returns {{groomedArea:number, snowmakingArea:number, snowfallCm:number, melted:number}}
    */
   night() {
     const game = this.game, s = game.state, w = s.weather;
     const L = this.lastNight;
     L.groomedArea = 0; L.snowmakingArea = 0; L.snowfallCm = 0; L.melted = 0;
+    const bands = this.ensureBands();
 
-    // 1. snow that fell during the day that just ended
+    // 1. the day that just ended: snowfall (rolled at the village, more up high), its temperature and weather
     let snow = 0;
     const ended = w.today;
     if (ended === 'snow' || ended === 'storm') {
@@ -116,59 +203,69 @@ export class WeatherSystem {
     }
     w.freshSnowCm = snow;
     L.snowfallCm = snow;
-    const meltTemp = w.tempBase; // warm day -> melt (village altitude, lapse applied per piste)
+    const day = { snowCm: snow, dayTempC: w.tempBase, weather: ended };
 
-    // 2. next day: Markov step + forecast roll + temperature
+    // 2. natural snow at every altitude band (piste bottoms sampled before, for their own layer)
+    const pistes = s.pistes;
+    const pre = new Array(pistes.length);
+    for (let i = 0; i < pistes.length; i++) {
+      const r = this.pisteRange(pistes[i]);
+      pre[i] = { r, lowBefore: depthAtBands(bands, r.low) };
+    }
+    L.melted = stepNatural(bands[0], 0, day).melt;
+    stepBands(bands, day);
+    w.villageDepthCm = bands[0];
+
+    // 3. next day: Markov step + forecast roll + temperature (persistent anomaly: warm / cold spells)
     w.today = w.forecast.length ? w.forecast[0] : this._nextWeather(ended);
     const nf = w.forecast.slice(1);
     nf.push(this._nextWeather(nf.length ? nf[nf.length - 1] : w.today));
     w.forecast = nf;
     const nextDay = Math.min(TIME.SEASON_DAYS, (s.time.day || 1) + 1);
-    w.tempBase = this._rollTemp(nextDay);
-
-    // 3. village depth (reference, y = 0)
-    w.villageDepthCm = Math.max(0, (w.villageDepthCm || 0) + snow - this._melt(meltTemp));
+    const rt = rollTemp(nextDay, TIME.SEASON_DAYS, w.today, w.tempAnom || 0, () => this._rand());
+    w.tempBase = rt.temp; w.tempAnom = rt.anom;
 
     // 4. pistes
-    const pistes = s.pistes;
     let changed = false;
     for (let i = 0; i < pistes.length; i++) {
       const p = pistes[i];
-      const y = this._pisteAltitude(p);
+      const { r, lowBefore } = pre[i];
       const area = this._pisteArea(p);
-      let depth = p.snowDepth == null ? WEATHER.START_DEPTH_CM : p.snowDepth;
       let q = p.quality == null ? 1 : p.quality;
-
-      depth += snow * (1 + Math.max(0, y) / 100 * 0.06);          // a bit more snow up high
-      // melt from the day that just ended, at the piste altitude
-      const dayTempAtY = meltTemp + (WEATHER.LAPSE_PER_100M * y) / 100;
-      const melt = dayTempAtY > 0 ? WEATHER.MELT_CM_PER_DEGREE * dayTempAtY : 0;
-      depth -= melt; L.melted += melt;
-
-      // snowmaking: runs only when it is cold enough tonight and the target depth is not reached
-      if (p.snowmaking && this.temperature(y) <= PISTE.SNOWMAKING_MAX_TEMP && depth < PISTE.SNOWMAKING_TARGET_CM) {
-        depth = Math.min(PISTE.SNOWMAKING_TARGET_CM, depth + PISTE.SNOWMAKING_CM_PER_NIGHT);
+      const lowStep = stepNatural(lowBefore, r.low, day);
+      // resort layer: machine snow melts once the natural snow under it is gone; packed (groomed) snow melts slower
+      let extra = stepExtra(p.snowExtra || 0, lowBefore, lowStep);
+      if (p.groom !== false) extra += PISTE.PACKED_MELT_SAVE * Math.min(lowStep.melt, lowBefore + lowStep.fall);
+      const natLow = depthAtBands(bands, r.low);
+      // snowmaking: runs at night when it is cold enough at the piste bottom and the bottom is below target
+      const nightT = tempAt(w.tempBase, r.low) - WEATHER.NIGHT_COOLING;
+      if (p.snowmaking && nightT <= PISTE.SNOWMAKING_MAX_TEMP && natLow + extra < PISTE.SNOWMAKING_TARGET_CM) {
+        extra += Math.min(PISTE.SNOWMAKING_CM_PER_NIGHT, PISTE.SNOWMAKING_TARGET_CM - (natLow + extra));
         L.snowmakingArea += area;
         q = Math.min(1, q + 0.15);
       }
-      depth = Math.max(0, Math.min(250, depth));              // snowpack settles: cap
+      extra = Math.max(0, Math.min(PISTE.MAX_EXTRA_CM, extra));
+      const depth = natLow + extra;
 
       // grooming (billed whenever enabled on a skiable piste) / quality
       const groomed = p.groom !== false && depth >= PISTE.CLOSE_BELOW_CM;
       if (groomed) L.groomedArea += area;
-      if (snow >= PISTE.FRESH_SNOW_RESET_CM) q = 1;
+      if (snow >= PISTE.FRESH_SNOW_RESET_CM && lowStep.fall >= PISTE.FRESH_SNOW_RESET_CM * WEATHER.FRESH_PACK_RATIO) q = 1;
       else if (groomed) q = Math.min(1, q + 0.5);
       else q = Math.max(0.1, q - PISTE.QUALITY_LOSS_UNGROOMED_NIGHT);
       if (depth < PISTE.POOR_BELOW_CM && q > 0.5) q = 0.5;
 
-      p.snowDepth = Math.round(depth * 10) / 10;
+      p.snowExtra = r1(extra);
+      p.snowDepth = r1(depth);
+      p.snowTop = r1(depthAtBands(bands, r.high) + extra);
       p.quality = Math.round(q * 1000) / 1000;
 
-      // automatic closing / reopening on snow depth
+      // automatic closing / reopening on the bottom depth
       if (depth < PISTE.CLOSE_BELOW_CM && p.open !== false) { p.open = false; p.autoClosed = true; changed = true; }
       else if (p.autoClosed && depth >= PISTE.CLOSE_BELOW_CM + 5) { p.open = true; p.autoClosed = false; changed = true; }
     }
     if (changed) game.events?.emit('pistes:changed', { id: null });
+    this._snowChanged();
 
     // 5. announcements
     if (this.isPowderDay()) game.events?.emit('toast', { text: t('weather.powderDay', { cm: snow }), kind: 'good' });
@@ -194,31 +291,6 @@ export class WeatherSystem {
     let acc = 0;
     for (let k = 0; k < row.length; k++) { acc += row[k]; if (r < acc) return WEATHER.STATES[k]; }
     return WEATHER.STATES[row.length - 1];
-  }
-
-  _rollTemp(day) {
-    const t01 = Math.max(0, Math.min(1, (day - 1) / (TIME.SEASON_DAYS - 1)));
-    return Math.round((WEATHER.tempBase(t01) + (this._rand() * 2 - 1) * WEATHER.TEMP_NOISE) * 10) / 10;
-  }
-
-  _melt(tempAtVillage) { return tempAtVillage > 0 ? WEATHER.MELT_CM_PER_DEGREE * tempAtVillage : 0; }
-
-  /** Mean altitude (m above the village floor) of a piste: runtime polyline, else terrain at its ends. */
-  _pisteAltitude(p) {
-    const g = this.game;
-    const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
-    if (rt && rt.polyline && rt.polyline.length >= 3) {
-      const a = rt.polyline;
-      let sum = 0, n = 0;
-      for (let i = 1; i < a.length; i += 3 * 5) { sum += a[i]; n++; }   // every 5th sample, y component
-      if (n) return sum / n;
-    }
-    const pts = p.points;
-    if (g.terrain && g.terrain.heightAt && pts && pts.length) {
-      const f = pts[0], l = pts[pts.length - 1];
-      return (g.terrain.heightAt(f.x, f.z) + g.terrain.heightAt(l.x, l.z)) / 2;
-    }
-    return 0;
   }
 
   /** Surface (m²) of a piste: runtime area, else length x width estimate. */

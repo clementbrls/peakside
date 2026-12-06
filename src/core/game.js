@@ -23,6 +23,7 @@ import { PisteSystem } from '../entities/pistes.js';
 import { LiftSystem } from '../entities/lifts.js';
 import { BuildingSystem } from '../entities/buildings.js';
 import { DecorationSystem } from '../entities/decorations.js';
+import { SnowGuns } from '../entities/snowGuns.js';
 import { Graph } from '../sim/graph.js';
 import { SkierSystem } from '../sim/skiers.js';
 import { Simulation } from '../sim/simulation.js';
@@ -47,7 +48,8 @@ export function createGame(mapIdOrState, opts = {}) {
   const dom = renderer.domElement;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(45, (dom.clientWidth || 16) / (dom.clientHeight || 9), 2, 7000);
+  // far plane: the whole map must stay visible at max zoom-out (camera distance up to 1.25 x size + the map diagonal)
+  const camera = new THREE.PerspectiveCamera(45, (dom.clientWidth || 16) / (dom.clientHeight || 9), 2, Math.max(7000, map.size * 3));
 
   /** @type {any} */
   const game = {
@@ -71,6 +73,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.lifts = new LiftSystem(game);
   game.buildings = new BuildingSystem(game);
   game.decorations = new DecorationSystem(game);
+  game.snowGuns = new SnowGuns(game);
   game.graph = new Graph(game);
   game.skiers = new SkierSystem(game);
   game.simulation = new Simulation(game);
@@ -89,13 +92,13 @@ export function createGame(mapIdOrState, opts = {}) {
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
     game.terrain, game.trees, game.cameraCtl, game.scenery, game.economy, game.weather, game.objectives,
-    game.pistes, game.lifts, game.buildings, game.decorations, game.graph, game.skiers, game.simulation,
+    game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.graph, game.skiers, game.simulation,
     game.audio, game.ui, game.tools,
   ];
   for (const s of initOrder) s.init?.();
   if (loaded) {
     // terrain & trees already replay state in init()
-    for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.economy, game.weather,
+    for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.economy, game.weather,
       game.objectives, game.graph, game.skiers, game.simulation, game.scenery, game.ui]) s.rebuildFromState?.();
   }
 
@@ -118,6 +121,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.pistes.tick?.(dt, simDt);
     game.buildings.tick?.(dt, simDt);
     game.decorations.tick?.(dt, simDt);
+    game.snowGuns.tick(dt, simDt);
     game.scenery.update(dt, simDt);
     game.cameraCtl.update(dt);
     game.tools.update(dt);
@@ -135,7 +139,7 @@ export function createGame(mapIdOrState, opts = {}) {
   };
 
   game.dispose = () => {
-    const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.decorations,
+    const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
       game.cameraCtl, game.trees, game.terrain];
     for (const s of order) {

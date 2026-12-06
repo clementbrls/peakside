@@ -9,7 +9,7 @@ import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../co
 const TOOLS = [
   { id: 'select', icon: 'select', tool: 'select' },
   { id: 'piste', icon: 'piste', tool: 'piste' },
-  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map((id) => ({ id, cost: LIFTS[id].cost, stars: LIFTS[id].stars, extra: `${Math.round((LIFTS[id].seats / LIFTS[id].interval) * 3600)}/h` })) },
+  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map((id) => ({ id, cost: LIFTS[id].cost, stars: LIFTS[id].stars, extra: `${Math.round((LIFTS[id].seats / LIFTS[id].interval) * 3600)}/h · ≤ ${LIFTS[id].maxLen} m ↗${LIFTS[id].maxRise} m` })) },
   { id: 'building', icon: 'building', menu: () => BUILDING_ORDER.map((id) => ({ id, cost: BUILDINGS[id].cost, stars: BUILDINGS[id].stars })) },
   { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map((id) => ({ id, cost: DECORATIONS[id].cost, stars: 0 })) },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },

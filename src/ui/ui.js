@@ -187,7 +187,7 @@ export class UISystem {
   _import() {
     pickSaveFile()
       .then((st) => this._confirmLoad(st))
-      .catch((e) => { if (e?.message !== 'cancel') this.game.events.emit('toast', { text: 'panel.import.invalid', kind: 'bad' }); });
+      .catch((e) => { if (e?.message !== 'cancel') this.game.events.emit('toast', { text: e?.message === 'outdated' ? 'panel.import.outdated' : 'panel.import.invalid', kind: 'bad' }); });
   }
 
   update(dt, simDt) {

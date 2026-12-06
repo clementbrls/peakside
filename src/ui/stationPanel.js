@@ -50,10 +50,11 @@ export class StationPanel {
     this.kBest = kv(t('panel.station.bestDay'));
     this.moodWrap = el('span', { class: 'mood-inline' });
     this.kMood = kv(t('panel.station.mood'));
+    this.kSnow = kv(t('panel.station.snow')); // snow by altitude: village (band 0) and summit
     this.body.append(section(t('panel.station.stats'), [
       el('div', { class: 'km-chips' }, this.kmChips.map((c) => c.root)),
       this.investNote,
-      el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kVis.root, this.kBest.root, this.kMood.root]),
+      el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kVis.root, this.kBest.root, this.kMood.root, this.kSnow.root]),
     ]));
 
     // --- advice
@@ -146,6 +147,10 @@ export class StationPanel {
     let total = 0;
     km.forEach((m, i) => { total += m; this.kmChips[i].val.textContent = fmtKm(m / 1000); });
     this.kKm.set(fmtKm(total / 1000));
+    const wx = g.weather;
+    const village = Math.round(s.weather.villageDepthCm ?? 0);
+    const summit = Math.round(wx && wx.summitDepth ? wx.summitDepth() : village);
+    this.kSnow.set(t('panel.station.snowVal', { village, summit }));
     this.kPistes.set(String(s.pistes.length));
     let thr = 0;
     for (const l of s.lifts) { const d = LIFTS[l.type]; if (d && l.open !== false) thr += (d.seats / d.interval) * 3600; }

@@ -18,5 +18,5 @@ export default {
   'weather.pisteClosedSnow': 'Fermée : pas assez de neige',
   'weather.pisteReopened': 'Rouverte : la neige est revenue',
   'weather.poorSnow': 'Neige limitée',
-  'weather.snowmakingHint': 'La neige de culture se déclenche quand il fait -3 °C ou moins, jusqu\'à 80 cm.',
+  'weather.snowmakingHint': 'La neige de culture tourne les nuits où il fait -3 °C ou moins en bas de piste, jusqu\'à 80 cm en bas.',
 };

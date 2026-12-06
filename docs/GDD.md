@@ -16,14 +16,17 @@ Vitesses : pause, x1, x2, x4. Pas de game over : si l'argent passe sous 0, déco
 
 ## 2. Cartes (fixes)
 
-| Carte | Taille | Dénivelé | Départ | Marché | Particularité |
-|---|---|---|---|---|---|
-| Le Petit Bois | 384 m | 160 m | 120 k€ | 260/jour | Colline douce, idéale débutants, quelques pentes rouges en haut |
-| Val Mélèze | 512 m | 320 m | 200 k€ | 650/jour | Vallée, deux versants, quelques barres rocheuses |
-| Aiguille Blanche | 704 m | 560 m | 350 k€ | 1200/jour | Pic central, plateau d'altitude, falaises ; télécabine quasi indispensable |
+| Carte | Taille | Dénivelé | Départ | Marché | Villages | Particularité |
+|---|---|---|---|---|---|---|
+| Le Petit Bois | 1500 m | ~265 m | 130 k€ | 250/jour | 1 | Colline boisée skiable des deux côtés : trois combes douces au-dessus du village, rouges au sommet (Tête du Bois), Combe de l'Envers derrière |
+| Val Mélèze | 2100 m | ~545 m | 230 k€ | 550/jour | 2 | Vallée principale (adret doux, ubac raide et rocheux, cirque sous la Pointe de Mélèze) + Combe d'Or et son hameau (Les Chalets d'Or) derrière la Crête d'Or |
+| Aiguille Blanche | 2900 m | ~940 m | 420 k€ | 1300/jour | 3 | Massif skiable sur trois faces (Grande Combe → La Chapelle, Vallon → Les Granges, face nord et glacier → L'Envers), col de l'Envers, couloirs et barres ; sommet en 2–3 remontées enchaînées |
+| Les Trois Hameaux | 2900 m | ~800 m | 480 k€ | 1500/jour | 3 | Trois vallées autour du Roc des Trois (Saint-Ours, Le Villard, Les Arolles), à relier par le Col du Villard et le Plan du Roc |
 
-Déblocage : Val Mélèze à ★2 sur Le Petit Bois, Aiguille Blanche à ★3 sur Val Mélèze. Option **Bac à sable** à la création (5 M€, tout débloqué).
-L'Accueil (billetterie + parking) est pré-placé dans le village en bas de chaque carte : point d'arrivée et de départ des skieurs.
+Zonage voulu : vert autour des villages, bleu/rouge à mi-pente, rouge/noir et rochers près des sommets. Les grandes cartes se parcourent en enchaînant les remontées (limites de longueur et de dénivelé par type, `LIFTS` dans balance.js) : on monte un versant et on redescend sur une autre vallée / un autre village.
+
+Déblocage : Val Mélèze à ★2 sur Le Petit Bois, Les Trois Hameaux à ★2 et Aiguille Blanche à ★3 sur Val Mélèze. Option **Bac à sable** à la création (5 M€, tout débloqué).
+L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de pistes) de la carte : point d'arrivée et de départ des skieurs.
 
 ## 3. Pistes (tracé par points)
 
@@ -37,14 +40,16 @@ L'Accueil (billetterie + parking) est pré-placé dans le village en bas de chaq
 
 ## 4. Remontées
 
-| Type | Coût | €/m | Entretien/j | Débit | Vitesse | Long. max | Étoiles | Notes |
-|---|---|---|---|---|---|---|---|---|
-| Tapis roulant | 2,5 k | 30 | 40 | 1/s | 2 m/s | 100 m | 0 | pente ≤ 25 %, débutants |
-| Téléski | 12 k | 55 | 200 | 0,83/s | 4,5 | 700 | 0 | débutants le détestent |
-| Télésiège 2 | 45 k | 130 | 450 | 1/s | 4 | 1200 | ★1 | fermé par tempête |
-| TSD 4 | 150 k | 260 | 1100 | 1,54/s | 7 | 1600 | ★2 | fermé par tempête |
-| TSD 6 | 280 k | 380 | 1900 | 2,3/s | 7 | 2000 | ★3 | fermé par tempête |
-| Télécabine 8 | 480 k | 600 | 3000 | 2,67/s | 9 | 2500 | ★4 | ouvert par tempête, le plus confortable |
+| Type | Coût | €/m | Entretien/j | Débit | Vitesse | Long. max | Dénivelé max | Étoiles | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| Tapis roulant | 2,5 k | 30 | 40 | 1/s | 2,5 m/s | 120 m | 20 m | 0 | pente ≤ 25 %, débutants |
+| Téléski | 12 k | 55 | 200 | 0,83/s | 6,5 | 700 | 220 | 0 | débutants le détestent |
+| Télésiège 2 | 45 k | 130 | 450 | 1/s | 6 | 1000 | 330 | ★1 | fermé par tempête |
+| TSD 4 | 150 k | 260 | 1100 | 1,54/s | 10 | 1400 | 450 | ★2 | fermé par tempête |
+| TSD 6 | 280 k | 380 | 1900 | 2,3/s | 10 | 1700 | 550 | ★3 | fermé par tempête |
+| Télécabine 8 | 380 k | 450 | 2400 | 2,67/s | 12 | 2600 | 900 | ★4 | ouvert par tempête, le plus confortable |
+
+Les limites (longueur entre gares et dénivelé) obligent à enchaîner les remontées pour monter les grandes faces ; pendant la pose, l'aperçu affiche « longueur / max » et « dénivelé / max » et la gare amont s'arrête d'elle-même à la limite. Les valeurs de référence sont dans `src/config/balance.js` (LIFTS).
 
 Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longueur, pente, garde au sol, coût, arbres). Pylônes générés automatiquement. File d'attente visible en bas ; panneau info : file, attente moyenne, montées du jour, ouvrir/fermer, supprimer (remboursement 50 %).
 
@@ -108,7 +113,26 @@ Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacit�
 
 ## 8. Météo & neige
 
-Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévisions à 3 jours. Température de base selon l'avancée de la saison (−3 → −10 → +1 °C), bruit ±3, −0,6 °C/100 m d'altitude. Neige : +12–28 cm (neige), +28–50 cm (tempête), fonte 2 cm/°C au-dessus de 0. Lendemain de chute = « jour de poudreuse » (+15 % visiteurs). Piste < 35 cm = qualité limitée, < 15 cm = fermée. Tempête : télésièges fermés, visiteurs ×0,5. Effets visuels : flocons, ciel, brouillard, soleil qui se lève et se couche (dégradés roses/oranges).
+Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévisions à 3 jours. Lendemain de chute = « jour de poudreuse » (+15 % visiteurs). Tempête : télésièges fermés, visiteurs ×0,5. Effets visuels : flocons, ciel, brouillard, soleil qui se lève et se couche (dégradés roses/oranges).
+
+**Température.** Au village : courbe de saison (≈ −1 °C au début, ≈ −5,5 °C en milieu de saison, ≈ +8 °C au jour 30 : redoux de printemps). S'y ajoutent une anomalie persistante (vagues de chaud et de froid de plusieurs jours, ±3,4 °C par jour) et un décalage selon la météo (soleil +1, neige −1,5, tempête −3). En altitude : −0,8 °C par 100 m.
+
+**Neige naturelle, par altitude** (profil tous les 25 m, du village au sommet) :
+- Les chutes sont tirées au village : +12–28 cm (neige), +28–50 cm (tempête). Elles augmentent de 15 % par 100 m, puis se tassent (×0,55).
+- Entre +0,5 et +2,5 °C, la neige tourne à la pluie, qui fait fondre jusqu'à 3 cm de plus.
+- Fonte : 2 cm par °C au-dessus de 0, ×1,3 au soleil.
+- Début de saison : 40 cm au village, +22 cm par 100 m.
+- Résultat : le bas s'amincit, voire se découvre, en fin de saison (au village, < 15 cm à un moment dans ≈ 30 % des saisons), alors que les sommets restent blancs.
+
+**Neige des pistes** = neige naturelle à chaque altitude + une couche faite par la station, uniforme sur la piste. Cette couche vient de la neige de culture, du damage (qui économise 25 % de la fonte) et du damage protecteur lors d'un redoux. Elle ne fond qu'une fois la neige naturelle du bas partie. Les canons ajoutent 6 cm par nuit si la nuit est à ≤ −3 °C en bas de piste (soit environ 5 °C sous la température du jour) et si le bas fait moins de 80 cm. C'est la parade pour les pistes basses.
+
+**Ouverture et qualité.** C'est le **bas** de la piste qui compte : < 35 cm = qualité limitée, < 15 cm = fermeture automatique, réouverture à 20 cm. Le panneau de la piste affiche « Neige : X cm en haut · Y cm en bas ». La demande suit la neige moyenne skiée, soit (haut + bas) / 2 sur les pistes ouvertes.
+
+**Visuels.**
+- Le terrain passe de blanc à des plaques de neige puis à de l'herbe ou de la terre selon la profondeur locale (plus vite sur les versants au soleil et les pentes raides) : la limite de la neige est visible.
+- Les pistes sont peintes tronçon par tronçon : neige de culture bleutée, plaques de neige pourrie ou de boue quand elles sont minces, gris si elles sont fermées.
+- Les sapins perdent leur neige en bas.
+- Le calque « Neige » montre la vraie profondeur : rouge < 15, jaune 35, vert 60, bleu ≥ 100.
 
 ## 9. Interface
 
@@ -127,4 +151,4 @@ Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévi
 
 ## 11. Sauvegarde
 
-Auto chaque nuit (emplacement « auto ») + 3 emplacements manuels dans `localStorage`, export/import en fichier `.json`. Progression des étoiles par carte gardée à part (déblocages). Langue, qualité et volumes persistés.
+Auto chaque nuit (emplacement « auto ») + 3 emplacements manuels dans `localStorage`, export/import en fichier `.json`. Chaque carte a une version de terrain (`terrainVersion`) : une sauvegarde faite sur une ancienne version du relief est affichée « Ancienne version de la carte » et ne peut pas être chargée (ni importée). Progression des étoiles par carte gardée à part (déblocages). Langue, qualité et volumes persistés.

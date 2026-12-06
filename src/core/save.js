@@ -6,6 +6,8 @@
 import { getMap } from '../config/maps.js';
 import { emptyDayStats } from './state.js';
 import { getLang, setLang, LANGS } from './i18n.js';
+import { WEATHER } from '../config/balance.js';
+import { bandsFromVillage } from '../sim/snow.js';
 
 const PREFIX = 'peakside.save.';
 export const SLOTS = ['auto', '1', '2', '3'];
@@ -30,6 +32,18 @@ function lsJson(k) {
 }
 
 // ------------------------------------------------------------------ state validation / migration
+/**
+ * True when a saved state was made on another terrain of its map (map.terrainVersion changed since: the
+ * pistes, lifts and buildings would no longer fit the ground). Such saves are listed but cannot be loaded.
+ * States without `terrainVersion` predate the field (version 1).
+ * @param {any} state
+ */
+export function isOutdatedState(state) {
+  const map = state && typeof state.mapId === 'string' ? getMap(state.mapId) : null;
+  if (!map) return false;
+  return ((state.terrainVersion | 0) || 1) !== (map.terrainVersion ?? 1);
+}
+
 /**
  * Migration hook: brings a state of any older version up to STATE_VERSION and fills missing fields
  * with defaults so that older saves keep loading. Returns null for something that is not a state.
@@ -59,6 +73,7 @@ export function migrateState(state) {
   if (!s.events || typeof s.events !== 'object') s.events = { seed: 0, next: null, active: null, recent: [] };
   else if (!Array.isArray(s.events.recent)) s.events.recent = [];
   if (s.stats.today.events != null && !Array.isArray(s.stats.today.events)) delete s.stats.today.events;
+  migrateSnow(s);
   s.stars = s.stars | 0;
   if (typeof s.reputation !== 'number') s.reputation = 40;
   if (!s.nextId) {
@@ -70,9 +85,30 @@ export function migrateState(state) {
   return s;
 }
 
+/**
+ * Snow by altitude (docs/ARCHITECTURE.md "Amendment: snow by altitude"): saves made before it only have one village
+ * depth and one depth per piste. Build the altitude profile from the village depth (the weather system extends it to
+ * the real terrain height on load) and turn what snowmaking had added on a piste into its resort-made layer.
+ */
+function migrateSnow(s) {
+  const w = s.weather && typeof s.weather === 'object' ? s.weather : (s.weather = {});
+  const village = typeof w.villageDepthCm === 'number' && isFinite(w.villageDepthCm) ? Math.max(0, w.villageDepthCm) : WEATHER.START_DEPTH_CM;
+  w.villageDepthCm = village;
+  if (!Array.isArray(w.snowBands) || !w.snowBands.length || w.snowBands.some((v) => typeof v !== 'number' || !isFinite(v))) {
+    const relief = getMap(s.mapId)?.terrain?.relief || 300;
+    w.snowBands = bandsFromVillage(village, relief);
+    for (const p of s.pistes) {
+      if (!p || typeof p !== 'object') continue;
+      if (typeof p.snowExtra !== 'number') p.snowExtra = p.snowmaking && typeof p.snowDepth === 'number' ? Math.max(0, Math.round(p.snowDepth - village)) : 0;
+    }
+  }
+  if (typeof w.tempAnom !== 'number') w.tempAnom = 0;
+  for (const p of s.pistes) if (p && typeof p === 'object' && typeof p.snowExtra !== 'number') p.snowExtra = 0;
+}
+
 function metaOf(state, thumb) {
   return {
-    mapId: state.mapId, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
+    mapId: state.mapId, terrainVersion: (state.terrainVersion | 0) || 1, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
     stars: state.stars | 0, sandbox: !!state.sandbox, reputation: Math.round(state.reputation || 0), thumb: thumb || null,
   };
 }
@@ -122,13 +158,14 @@ export function saveGame(game, slot = 'auto') {
   }
 }
 
-/** @returns {object|null} a migrated GameState (safe to hand to createGame) */
+/** @returns {object|null} a migrated GameState (safe to hand to createGame); null if missing, invalid or outdated */
 export function loadGame(slot = 'auto') {
   try {
     const raw = lsGet(PREFIX + slot);
     if (!raw) return null;
     const env = readEnvelope(raw);
-    return env ? migrateState(env.state) : null;
+    if (!env || isOutdatedState(env.state)) return null;
+    return migrateState(env.state);
   } catch (e) {
     console.warn('[save] load failed', e);
     return null;
@@ -142,7 +179,8 @@ export function deleteSlot(slot) {
 export const deleteSave = deleteSlot;
 
 /**
- * @returns {{slot:string, exists:boolean, savedAt?:number, mapId?:string, season?:number, day?:number,
+ * `outdated`: the save was made on an older terrain of its map (see isOutdatedState): shown, not loadable.
+ * @returns {{slot:string, exists:boolean, outdated?:boolean, savedAt?:number, mapId?:string, season?:number, day?:number,
  *   money?:number, stars?:number, sandbox?:boolean, reputation?:number, thumb?:string|null}[]}
  */
 export function listSlots() {
@@ -152,17 +190,17 @@ export function listSlots() {
       if (!raw) return { slot, exists: false };
       const env = readEnvelope(raw);
       if (!env || !getMap(env.meta?.mapId)) return { slot, exists: false };
-      return { slot, exists: true, savedAt: env.savedAt, ...env.meta };
+      return { slot, exists: true, savedAt: env.savedAt, ...env.meta, outdated: isOutdatedState(env.state) };
     } catch (e) {
       return { slot, exists: false };
     }
   });
 }
 
-/** most recently written slot, or null */
+/** most recently written loadable slot, or null */
 export function latestSlot() {
   let best = null;
-  for (const s of listSlots()) if (s.exists && (!best || (s.savedAt || 0) > (best.savedAt || 0))) best = s;
+  for (const s of listSlots()) if (s.exists && !s.outdated && (!best || (s.savedAt || 0) > (best.savedAt || 0))) best = s;
   return best;
 }
 
@@ -183,7 +221,8 @@ export function exportToFile(game) {
 }
 
 /**
- * Reads an exported save. Rejects with Error('invalid') when the file is not a Peakside save.
+ * Reads an exported save. Rejects with Error('invalid') when the file is not a Peakside save, Error('outdated') when
+ * it was made on an older terrain of its map.
  * @param {File} file
  * @returns {Promise<object>} migrated GameState
  */
@@ -191,6 +230,7 @@ export async function importFromFile(file) {
   const text = await file.text();
   let env;
   try { env = readEnvelope(text); } catch (e) { throw new Error('invalid'); }
+  if (env && isOutdatedState(env.state)) throw new Error('outdated');
   const state = env ? migrateState(env.state) : null;
   if (!state) throw new Error('invalid');
   return state;
