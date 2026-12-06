@@ -7,6 +7,7 @@ import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
 import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
+import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
 
 const STEP = Math.PI / 12; // 15 deg
 const TAU = Math.PI * 2;
@@ -22,6 +23,7 @@ const CSS = `
 .bt-tip .bt-row span:first-child { color: var(--muted, #7b86a6); font-weight: 600; }
 .bt-tip .bt-bad { color: var(--bad, #e0605e); }
 .bt-tip .bt-reason { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(120,135,180,.25); font-weight: 800; color: var(--bad, #e0605e); }
+.bt-tip .bt-link { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(120,135,180,.25); font-weight: 700; font-size: 12px; }
 .bt-tip.bt-invalid { box-shadow: 0 0 0 2px rgba(224,96,94,.55), var(--shadow, 0 6px 24px rgba(60,80,140,.18)); }
 .bt-bar { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 8px;
   padding: 6px 8px 6px 14px; border-radius: 16px; background: var(--bg, rgba(255,255,255,.82)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -106,6 +108,7 @@ export class BuildTool {
       this._ghost = this._plane = null;
     }
     this._tip?.remove(); this._tip = null;
+    this.game.networkMarkers?.setPreviewLinks(null);
     this._btnUndo?.dispose?.(); this._btnUndo = null;
     this._bar?.remove(); this._bar = null;
     this.cur = null;
@@ -192,7 +195,8 @@ export class BuildTool {
     if (!tip) return;
     if (!c) { tip.style.display = 'none'; return; }
     const pv = c.pv, def = this._def, s = this.game.state;
-    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}`;
+    const link = c.link;
+    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}`;
     if (key !== this._tipKey) {
       this._tipKey = key;
       tip.replaceChildren();
@@ -212,6 +216,11 @@ export class BuildTool {
         if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
         if (def.minAltitudeRatio) rows.push(this._row(t('building.tip.altitude'), `≥ ${Math.round(def.minAltitudeRatio * 100)} %`));
       }
+      if (link) {
+        const ln = el('div', { class: 'bt-link', text: link.text });
+        ln.style.color = LEVEL_COLORS[link.level];
+        rows.push(ln);
+      }
       if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`) }));
       for (const r of rows) tip.append(r);
       tip.classList.toggle('bt-invalid', !pv.valid);
@@ -227,13 +236,19 @@ export class BuildTool {
 
   // ------------------------------------------------------------------ placement logic
   _moveTo(hit) {
-    if (!hit) { this.cur = null; if (this._ghost) this._ghost.visible = false; this._refreshTip(); return; }
+    if (!hit) { this.cur = null; if (this._ghost) this._ghost.visible = false; this.game.networkMarkers?.setPreviewLinks(null); this._refreshTip(); return; }
     this._evaluate(hit.x, hit.z);
   }
 
   _evaluate(x, z) {
     const pv = this._sys.preview(this.type, x, z, this.rot);
-    this.cur = { x, z, pv };
+    // same walking rule as pistes / lifts: live status + would-be footpath (not for decorations or the village)
+    let link = null;
+    if (!this._isDeco && this.type !== 'home') {
+      link = buildingLinkStatus(this.game, this.type, x, z, this.rot);
+      this.game.networkMarkers?.setPreviewLinks(link.path ? [link.path] : null);
+    }
+    this.cur = { x, z, pv, link };
     const gh = this._ghost;
     if (gh) {
       gh.visible = true;

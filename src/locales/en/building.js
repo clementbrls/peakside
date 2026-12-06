@@ -78,4 +78,15 @@ export default {
   'investor.name.hotel.2': 'Alpage Hotel', 'investor.name.hotel.3': 'Combe Hotel',
   'investor.name.palace.0': 'Belvedere Palace', 'investor.name.palace.1': 'Snow Palace',
   'investor.name.palace.2': 'Eagle Palace', 'investor.name.palace.3': 'Aurora Palace',
+  // connection (same rule as pistes / lifts)
+  'building.net.home': 'Access: on foot from {village}',
+  'building.net.liftBottom': 'Access: at the bottom of {of}',
+  'building.net.liftTop': 'Access: at the exit of {of}',
+  'building.net.pisteEnd': 'Access: at the bottom of run {name}',
+  'building.net.pisteStart': 'Access: at the start of run {name}',
+  'building.net.piste': 'Access: beside run {name}',
+  'building.net.none': 'Isolated: no skier will come',
+  'building.net.flag.unlinked': 'Not linked',
+  'building.net.title': 'Access',
+  'building.net.fix': 'Skiers walk up to {r} m from the building’s edge (station, run start / end or run side), or {home} m around the village.',
 };

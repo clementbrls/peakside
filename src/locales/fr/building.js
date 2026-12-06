@@ -78,4 +78,15 @@ export default {
   'investor.name.hotel.2': 'Hôtel des Alpages', 'investor.name.hotel.3': 'Hôtel de la Combe',
   'investor.name.palace.0': 'Palace Belvédère', 'investor.name.palace.1': 'Palace des Neiges',
   'investor.name.palace.2': 'Palace des Aigles', 'investor.name.palace.3': 'Palace Aurore',
+  // connection (same rule as pistes / lifts)
+  'building.net.home': 'Accès : à pied depuis {village}',
+  'building.net.liftBottom': 'Accès : au pied {of}',
+  'building.net.liftTop': 'Accès : à l’arrivée {of}',
+  'building.net.pisteEnd': 'Accès : en bas de la piste {name}',
+  'building.net.pisteStart': 'Accès : au départ de la piste {name}',
+  'building.net.piste': 'Accès : au bord de la piste {name}',
+  'building.net.none': 'Isolé : aucun skieur ne viendra',
+  'building.net.flag.unlinked': 'Non relié',
+  'building.net.title': 'Accès',
+  'building.net.fix': 'Les skieurs marchent jusqu’à {r} m depuis le bord du bâtiment (gare, départ / arrivée ou bord de piste), ou {home} m autour du village.',
 };

@@ -87,13 +87,14 @@ export const BUILDINGS = {
 export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school'];
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
-export const BUILDING_ACCESS_RADIUS = 40;    // building connects to nearest graph node within this
 // Connection rule (see docs/ARCHITECTURE.md "Amendment: connection rule"): skiers walk between any two network points
 // (lift station, piste start/end, piste line) closer than WALK_LINK_RADIUS, and between the village and any point
 // within HOME_WALK_RADIUS, as long as the walk climbs no more than WALK_MAX_RISE. Shown as circles in the tools.
 export const HOME_WALK_RADIUS = 110;         // village hub: lifts/pistes/buildings within this of a home connect to it
 export const WALK_LINK_RADIUS = 30;          // auto walk links between nearby nodes (also: piste end -> piste line junction)
 export const WALK_MAX_RISE = 12;             // a walk link never climbs more than this (m)
+// buildings follow the same rule: a network point within WALK_LINK_RADIUS of the building's footprint edge
+export const BUILDING_ACCESS_RADIUS = WALK_LINK_RADIUS;
 
 export const DECORATIONS = {
   fir:        { cost: 50,   mood: 0.2, radius: 15 },

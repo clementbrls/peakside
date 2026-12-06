@@ -34,6 +34,14 @@ function footprintDist(fp, px, pz) {
   return Math.hypot(ox, oz);
 }
 
+/** closest point of a building footprint to a world point (the point itself when inside) */
+function footprintNearest(fp, px, pz) {
+  const dx = px - fp.x, dz = pz - fp.z;
+  const lx = Math.max(-fp.hw, Math.min(fp.hw, dx * fp.cos - dz * fp.sin));
+  const lz = Math.max(-fp.hd, Math.min(fp.hd, dx * fp.sin + dz * fp.cos));
+  return { x: fp.x + lx * fp.cos + lz * fp.sin, z: fp.z - lx * fp.sin + lz * fp.cos };
+}
+
 /** tiny binary min-heap on (key, value) pairs */
 class Heap {
   constructor() { this.k = []; this.v = []; }
@@ -217,14 +225,15 @@ export class Graph {
     for (const e of this.edges) {
       if (e.kind !== 'walk') continue;
       const a = this.nodes[e.from], b = this.nodes[e.to];
-      if (a.kind === 'building' || b.kind === 'building') continue;
-      if (a.kind === b.kind && a.kind !== 'home') continue;            // sibling starts / ends / stations
-      if ((a.kind === 'junction' || b.kind === 'junction') && !isLiftKind(a.kind) && !isLiftKind(b.kind)) continue;
+      const bld = a.kind === 'building' || b.kind === 'building';
+      if (bld && (a.kind === 'home' || b.kind === 'home' || a.kind === b.kind)) continue; // village hub: no path
+      if (!bld && a.kind === b.kind && a.kind !== 'home') continue;    // sibling starts / ends / stations
+      if (!bld && (a.kind === 'junction' || b.kind === 'junction') && !isLiftKind(a.kind) && !isLiftKind(b.kind)) continue;
       const k = e.from < e.to ? e.from * N + e.to : e.to * N + e.from;
       if (seen.has(k)) continue;
       seen.add(k);
       if (e.len < 4) continue;
-      out.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, home: a.kind === 'home' || b.kind === 'home', len: e.len });
+      out.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, home: a.kind === 'home' || b.kind === 'home', building: bld, len: e.len });
     }
     return out;
   }
@@ -396,6 +405,15 @@ export class Graph {
         cutAt(q, np.s);
       }
     }
+    // buildings beside the middle of a piste: same thing, measured from the footprint edge
+    for (const n of this.nodes) {
+      if (n.kind !== 'building' || !n.fp) continue;
+      const np = g.pistes.nearestPoint(n.fp.x, n.fp.z, WALK_LINK_RADIUS + Math.max(n.fp.hw, n.fp.hd));
+      if (!np || footprintDist(n.fp, np.x, np.z) > WALK_LINK_RADIUS) continue;
+      const q = infos.get(np.pisteId);
+      if (!q || np.s < END_SNAP || np.s > q.rt.length - END_SNAP) continue;
+      cutAt(q, np.s);
+    }
 
     // --- merge coincident piste/lift end points
     const live = this.nodes.filter((n) => n.kind === 'liftBottom' || n.kind === 'liftTop' || n.kind === 'pisteStart' || n.kind === 'pisteEnd');
@@ -462,7 +480,7 @@ export class Graph {
     }
     // buildings. The village is a hub: a building whose footprint lies within HOME_WALK_RADIUS (+ the home's own
     // half-size) of the home building walks straight to the home node. Elsewhere a building links to the 3 nearest
-    // non-building nodes within BUILDING_ACCESS_RADIUS measured from its footprint edge (not its centre).
+    // non-building nodes within WALK_LINK_RADIUS (same rule as pistes and lifts) measured from its footprint edge.
     const homeNs = this.homeNodes.map((i) => this.nodes[i]);
     for (const b of lives) {
       if (b.kind !== 'building') continue;
@@ -473,6 +491,7 @@ export class Graph {
       const cand = [];
       for (const n of lives) {
         if (n.kind === 'building') continue;
+        if (n.kind === 'home') continue;   // villages: hub rule above
         const d = Math.min(Math.hypot(n.x - b.x, n.z - b.z), b.fp ? footprintDist(b.fp, n.x, n.z) : Infinity);
         if (d <= BUILDING_ACCESS_RADIUS) cand.push([d, n]);
       }
@@ -724,6 +743,78 @@ export function findLink(game, role, x, z, opts = {}) {
     let best = null, bs = Infinity;
     for (const c of cand) {
       const s = c.dist / (c.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS) + (c.why === 'steep' ? 0 : 0.5);
+      if (s < bs) { bs = s; best = c; }
+    }
+    res.near = best;
+  }
+  return res;
+}
+
+/**
+ * Where skiers would come from to reach a building placed at (x,z,rot): same rule as the graph build (network points
+ * within WALK_LINK_RADIUS of the footprint edge, the village within HOME_WALK_RADIUS + its half-size).
+ * @param {{ignoreBuilding?:number}} [opts]
+ * @returns {{link: Link|null, near: Link|null, candidates: Link[]}} Link as in findLink (dist = metres from the
+ *   footprint edge, fx/fz = closest footprint point, live = that point is reached from a village).
+ */
+export function findBuildingLink(game, type, x, z, rot = 0, opts = {}) {
+  const st = game.state, T = game.terrain, gr = game.graph;
+  const def = BUILDINGS[type] || { w: 8, d: 8 };
+  const fp = { x, z, cos: Math.cos(rot), sin: Math.sin(rot), hw: def.w / 2, hd: def.d / 2 };
+  const res = { link: null, near: null, candidates: [] };
+  const live = (key) => {
+    if (!gr || typeof gr.nodeByKey !== 'function') return null;
+    const n = gr.nodeByKey(key);
+    return n < 0 ? false : gr.nodeReached(n);
+  };
+  const cand = [];
+  const push = (kind, id, px, pz, extra, dist, radius, key) => {
+    if (dist > radius * 2.5) return;
+    const f = footprintNearest(fp, px, pz);
+    cand.push({ kind, id, x: px, y: T ? T.heightAt(px, pz) : 0, z: pz, fx: f.x, fz: f.z, dist, rise: 0, walk: true,
+      live: kind === 'home' ? true : live(key), why: dist > radius ? 'far' : null, ...extra });
+  };
+  for (const b of st.buildings || []) {
+    if (b.type !== 'home' || b.id === opts.ignoreBuilding) continue;
+    const hd = BUILDINGS.home || { w: 18, d: 18 };
+    const hh = Math.max(hd.w, hd.d) / 2;   // same measure as the graph build (home centre + half-size)
+    const dd = game.buildings?.doorPosition?.(b.id, _door);
+    const hx = dd ? dd.x : b.x, hz = dd ? dd.z : b.z;
+    push('home', b.id, hx, hz, { nameKey: b.nameKey || null }, Math.max(0, footprintDist(fp, b.x, b.z) - hh), HOME_WALK_RADIUS);
+  }
+  for (const l of st.lifts || []) {
+    const rt = game.lifts?.getRuntime?.(l.id);
+    if (!rt) continue;
+    const extra = { name: l.name, type: l.type };
+    push('liftBottom', l.id, rt.ax, rt.az, extra, footprintDist(fp, rt.ax, rt.az), WALK_LINK_RADIUS, 'lb:' + l.id);
+    push('liftTop', l.id, rt.bx, rt.bz, extra, footprintDist(fp, rt.bx, rt.bz), WALK_LINK_RADIUS, 'lt:' + l.id);
+  }
+  for (const p of st.pistes || []) {
+    const rt = game.pistes?.getRuntime?.(p.id);
+    if (!rt || !(rt.n >= 2)) continue;
+    const P = rt.polyline, k = (rt.n - 1) * 3;
+    const extra = { name: p.name, difficulty: rt.difficulty | 0 };
+    push('pisteEnd', p.id, P[k], P[k + 2], extra, footprintDist(fp, P[k], P[k + 2]), WALK_LINK_RADIUS, 'pe:' + p.id);
+    push('pisteStart', p.id, P[0], P[2], extra, footprintDist(fp, P[0], P[2]), WALK_LINK_RADIUS, 'ps:' + p.id);
+  }
+  const np = game.pistes?.nearestPoint?.(x, z, WALK_LINK_RADIUS * 2.5 + Math.max(fp.hw, fp.hd));
+  if (np) {
+    const p = st.pistes.find((q) => q.id === np.pisteId);
+    const rt = game.pistes.getRuntime(np.pisteId);
+    if (p && rt && np.s >= END_SNAP && np.s <= rt.length - END_SNAP) {
+      push('piste', p.id, np.x, np.z, { name: p.name, difficulty: rt.difficulty | 0, line: true },
+        footprintDist(fp, np.x, np.z), WALK_LINK_RADIUS, 'ps:' + p.id);
+    }
+  }
+  const order = ['home', 'liftBottom', 'liftTop', 'pisteEnd', 'piste', 'pisteStart'];
+  const rank = (c) => (c.live === false ? 100 : 0) + order.indexOf(c.kind) * 0.5 + Math.min(9.9, c.dist / 10);
+  const ok = cand.filter((c) => !c.why).sort((a, b) => rank(a) - rank(b));
+  res.candidates = ok;
+  res.link = ok[0] || null;
+  if (!res.link) {
+    let best = null, bs = Infinity;
+    for (const c of cand) {
+      const s = c.dist / (c.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS);
       if (s < bs) { bs = s; best = c; }
     }
     res.near = best;
