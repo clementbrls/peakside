@@ -46,25 +46,32 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// Snowfall: a box that rides in front of the camera (so it fills the screen at any zoom) while each flake keeps a
+// fixed world position: flakes live on an endless world lattice that wraps inside the box, so panning does not drag them.
 const SNOW_VS = /* glsl */ `
 uniform float uTime; uniform vec3 uCenter; uniform vec3 uBox; uniform float uSize; uniform float uSpeed; uniform float uWind; uniform float uPx;
+uniform float uFar;
 attribute float aSeed;
+varying float vFade;
 void main() {
-  vec3 p = position;
   float k = 0.65 + 0.7 * aSeed;
-  p.y = fract(p.y - uTime * uSpeed * k / uBox.y);
-  p.x = fract(p.x + uTime * uWind * k / uBox.x + 0.015 * sin(uTime * 0.8 + aSeed * 40.0));
-  p.z = fract(p.z + uTime * uWind * 0.45 * k / uBox.z + 0.015 * cos(uTime * 0.7 + aSeed * 31.0));
-  vec3 world = uCenter + vec3((p.x - 0.5) * uBox.x, p.y * uBox.y - 0.25 * uBox.y, (p.z - 0.5) * uBox.z);
+  vec3 drift = vec3(uWind * k * uTime + 2.0 * sin(uTime * 0.8 + aSeed * 40.0),
+                    -uSpeed * k * uTime,
+                    uWind * 0.45 * k * uTime + 2.0 * cos(uTime * 0.7 + aSeed * 31.0));
+  vec3 base = position * uBox + drift;                      // world lattice, falling and drifting
+  vec3 world = uCenter + (fract((base - uCenter) / uBox + 0.5) - 0.5) * uBox; // wrapped into the box around the camera
   vec4 mv = viewMatrix * vec4(world, 1.0);
+  float depth = -mv.z;
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(uSize * uBox.x * 0.012 * uPx / max(1.0, -mv.z) * (0.7 + 0.6 * aSeed), 1.6, 16.0);
+  gl_PointSize = clamp(uSize * uPx / max(1.0, depth) * (0.7 + 0.6 * aSeed), 1.5, 14.0);
+  vFade = smoothstep(1.5, 8.0, depth) * (1.0 - smoothstep(uFar * 0.75, uFar, depth));
 }`;
 const SNOW_FS = /* glsl */ `
 uniform float uOpacity;
+varying float vFade;
 void main() {
   float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.18, d) * uOpacity;
+  float a = smoothstep(0.5, 0.18, d) * uOpacity * vFade;
   if (a < 0.02) discard;
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
@@ -169,7 +176,7 @@ export class Scenery {
       vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false,
       uniforms: {
         uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(120, 80, 120) },
-        uSize: { value: 1 }, uPx: { value: 600 }, uSpeed: { value: 14 }, uWind: { value: 2 }, uOpacity: { value: 0 },
+        uSize: { value: 1 }, uPx: { value: 600 }, uSpeed: { value: 14 }, uWind: { value: 2 }, uOpacity: { value: 0 }, uFar: { value: 200 },
       },
     });
     this.snow = new THREE.Points(g, this.snowMat);
@@ -322,12 +329,15 @@ export class Scenery {
     this.snow.visible = sa > 0.02;
     if (this.snow.visible) {
       const m = this.snowMat.uniforms;
-      const box = clamp(dist * 1.05, 90, 360);
+      // depth of snow in front of the camera: grows with zoom so a wide view still shows a snowy curtain
+      const far = clamp(dist * 0.45, 90, 420);
+      cam.getWorldDirection(_snowFwd);
       m.uTime.value = this.t;
-      m.uCenter.value.set(tgt.x, tgt.y + box * 0.12, tgt.z);
-      m.uBox.value.set(box, box * 0.7, box);
-      m.uSize.value = 0.9 + cur.wind * 0.25;
-      m.uPx.value = game.renderer.domElement.height / (2 * Math.tan((game.camera.fov * Math.PI) / 360));
+      m.uFar.value = far;
+      m.uCenter.value.copy(cam.position).addScaledVector(_snowFwd, far * 0.5);
+      m.uBox.value.set(far * 1.2, far * 1.05, far * 1.2);
+      m.uSize.value = (0.55 + cur.wind * 0.15) * clamp(far / 140, 1, 2.2); // a bit bigger far out, so it still reads
+      m.uPx.value = game.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
       m.uSpeed.value = 9 + cur.wind * 3;
       m.uWind.value = cur.wind * 6;
       m.uOpacity.value = clamp(sa * 1.1, 0, 0.9) * (1 - 0.3 * wNight);
@@ -340,5 +350,6 @@ const _moonUp = new THREE.Vector3();
 const _fallbackTarget = new THREE.Vector3();
 const _sunVis = new THREE.Vector3();
 const _snap = new THREE.Vector3();
+const _snowFwd = new THREE.Vector3();
 const _moonDir = new THREE.Vector3(-0.35, 0.72, -0.6).normalize();
 const _white = new THREE.Color(1, 1, 1);

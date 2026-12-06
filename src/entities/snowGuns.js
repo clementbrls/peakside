@@ -251,7 +251,7 @@ export class SnowGuns {
     this._disposePoints();
     const n = this._n;
     if (!n) { this._K = 0; return; }
-    const budget = Math.max(400, Math.floor((this.game.quality?.snowParticles ?? 2000) * 1.2));
+    const budget = Math.max(400, Math.floor((this.game.quality?.snowParticles ?? 6000) * 0.4));
     const K = Math.max(4, Math.min(30, Math.floor(budget / n)));
     this._K = K;
     const total = n * K;
