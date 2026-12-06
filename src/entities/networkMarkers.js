@@ -14,8 +14,9 @@
 //   markers.setPreviewLinks(list)     dotted would-be walk links [{ax, az, bx, bz, level:'ok'|'warn'|'bad'}] (or null)
 //   markers.refresh()                 rebuild marker/warning sprites from the game state
 import * as THREE from 'three';
-import { HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDINGS } from '../config/balance.js';
+import { HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDINGS, QUEUE } from '../config/balance.js';
 import { t, onLangChange } from '../core/i18n.js';
+import { fmtWait } from '../ui/kit.js';
 import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
 
 const COL_LIFT = '#4a86e8';
@@ -775,13 +776,13 @@ export class NetworkMarkers {
 
 // ------------------------------------------------------------------ queue labels (DOM, positioned every frame)
 const QL_KEY = 'peakside.queueLabels';
-const QL_GREEN = 20, QL_ORANGE = 60;   // estimated wait thresholds (sim seconds)
+const QL_GREEN = QUEUE.GREEN, QL_ORANGE = QUEUE.ORANGE;   // estimated wait thresholds (sim seconds)
 const QL_FAR = 900;                    // camera distance beyond which only red labels stay visible
 const QL_COLORS = { green: '#3f9a68', orange: '#d98a1f', red: '#d94c4a' };
 
 /**
  * Floating label above each lift bottom station: queue length + estimated wait, coloured by wait
- * (< 20 s green, < 60 s orange, else red). Texts refresh <= 2x/s, positions every frame.
+ * (< QUEUE.GREEN green, < QUEUE.ORANGE orange, else red; shown as "N · ≈ X min"). Texts refresh <= 2x/s, positions every frame.
  * Hidden when the camera is far away (red ones stay), toggled from the toolbar ("Files").
  */
 export class QueueLabels {
@@ -846,9 +847,8 @@ export class QueueLabels {
       const cls = wait < QL_GREEN ? 'green' : wait < QL_ORANGE ? 'orange' : 'red';
       it.red = cls === 'red';
       it.off = l.open === false;
-      const secs = Math.round(wait);
-      const text = `${n} · ${secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`}`;
-      if (text !== it.text) { it.text = text; it.el.textContent = text; it.el.title = t('lift.queue.label', { name: l.name, n, wait: secs }); }
+      const text = `${n} · ${fmtWait(wait)}`;
+      if (text !== it.text) { it.text = text; it.el.textContent = text; it.el.title = t('lift.queue.label', { name: l.name, n, wait: fmtWait(wait) }); }
       if (cls !== it.cls) { it.cls = cls; it.el.style.background = QL_COLORS[cls]; }
     }
     for (const [id, it] of this.items) if (!seen.has(id)) { it.el.remove(); this.items.delete(id); }

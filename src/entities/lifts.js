@@ -8,8 +8,9 @@
 //        queueEnterTime, waitTime, rideLiftId, rideStart, rideTime, rideSeat
 //   positionAt(liftId, d, out, seat) places a rider; d = (simTime - rideStart) * speed, i.e. d/length = elapsed/rideTime.
 import * as THREE from 'three';
-import { LIFTS, LIFT_ORDER, LIFT_TREE_CORRIDOR, PISTE, BUILDINGS } from '../config/balance.js';
-import { t } from '../core/i18n.js';
+import { LIFTS, LIFT_ORDER, LIFT_TREE_CORRIDOR, PISTE, BUILDINGS, QUEUE, CHOICE, TIME, DEMAND } from '../config/balance.js';
+import { t, hasKey } from '../core/i18n.js';
+import { dayLiftStats } from '../core/state.js';
 import { ensureUndo } from '../core/undo.js';
 import { fmtMoney } from '../ui/dom.js';
 import { liftBottomLink, pistesServedAt } from './networkMarkers.js';
@@ -22,8 +23,9 @@ const SEAT_W = 0.78;       // lateral spacing between seats (m)
 const MAP_MARGIN = 3;
 const STATION_PISTE_R = 10;     // a piste may not come closer than this to a station (centre to centre)
 const CONNECT_R = 14;           // a piste end / lift station closer than this counts as an intentional connection
-const SAT_WAIT = 90;            // estimated wait (sim s) above which a lift is "saturated"
-const SAT_TIME = 20;            // ... for this many sim seconds before the player is warned
+// saturation warning: QUEUE.SAT_WAIT (estimated wait, s-sim) held for QUEUE.SAT_TIME s-sim (config/balance.js)
+const MIN_PER_S = (TIME.DAY_END_MIN - TIME.DAY_START_MIN) / TIME.DAY_SECONDS; // game minutes per sim second
+const OPEN_SECONDS = (TIME.LAST_RIDE_MIN - TIME.LIFTS_OPEN_MIN) / MIN_PER_S; // boarding window per day (s-sim)
 
 const PALETTE = [0xe05a5a, 0x4a86e8, 0xf0a04a, 0x5cb85c, 0xb07cd6, 0xe8c84a, 0x4fb8c4, 0xe879a6];
 const C = {
@@ -238,7 +240,16 @@ export class LiftSystem {
   }
 
   _resetStats() {
-    for (const rt of this.rt.values()) { rt.ridesToday = 0; rt.waitSum = 0; rt.waitCount = 0; }
+    for (const rt of this.rt.values()) {
+      rt.ridesToday = 0; rt.waitSum = 0; rt.waitCount = 0;
+      rt.hourWait.fill(0); rt.hourN.fill(0); rt.ridesByLevel.fill(0);
+      rt.balks = 0; rt.switches = 0; rt.abandons = 0; rt.peakQueue = 0; rt.missedReturns = 0;
+    }
+  }
+
+  /** copy the per-day queue statistics of a runtime being replaced (upgrade / move) */
+  _keepStats(rt, old) {
+    for (const k of ['ridesToday', 'waitSum', 'waitCount', 'waitEma', 'hourWait', 'hourN', 'ridesByLevel', 'balks', 'switches', 'abandons', 'peakQueue', 'missedReturns', 'alertKey', 'satT']) rt[k] = old[k];
   }
 
   // ------------------------------------------------------------------ profile (terrain sampling, cable, pylons)
@@ -587,7 +598,7 @@ export class LiftSystem {
     const rt = this._addRuntime(rec);
     if (!rt) return;
     rt.queue = queue; rt.riders = riders;
-    if (old) { rt.ridesToday = old.ridesToday; rt.waitSum = old.waitSum; rt.waitCount = old.waitCount; rt.clockT = old.clockT; rt.lastK = Math.floor(rt.clockT / rt.interval); rt.satT = old.satT; rt.alertKey = old.alertKey; }
+    if (old) { this._keepStats(rt, old); rt.clockT = old.clockT; rt.lastK = Math.floor(rt.clockT / rt.interval); }
     riders.forEach((s, i) => {
       const f = frac[i];
       s.rideTime = rt.rideTime;
@@ -661,7 +672,7 @@ export class LiftSystem {
     }
     rec.a = { x: a.x, z: a.z }; rec.b = { x: b.x, z: b.z };
     const rt = this._addRuntime(rec);
-    if (rt && old) { rt.ridesToday = old.ridesToday; rt.waitSum = old.waitSum; rt.waitCount = old.waitCount; rt.alertKey = old.alertKey; }
+    if (rt && old) this._keepStats(rt, old);
     this._layoutInstances();
     if (released.length) g.skiers?.onLiftRemoved?.(rec.id, released);
   }
@@ -687,6 +698,11 @@ export class LiftSystem {
       ground: !!G.ground, oneWay: !!G.oneWay, style: G.style, drop: G.drop, sep: G.sep, upLat: G.sep / 2,
       ax: rec.a.x, az: rec.a.z, bx: rec.b.x, bz: rec.b.z,
       queue: [], riders: [], ridesToday: 0, waitSum: 0, waitCount: 0,
+      // lift model (docs/LIFT_MODEL.md §3.4), runtime only, reset every day: wait moving average (s-sim, tau
+      // QUEUE.EMA_TAU), average wait per clock hour (index 0 = 8:00 .. 8 = 16:00) + boardings per hour, rides by
+      // skier level, skiers turned away / switching to another line / giving up, longest queue, missed returns
+      waitEma: 0, hourWait: new Float32Array(9), hourN: new Int32Array(9), ridesByLevel: new Int32Array(4),
+      balks: 0, switches: 0, abandons: 0, peakQueue: 0, missedReturns: 0, satT: 0, alertKey: '',
       clockT: 0, lastK: 0, running: false, dirty: true, instBase: 0,
       color: new THREE.Color(PALETTE[rec.id % PALETTE.length]),
       group: null,
@@ -759,6 +775,48 @@ export class LiftSystem {
 
   queueIndex(liftId, skier) { const rt = this.rt.get(liftId); return rt ? rt.queue.indexOf(skier) : -1; }
   queueLength(liftId) { const rt = this.rt.get(liftId); return rt ? rt.queue.length : 0; }
+
+  /** wait left (s-sim) for a skier already in the line: position / throughput (-1 when not queued) */
+  remainingWait(liftId, skier) {
+    const rt = this.rt.get(liftId);
+    if (!rt) return -1;
+    const i = rt.queue.indexOf(skier);
+    return i < 0 ? -1 : i / rt.throughput;
+  }
+
+  /** a skier looked at the line and went elsewhere ("refoulé") */
+  noteBalk(liftId) {
+    const rt = this.rt.get(liftId);
+    if (rt) rt.balks++;
+    dayLiftStats(this.game.state).balks++;
+  }
+
+  /** a skier left this line for a parallel lift */
+  noteSwitch(liftId) { const rt = this.rt.get(liftId); if (rt) rt.switches++; }
+
+  /** a skier gave up waiting in this line */
+  noteAbandon(liftId) { const rt = this.rt.get(liftId); if (rt) rt.abandons++; }
+
+  /** a skier missed the way back to his village because of this lift (bottleneck) */
+  noteMissedReturn(liftId) { const rt = this.rt.get(liftId); if (rt) rt.missedReturns++; }
+
+  /**
+   * "Comfortable capacity" of the resort (LIFT_MODEL §3.7): visitors per day the lifts carry without long lines =
+   * sum of throughput x boarding window x 0.8 / rides per visitor, over the open lifts that are useful to someone
+   * (a skiable way down for at least one level).
+   * @returns {number} skiers / day
+   */
+  comfortCapacity() {
+    const gr = this.game.graph;
+    let sum = 0;
+    for (const rt of this.rt.values()) {
+      if (rt.rec.open === false) continue;
+      const v = gr?.liftValue?.(rt.id);
+      if (v && !(v.vSki[0] > 0 || v.vSki[1] > 0 || v.vSki[2] > 0 || v.vSki[3] > 0)) continue;
+      sum += rt.throughput;
+    }
+    return Math.round(sum * OPEN_SECONDS * 0.8 / Math.max(0.5, DEMAND.ESTIMATED_RIDES_PER_VISITOR));
+  }
 
   /** expected wait in sim seconds for a skier joining now (queue length / throughput) */
   estimatedWait(liftId) {
@@ -848,9 +906,15 @@ export class LiftSystem {
     const weather = g.weather;
     const skiers = g.skiers;
     let touched = 0;
+    const kEma = simDt > 0 ? 1 - Math.exp(-simDt / QUEUE.EMA_TAU) : 0;
     for (const rt of this.rt.values()) {
       const open = rt.rec.open !== false;
       rt.open = open;
+      if (kEma > 0) {
+        const ql = rt.queue.length;
+        rt.waitEma += (ql / rt.throughput - rt.waitEma) * kEma;
+        if (ql > rt.peakQueue) rt.peakQueue = ql;
+      }
       // prune finished riders (FIFO: same ride time for everybody)
       while (rt.riders.length && rt.riders[0].rideUntil < this.simTime) rt.riders.shift();
       const wind = weather?.windClosed?.(rt.type);
@@ -869,6 +933,14 @@ export class LiftSystem {
         touched |= 1 << STYLE_KEYS.indexOf(rt.style);
       }
     }
+    // live route costs (ride + average wait) every QUEUE.ROUTE_REFRESH s-sim (sim clock: deterministic)
+    if (simDt > 0) {
+      this._routeT = (this._routeT || 0) + simDt;
+      if (this._routeT >= QUEUE.ROUTE_REFRESH) {
+        this._routeT = 0;
+        g.graph?.refreshLiftCosts?.(this._waitOf || (this._waitOf = (id) => { const r = this.rt.get(id); return r ? r.waitEma : 0; }));
+      }
+    }
     if (touched) {
       for (let i = 0; i < STYLE_KEYS.length; i++) {
         if (touched & (1 << i)) { const s = this.styles[STYLE_KEYS[i]]; if (s) s.mesh.instanceMatrix.needsUpdate = true; }
@@ -876,17 +948,28 @@ export class LiftSystem {
     }
   }
 
-  /** warn the player (once per lift per day) when a lift keeps an estimated wait above SAT_WAIT for SAT_TIME sim seconds */
+  /**
+   * Warn the player (once per lift per day) when a lift keeps an estimated wait above QUEUE.SAT_WAIT for QUEUE.SAT_TIME
+   * sim seconds. A critical lift (only door to a large part of the area, or the way back to a village) gets its own text.
+   */
   _checkSaturation(rt, simDt, operating) {
     const wait = rt.queue.length / rt.throughput;
-    if (operating && wait > SAT_WAIT) rt.satT = (rt.satT || 0) + simDt; else rt.satT = Math.max(0, (rt.satT || 0) - simDt);
-    if (rt.satT > SAT_TIME) {
+    if (operating && wait > QUEUE.SAT_WAIT) rt.satT = (rt.satT || 0) + simDt; else rt.satT = Math.max(0, (rt.satT || 0) - simDt);
+    if (rt.satT > QUEUE.SAT_TIME) {
       const tm = this.game.state.time;
       const key = `${tm.season}:${tm.day}`;
       if (rt.alertKey !== key) {
         rt.alertKey = key;
-        const ev = this.game.events;
-        ev.emit('toast', { text: t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad' });
+        const ev = this.game.events, gr = this.game.graph;
+        const val = gr?.liftValue?.(rt.id);
+        let text = null;
+        if (val && hasKey('lift.saturatedCritical')) {
+          let sector = '';
+          if (val.role === 'return' && val.returnHome >= 0) sector = gr.homeName(val.returnHome);
+          else if (val.unlockShare >= CHOICE.ACCESS_SHARE) sector = gr.sectorName(val.baseTop >= 0 && val.baseTop !== val.baseBottom ? val.baseTop : val.baseBottom);
+          if (sector) text = t('lift.saturatedCritical', { name: rt.rec.name, sector, n: rt.queue.length });
+        }
+        ev.emit('toast', { text: text || t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad' });
         ev.emit('sfx', { name: 'error-light' });
       }
     }
@@ -894,10 +977,16 @@ export class LiftSystem {
 
   _board(rt, skiers) {
     const n = Math.min(rt.def.seats, rt.queue.length);
+    const day = dayLiftStats(this.game.state);
+    const hr = Math.max(0, Math.min(8, Math.floor(this.game.state.time.minutes / 60) - 8));
     for (let i = 0; i < n; i++) {
       const sk = rt.queue.shift();
       const wait = this.simTime - (sk.queueEnterTime ?? this.simTime);
       rt.waitSum += wait; rt.waitCount++; rt.ridesToday++;
+      rt.hourWait[hr] += (wait - rt.hourWait[hr]) / ++rt.hourN[hr];
+      const lv = sk.level | 0;
+      if (lv >= 0 && lv < 4) rt.ridesByLevel[lv]++;
+      day.waitSum += wait; day.rides++;
       sk.waitTime = wait;
       sk.queueLiftId = null;
       sk.rideLiftId = rt.id;

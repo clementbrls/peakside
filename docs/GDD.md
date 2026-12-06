@@ -22,11 +22,23 @@ Vitesses : pause, x1, x2, x4. Pas de game over : si l'argent passe sous 0, déco
 | Val Mélèze | 2100 m | ~545 m | 230 k€ | 550/jour | 2 | Vallée principale (adret doux, ubac raide et rocheux, cirque sous la Pointe de Mélèze) + Combe d'Or et son hameau (Les Chalets d'Or) derrière la Crête d'Or |
 | Aiguille Blanche | 2900 m | ~940 m | 420 k€ | 1300/jour | 3 | Massif skiable sur trois faces (Grande Combe → La Chapelle, Vallon → Les Granges, face nord et glacier → L'Envers), col de l'Envers, couloirs et barres ; sommet en 2–3 remontées enchaînées |
 | Les Trois Hameaux | 2900 m | ~800 m | 480 k€ | 1500/jour | 3 | Trois vallées autour du Roc des Trois (Saint-Ours, Le Villard, Les Arolles), à relier par le Col du Villard et le Plan du Roc |
+| Vallée inconnue | 3600 m | ~1250–1400 m | 170 k€ | 1100/jour | 2 | **Procédurale** (graine) : vallée basse boisée (Le Bourg) au sud, ressaut forestier de ~430–510 m, plateau enneigé (Le Plateau, départ), vallée principale avec combes, vallon latéral, crête sommitale ; **terrains à acheter** |
 
 Zonage voulu : vert autour des villages, bleu/rouge à mi-pente, rouge/noir et rochers près des sommets. Les grandes cartes se parcourent en enchaînant les remontées (limites de longueur et de dénivelé par type, `LIFTS` dans balance.js) : on monte un versant et on redescend sur une autre vallée / un autre village.
 
 Déblocage : Val Mélèze à ★2 sur Le Petit Bois, Les Trois Hameaux à ★2 et Aiguille Blanche à ★3 sur Val Mélèze. Option **Bac à sable** à la création (5 M€, tout débloqué).
 L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de pistes) de la carte : point d'arrivée et de départ des skieurs.
+
+### Vallée inconnue : carte procédurale et terrains à acheter
+
+- **Graine** (1–999 999) choisie au menu (champ + « Nouvelle graine »), stockée dans la sauvegarde (`state.mapSeed`) : même graine = même vallée (`src/world/procgen.js`, mêmes primitives que les cartes dessinées de `heightgen.js`). Changer le générateur = monter `terrainVersion`.
+- **Relief** : la vallée basse (Le Bourg, y = 0) longe le bord sud ; un ressaut boisé (~60 %) monte au plateau (Le Plateau, +430–510 m) où commence la partie ; au-dessus, vallée principale + 2–4 combes, replat, vallon latéral (80 %), crête avec 2–3 sommets, vallon arrière. Le Bourg se relie plus tard par une remontée d'accès (télésiège 4 places ★2, ou deux remontées enchaînées ; télécabine ★4).
+- **Terrains** (style Cities: Skylines) : grille 12 × 12 parcelles de 300 m. Au départ : 3 × 4 parcelles autour du Plateau (~900 × 1200 m). On achète une parcelle **voisine** de ses terrains (outil Terrains : grille + prix affichés, survol = parcelle en surbrillance + dénivelé disponible, clic = confirmation).
+- **Prix** = 18 k€ × (1 + 0,2 × parcelles déjà achetées) × intérêt, arrondi au k€ ; intérêt = 0,6 + dénivelé skiable / 260 m, borné 0,6–1,9 (dénivelé skiable : seule la partie au-dessus du plateau − 120 m compte, la vallée basse est bon marché). Payé comme une construction (catégorie « Constructions »).
+- **Étoiles** par distance au terrain de départ (anneaux) : 0, 0, ★1, ★2, ★2 (la vallée basse et Le Bourg), ★3 au-delà.
+- Hors de ses terrains : pistes, remontées, bâtiments, décor refusés (« Terrain pas encore acheté »), investisseurs aussi. Skieurs et graphe non concernés. Terrains non achetés assombris/désaturés, liseré clair autour des terrains possédés.
+- **Bac à sable** : tout est acheté. Autres cartes : pas de terrains (tout possédé), anciennes sauvegardes inchangées.
+- Repères (`tools/balance-sim.mjs`) : 2 premières parcelles pendant la saison 1, les parcelles ★2–★3 sont des objectifs de saisons 4–6 ; ★3 après 6 saisons pour le joueur scripté.
 
 ## 3. Pistes (tracé par points)
 
@@ -52,6 +64,13 @@ L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de p
 Les limites (longueur entre gares et dénivelé) obligent à enchaîner les remontées pour monter les grandes faces ; pendant la pose, l'aperçu affiche « longueur / max » et « dénivelé / max » et la gare amont s'arrête d'elle-même à la limite. Les valeurs de référence sont dans `src/config/balance.js` (LIFTS).
 
 Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longueur, pente, garde au sol, coût, arbres). Pylônes générés automatiquement. File d'attente visible en bas ; panneau info : file, attente moyenne, montées du jour, ouvrir/fermer, supprimer (remboursement 50 %).
+
+**Rôle et valeur d'une remontée** (modèle détaillé : `docs/LIFT_MODEL.md`). Chaque remontée reçoit, à chaque changement du réseau, une « carte de valeur » calculée sur le graphe :
+- **Plaisir par montée** `vSki` par niveau : dénivelé skiable compatible depuis le sommet (meilleure descente, pondérée par l'adéquation et la neige, + 12 % par piste différente, max 5). Une remontée dont le sommet n'a **aucune descente à un niveau** est un **piège** pour ce niveau (`trap`) : ces skieurs ne la prennent (presque) plus.
+- **Importance** : part du domaine (mètres de pistes compatibles, pondérés par niveau) accessible depuis les villages **uniquement** par elle.
+- **Rôle** : *Artère* (au départ d'un village, ≥ 25 % du domaine), *Retour → village* (seul chemin vers un village), *Liaison → secteur*, *Débutants*, *Boucle*. Les « secteurs » sont les bases (gares aval + villages reliés à pied), nommés d'après le village ou un lieu-dit de la carte.
+- **Files** : les skieurs voient la longueur de la file (pas le débit), renoncent si elle dépasse leur patience (comptés « refoulés »), changent de file vers une remontée parallèle, abandonnent après leur patience et refont un choix (ils ne quittent plus la station). Une alerte « saturée » (attente estimée > ≈ 15 min pendant ≈ 5 min) devient « seule porte vers {secteur} » pour une remontée critique.
+- **Capacité confortable** = Σ débit × fenêtre d'ouverture × 0,8 / 2 tours par visiteur, sur les remontées utiles : à comparer aux visiteurs du jour.
 
 ## 5. Bâtiments & hébergements
 
@@ -81,6 +100,12 @@ Décorations (sapin, banc, lampadaire, bonhomme de neige, igloo, fanions) : bonu
 Chaque skieur : prénom, niveau (débutant 30 %, intermédiaire 40 %, confirmé 20 %, expert 10 %), budget, faim, froid, fatigue, humeur 0–100 (départ 65), couleur de tenue, et une liste de **pensées** (« Trop d'attente au Téléski des Sapins », « Super piste bleue ! », « J'ai faim et pas de resto ici »…). Cliquer un skieur ouvre sa fiche et la caméra peut le suivre.
 
 Comportement : Accueil → forfait (humeur selon prix vs prix juste) → location si besoin → cours si débutant et école → boucle { choisir une remontée/piste adaptée à son niveau, faire la queue, monter, skier } → manger/boire quand le besoin monte → rentrer quand fatigué ou à la fermeture. Choix pondérés par l'adéquation niveau/difficulté, la longueur des files, la nouveauté. Si bloqué (aucune sortie), il redescend à pied lentement (−15 humeur).
+
+**Choix des remontées : plaisir par minute** (LIFT_MODEL §3.3). Une remontée vaut `vSki / (2 × attente perçue + trajet + descente + 1,5 × marche)`, modulé par la nouveauté du secteur (explorateurs), le matin (on monte haut), l'habitude (remontée préférée), le confort et le bruit. Une piste vaut son adéquation × neige × ce qu'elle permet ensuite ; une piste qui finit en cul-de-sac pour le niveau est évitée. Profil tiré à l'arrivée : village d'origine, goût d'explorer, « grand débutant » (50 % des débutants : tapis d'abord, confiance +0,25 par tour de tapis, +0,15 par verte, +0,5 après un cours).
+
+**Retour au village** (§3.5) : chaque skieur doit rentrer à **son** village. Quand le chemin du retour passe par une remontée et prend (files comprises, +20 % + 25 s) le temps restant avant 16:30, il rentre (« Il faut rentrer à … »). Une remontée ou une piste dont on ne pourrait plus revenir à temps perd son attrait. S'il rate la dernière remontée, il prend la **navette** depuis le village le plus proche (−8 humeur, plainte nommant la remontée goulet de son retour, « Retours ratés » au rapport).
+
+**Temps ressenti** : 1 s-sim = 2,625 min d'horloge, mais les attentes sont affichées en « minutes ressenties » = s-sim × 0,25 (`fmtWait`) : vert < 5 min, orange < 15 min. La journée courte est un pilier : un skieur fait 1 à 2 tours par jour ; un aller-retour entre deux vallées ne tient pas dans une journée aux vitesses actuelles (voir LIFT_MODEL §6, `LIFT_SPEED_SCALE`).
 
 ## 7. Économie
 

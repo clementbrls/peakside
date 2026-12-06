@@ -29,6 +29,7 @@ const P = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M6 15l6-6 6 6"/>',
   home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
+  zones: '<path d="M12 3.5l8.5 4.3L12 12 3.5 7.8z"/><path d="M3.5 12l8.5 4.3 8.5-4.3"/><path d="M3.5 16.2L12 20.5l8.5-4.3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
 };
 
@@ -41,4 +42,43 @@ export function icon(name, size = 22) {
 /** filled star (for ratings) */
 export function starIcon(filled, size = 16) {
   return `<svg class="ico star ${filled ? 'on' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${P.star}</svg>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Item pictos for the toolbar drawer cards: 64x40 viewBox, same stroke style as the icons above,
+// a few flat low-poly fills. Colours come from CSS (.tb-art .rf roof / .wd wood / .fr fir / .sn snow / .gl glass).
+const G = '<path class="gd" d="M3 36.5h58"/>';
+const cableY = (y) => `<path d="M3 ${y}h58" class="cb"/>`;
+const chairArt = (n) => {
+  const w = n * 8 + 4, x0 = 32 - w / 2;
+  let heads = '';
+  for (let i = 0; i < n; i++) heads += `<circle cx="${x0 + 6 + i * 8}" cy="17.5" r="2.5" class="sn"/>`;
+  return `${cableY(6)}<path d="M32 6v7"/><path d="M${x0} 22.5h${w}"/><path d="M${x0} 22.5v-8M${x0} 26.5v-4"/>${heads}<path d="M6 6v30M58 6v30" class="py"/>`;
+};
+const house = (x, y, w, h, roofH, extra = '') =>
+  `<path d="M${x} ${y}h${w}v${h}h-${w}z" class="wd"/><path d="M${x - 2.5} ${y}L${x + w / 2} ${y - roofH}L${x + w + 2.5} ${y}z" class="rf"/>${extra}`;
+const ART = {
+  carpet: `${G}<path d="M6 33.5l44-12.5v4.5L6 38z" class="wd"/><path d="M8 33.5l42-12" opacity=".5"/><circle cx="40" cy="14.5" r="2.4" class="sn"/><path d="M40 17.5v4M37.5 21.5h5"/>`,
+  tbar: `${G}${cableY(6)}<path d="M10 6v30M54 6v30" class="py"/><path d="M32 6v15M25 21h14"/>`,
+  chair2: `${G}${chairArt(2)}`,
+  chair4: `${G}${chairArt(4)}`,
+  chair6: `${G}${chairArt(6)}`,
+  gondola: `${G}${cableY(6)}<path d="M32 6v6"/><path d="M23 12.5h18a2.5 2.5 0 0 1 2.5 2.5v10.5a2.5 2.5 0 0 1-2.5 2.5H23a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 1 2.5-2.5z" class="rf"/><path d="M24 17h16v6H24z" class="gl"/><path d="M32 17v6"/><path d="M8 6v30M56 6v30" class="py"/>`,
+  cafe: `${G}${house(20, 21, 24, 15.5, 9, '<path d="M28 36.5v-8h6v8" /><path d="M37 26.5h4" />')}<path d="M47 22c0-2 2-2 2-4M51 22c0-2 2-2 2-4" opacity=".55"/><path d="M45 28.5h8v3.5a4 4 0 0 1-4 4 4 4 0 0 1-4-4z" class="gl"/>`,
+  restaurant: `${G}${house(12, 19, 40, 17.5, 11, '<path d="M18 36.5v-7h6v7M40 24.5h6v6h-6zM29 24.5h6v6h-6z"/>')}<path d="M46 12V8h4v6" class="wd"/>`,
+  summitRestaurant: `<path d="M2 36.5l17-24 9 11 7-9 27 22z" class="sn"/><path d="M2 36.5h60"/>${house(30, 24, 22, 12.5, 8, '<path d="M37 36.5v-6h5v6M45 28h4"/>')}<path d="M18 12.5V4l7 2.5-7 2.5" class="rf"/>`,
+  rental: `${G}${house(14, 21, 28, 15.5, 9, '<path d="M24 36.5v-8h6v8"/>')}<path d="M47 36V13M52 36V15" /><path d="M45.5 13h3M50.5 15h3"/>`,
+  school: `${G}${house(14, 22, 32, 14.5, 9, '<path d="M22 36.5v-7h6v7M34 26.5h6v5h-6z"/>')}<path d="M50 36.5V9" /><path d="M50 9l9 3.5-9 3.5" class="rf"/>`,
+  fir: `${G}<path d="M32 4l10 12h-5l8 10H27l8-10h-5z" class="fr"/><path d="M32 26v10" />`.replace('M32 4l10 12h-5l8 10H27l8-10h-5z', 'M32 4l9 11h-4.5L45 26H19l8.5-11H23z'),
+  bench: `${G}<path d="M16 22h32M16 28.5h32" class="wd"/><path d="M18 22v-6M46 22v-6M16 16h32" class="wd"/><path d="M19 28.5v8M45 28.5v8"/>`,
+  lamp: `${G}<path d="M32 36.5V12"/><path d="M24 12h16l-2.5-6h-11z" class="gl"/><path d="M26 36.5h12" /><path d="M20 8l-3-2M44 8l3-2M32 3V1" opacity=".5"/>`,
+  snowman: `${G}<circle cx="32" cy="29" r="7.5" class="sn"/><circle cx="32" cy="16.5" r="5.5" class="sn"/><path d="M32 16.5l5 1.2" class="rf"/><path d="M28 12h8M29 12V8.5h6V12" class="wd"/><path d="M30 28.5v.01M34 28.5v.01"/>`,
+  igloo: `${G}<path d="M10 36.5a22 22 0 0 1 44 0z" class="sn"/><path d="M26 36.5v-6a6 6 0 0 1 12 0v6"/><path d="M14 28h8M42 28h8M20 20.5h6M38 20.5h6"/>`,
+  flags: `${G}<path d="M6 36.5V10M58 36.5V10"/><path d="M6 11c13 8 39 8 52 0" /><path d="M13 14.5l3 7 3-5.5zM25 17l3 7 3-6zM37 17.5l3 7 3-6zM48 15.5l3 7 3-5.5z" class="rf"/>`,
+};
+
+/** low-poly picto for a drawer card (lift / building / decoration id) */
+export function itemArt(id, h = 40) {
+  const body = ART[id] || '';
+  return `<svg class="tb-art-svg" width="${Math.round(h * 1.6)}" height="${h}" viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }

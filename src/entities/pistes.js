@@ -378,6 +378,16 @@ export class PisteSystem {
         }
       }
     }
+    // land not bought yet (maps with zones, src/sim/zones.js): red segments + reason below
+    let offLand = false;
+    if (g.zones && g.zones.enabled) {
+      for (let i = 0; i < n; i++) {
+        if (g.zones.ownedAt(poly[i * 3], poly[i * 3 + 2])) continue;
+        offLand = true;
+        if (i > 0) segBad[i - 1] = 1;
+        if (i < n - 1) segBad[i] = 1;
+      }
+    }
     res.segmentDifficulties = segD; res.segmentInvalid = segBad;
     res.analysis = an;
 
@@ -392,6 +402,7 @@ export class PisteSystem {
       if (!g.terrain.isInside(x, z, 3)) reason = 'piste.invalid.outside';
       else if (home.length && this._inHome(home, x, z)) reason = 'piste.invalid.home';
     }
+    if (!reason && offLand) reason = 'piste.invalid.land';
     if (!reason && an.length < PISTE.MIN_LENGTH) { reason = 'piste.invalid.tooShort'; params = { min: PISTE.MIN_LENGTH }; }
     if (!reason && an.minSlope < PISTE.MIN_DESCENT && an.maxClimb >= CLIMB_TOLERANCE) { reason = 'piste.invalid.uphill'; params = { pct: Math.round(-PISTE.MIN_DESCENT * 100) }; }
     if (!reason && rockHit) reason = 'piste.reason.rock';
@@ -877,6 +888,7 @@ export class PisteSystem {
    */
   _paint(it, p) {
     const rt = it.rt, n = rt.n, P = rt.polyline;
+    const SY = this.game.weather && this.game.weather.pisteSnowY && P && P.length >= 6 ? this.game.weather.pisteSnowY(rt) : null;
     const col = it.mesh.geometry.attributes.color;
     const arr = col.array;
     const q = Math.max(0, Math.min(1, p.quality == null ? 1 : p.quality));
@@ -889,7 +901,7 @@ export class PisteSystem {
     const c = _C.tmp;
     let qd = 0;
     for (let i = 0; i < n - 1; i++) {
-      const y = (P[i * 3 + 1] + P[i * 3 + 4]) * 0.5;
+      const y = SY ? (SY[i] + SY[i + 1]) * 0.5 : (P[i * 3 + 1] + P[i * 3 + 4]) * 0.5; // altitude + exposure
       const nat = naturalDepthAt(w, y);
       const depth = nat + extra;
       // share of the snow here that the resort made (machine snow / packing): only visible where it matters

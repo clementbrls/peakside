@@ -1,4 +1,4 @@
-// F4 — daily event card (top centre, under the HUD). Shows tomorrow's announced event (evening / night) or today's
+// F4 — daily event card (left column, stacked under the objective card so the centre of the screen stays free). Shows tomorrow's announced event (evening / night) or today's
 // running event: illustration, title, 2–3 lines, choice buttons, and while active a tiny goal / progress line.
 // Non-modal, can be minimised to a pill. Model: game.dailyEvents.describe() (src/sim/events.js).
 // Self-contained: polls a few times per second and cleans itself up when the UI root goes away.
@@ -148,11 +148,15 @@ export class EventCard {
     this._barEl.style.width = `${Math.round(g.frac * 100)}%`;
   }
 
-  /** keeps the toasts (same top-centre column) below the card */
+  /** stacks the card under the objective card (left column), following its height as it folds / changes */
   _sync() {
     this.parent.classList.add('has-event');
-    const h = this.root.offsetHeight || 0;
-    this.parent.style.setProperty('--ev-h', `${h}px`);
+    const obj = this.parent.querySelector('.obj-card');
+    let top = 64;
+    if (obj && obj.offsetParent) {
+      top = Math.round(obj.getBoundingClientRect().bottom - this.parent.getBoundingClientRect().top + 8);
+    }
+    if (this._top !== top) { this._top = top; this.root.style.setProperty('--ev-top', `${top}px`); }
   }
 
   dispose() {

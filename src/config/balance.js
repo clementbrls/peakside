@@ -62,13 +62,15 @@ export const PISTE = {
 // Lift types. interval = seconds between carriers, seats per carrier.
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
 export const LIFTS = {
-  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0 },
-  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0 },
-  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6 },
-  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
-  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
-  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10 },
+  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
+  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
+  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
+  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
 };
+// download: skiers may ride it DOWN (top -> bottom) on the way home (valley access, closed valley runs): every
+// cable lift with seats (chairs, gondola), never a surface lift. See QUEUE.DOWN_* and docs/ARCHITECTURE.md.
 // maxLen = 3D length between stations, maxRise = vertical drop between them (m): big faces need lifts in a row.
 export const LIFT_ORDER = ['carpet', 'tbar', 'chair2', 'chair4', 'chair6', 'gondola'];
 export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost PISTE.COST_PER_TREE each)
@@ -138,6 +140,32 @@ export const SKIER = {
   WALK_SPEED: 3.2,
   STUCK_WALK_SPEED: 2.4,
 };
+
+// ---- Lift queues & lift choice (docs/LIFT_MODEL.md). All times in sim seconds (s-sim).
+// Waits are shown to the player as "felt minutes": minutes = s-sim x DISPLAY_MIN_PER_S (20 s -> 5 min, 60 s -> 15 min).
+export const QUEUE = {
+  DISPLAY_MIN_PER_S: 0.25, GREEN: 20, ORANGE: 60, ICON_ON: 40, ICON_OFF: 28, SAT_WAIT: 60, SAT_TIME: 20,
+  FREE_BASE: 8, FREE_RIDE: 0.12, PATIENCE_BASE: 40, PATIENCE_MIN: 15, PATIENCE_MAX: 150,
+  PATIENCE_LEVEL: [1.2, 1, 0.9, 0.85], PATIENCE_NO_ALT: 1.5, PATIENCE_RETURN: 2,
+  BAN_SECONDS: 40, FEDUP_ABANDONS: 2, FEDUP_CHANCE: 0.4,
+  SWITCH_EVERY: 2, SWITCH_RATIO: 1.6, SWITCH_MIN_LEFT: 15, PERCEIVE_LEN_W: 0.3, PERCEIVE_SIGMA: 0.25,
+  EMA_TAU: 20, ROUTE_REFRESH: 8,
+  // riding down (LIFTS[type].download): route cost = ride + down-line wait + DOWN_PENALTY s-sim (an open run home at
+  // the skier's level is preferred unless ~DOWN_PENALTY s longer); downloads keep boarding DOWN_GRACE_MIN game
+  // minutes after the last ride up ("last descent")
+  DOWN_PENALTY: 40, DOWN_GRACE_MIN: 45,
+};
+export const CHOICE = {
+  FIT_W: { 2: 1, 1: 0.7, 0: 0.25, '-1': -0.6 }, HARD_TOL: 60, VARIETY_STEP: 0.12, VARIETY_MAX: 5,
+  WALK_AV: 1.5, WAIT_AV: 2.0, COMFORT_RIDE: 0.08, RATE_REF: 1.5, SHARPNESS: 1.5, MIXED_LIFT: 0.35, TRAP: 0.02,
+  NOVEL_TOP: 0.6, NEW_BASES: 0.3, FAV: 0.5, REPEAT_EXPLORER: 0.3, NOISE: [0.75, 1.25],
+  MORNING_END: 630, MORNING_UP: 0.3, RETURN_FROM: 840, RETURN_MARGIN: 25, RETURN_MARGIN_PCT: 0.2,
+  FIRST_TIMERS: 0.5, CARPET_BOOST: 4, CONF_CARPET: 0.25, CONF_GREEN: 0.15, CONF_LESSON: 0.5,
+  LUNCH: { from: 705, to: 795, hunger: 1.8 }, SHUTTLE_MOOD: -8, ACCESS_SHARE: 0.25,
+  PLAN_NO_WAY_BACK: 0.01, // lift-model addition: weight x of a top from which the way home (needs a lift) can no longer fit before 16:30
+};
+/** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
+export function waitMinutes(s) { return Math.max(0, Math.round((s || 0) * QUEUE.DISPLAY_MIN_PER_S)); }
 
 // Fit of a piste difficulty (0 green..3 black) for a skier level (0..3). Used for choice weights and mood.
 // value: 2 = great, 1 = ok, 0 = too easy (boring), -1 = too hard, -2 = way too hard
@@ -246,6 +274,10 @@ export const WEATHER = {
   SETTLE_ABOVE_CM: 40, SETTLE_PER_DAY: 0.05, // deep snowpack settles (share of the depth above SETTLE_ABOVE_CM)
   MAX_DEPTH_CM: 300,
   SNOW_BAND_M: 25,             // altitude step of the snow profile (m)
+  // Exposure (src/sim/snow.js aspectShift): a shady north face keeps its snow like a slope ASPECT_NORTH_M higher, a sunny
+  // south face (+z, where the sun is at noon) loses it like a slope ASPECT_SOUTH_M lower. Scaled by steepness (none on
+  // flat ground, full from ASPECT_FULL_SLOPE rise/run). Kept mild on purpose: a south face is a challenge, not a trap.
+  ASPECT_NORTH_M: 70, ASPECT_SOUTH_M: 40, ASPECT_FULL_SLOPE: 0.35,
   NIGHT_COOLING: 5,            // nights are this much colder than the day (snowmaking runs at night)
   MACHINE_MELT_FACTOR: 0.6,    // machine snow (denser) melts slower once the natural snow under it is gone
   FORECAST_DAYS: 3,

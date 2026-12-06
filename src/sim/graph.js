@@ -13,13 +13,18 @@
 //   WALK_MAX_RISE. A piste works when its start is reachable from a village and its end leads back to one.
 import {
   PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE,
+  CHOICE, LEVEL_MIX,
 } from '../config/balance.js';
+import { t } from '../core/i18n.js';
 
+const LEVEL_LIMITED = FIT.map((row) => row.some((f) => f < 0)); // levels for which some difficulty is "too hard"
 const MERGE_DIST = 6;          // piste/lift end points closer than this share one node
 const END_SNAP = 12;           // a junction within this arc distance of a piste end snaps to that end
 const MAX_WALK_RISE = WALK_MAX_RISE; // walk links never climb more than this
 const SKI_AVG = PISTE.SKI_SPEED[1] * 0.9;
-const LIFT_QUEUE_COST = 20;    // assumed average wait (s) in route costs
+const BASE_WALK = 160;         // lift bottoms / villages linked on foot within this (m, summed walk links) form one base area
+const ALT_DIST = 150;          // a lift whose bottom is this close (same base area) may be a "parallel" alternative
+const MAX_HOMES = 16;          // village bitmasks (returnFor) are 16-bit
 const KINDS = ['home', 'food', 'cafe', 'rental', 'school'];
 export const INF = 1e9;
 
@@ -106,6 +111,21 @@ export class Graph {
     this._offs = [];
     this._heap = new Heap();
     for (const k of KINDS) this._routes[k] = { dist: new Float32Array(0), next: new Int32Array(0) };
+    // lift model (docs/LIFT_MODEL.md §3.1): per node x level descent values, base areas ("sectors"), per-village routes
+    this._yOrder = new Int32Array(0);
+    this._vDown = new Float32Array(0);   // N x 4: best compatible skiable vertical (weighted) downhill from a node
+    this._tDown = new Float32Array(0);   // N x 4: time (s-sim) of that descent
+    this._exit = new Uint8Array(0);      // N x 4: a compatible descent reaches a base (lift bottom / village)
+    this._sector = new Int32Array(0);    // N: base area reached downhill at the least cost (-1: none)
+    this._isBase = new Uint8Array(0);    // N: topology base (lift bottom or village)
+    /** @type {Array<{id:number,homeIdx:number,x:number,z:number,nameKey:string|null,lift:number,liftIds:number[],name:string}>} */
+    this.sectors = [];
+    this._routesHome = [];   // per village index: {dist, next} (live costs: ride + waitEma)
+    this._routesHomeDay = []; // per village index: same with every running lift usable (ignores the 16:30 stop)
+    this._routesHomeL = [];   // [h * 4 + L]: way home on pistes compatible with level L (LIFT_MODEL §3.5)
+    this._eLvl = new Uint8Array(0); // per edge: levels allowed on the level-aware ways home
+    this.vSkiMax = [0, 0, 0, 0];
+    this._valScratch = null;
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -137,13 +157,18 @@ export class Graph {
   /** @returns {number[]} edge indices leaving a node */
   outgoing(nodeId) { this._flush(); return this.out[nodeId] || EMPTY; }
 
-  /** FIT value (-2..2) of the best piste reachable downhill from the lift's top, for a skier level */
+  /**
+   * Legacy facade (LIFT_MODEL step 0): FIT value (-2..2) of the best piste reachable downhill from the lift's top
+   * through pistes COMPATIBLE with the level (a red top above a green is no longer "green"); -2 when the top has no
+   * compatible way down to a lift / village for that level (trap).
+   */
   liftFitness(edge, level) {
     const e = typeof edge === 'number' ? this.edges[edge] : edge;
-    if (!e || !e.mask) return -2;
-    const row = FIT[Math.max(0, Math.min(3, level | 0))];
+    const L = Math.max(0, Math.min(3, level | 0));
+    if (!e || !e.val || e.val.trap[L] || !e.maskL) return -2;
+    const row = FIT[L], m = e.maskL[L];
     let best = -2;
-    for (let d = 0; d < 4; d++) if ((e.mask & (1 << d)) && row[d] > best) best = row[d];
+    for (let d = 0; d < 4; d++) if ((m & (1 << d)) && row[d] > best) best = row[d];
     return best;
   }
 
@@ -428,10 +453,10 @@ export class Graph {
       }
     }
 
-    // --- lift edges
+    // --- lift edges (cost = ride + current average wait, refreshed by refreshLiftCosts)
     for (const { l, rt, a, b } of liftInfos) {
-      const cost = rt.rideTime + LIFT_QUEUE_COST;
-      const ei = this._addEdge('lift', this._find(a), this._find(b), rt.length, cost, { liftId: l.id });
+      const cost = rt.rideTime + (rt.waitEma || 0);
+      const ei = this._addEdge('lift', this._find(a), this._find(b), rt.length, cost, { liftId: l.id, ride: rt.rideTime, runs: true, val: null, maskL: [0, 0, 0, 0] });
       this._liftEdge.set(l.id, ei);
     }
 
@@ -445,7 +470,7 @@ export class Graph {
         const len = c1.s - c0.s;
         if (len < 3 || from === to) continue;
         const ei = this._addEdge('piste', from, to, len, len / SKI_AVG, {
-          pisteId: info.p.id, s0: c0.s, s1: c1.s, difficulty: info.rt.difficulty | 0,
+          pisteId: info.p.id, s0: c0.s, s1: c1.s, difficulty: info.rt.difficulty | 0, pLen: info.rt.length,
         });
         list.push(ei);
       }
@@ -500,6 +525,12 @@ export class Graph {
     }
 
     void terrain;
+    // nodes sorted by altitude (descent DP of the lift model)
+    const ord = [];
+    for (const n of this.nodes) if (!n.dead) ord.push(n.id);
+    ord.sort((p, q) => this.nodes[p].y - this.nodes[q].y);
+    this._yOrder = Int32Array.from(ord);
+    this._computeSectors();
     this._computeDynamic();
   }
 
@@ -522,7 +553,9 @@ export class Graph {
         e.served = lOpen.get(e.liftId) !== false;
         const rt = g.lifts.getRuntime(e.liftId);
         const windy = !!(rt && wind && wind.windClosed && wind.windClosed(rt.type));
-        e.usable = e.served && !windy && !liftsDone;
+        e.runs = e.served && !windy;          // operating today (ignores the 16:30 stop): lift values use this
+        e.usable = e.runs && !liftsDone;
+        if (rt) { e.ride = rt.rideTime; e.cost = rt.rideTime + (rt.waitEma || 0); }
       } else { e.served = true; e.usable = true; }
     }
 
@@ -567,28 +600,31 @@ export class Graph {
     }
     this._connLen = cl;
 
-    // lift masks: pistes reachable downhill from each top (no lifts, home not crossed)
-    const seenN = new Int32Array(nodes.length).fill(-1);
-    for (const e of edges) {
-      if (e.kind !== 'lift') continue;
-      let mask = 0;
-      const stack = [e.to];
-      seenN[e.to] = e.id;
-      let guard = 0;
-      while (stack.length && guard++ < 4000) {
-        const u = stack.pop();
-        for (const ei of this.out[u]) {
-          const f = edges[ei];
-          if (f.kind === 'lift') continue;
-          if (f.kind === 'piste') { if (f.usable) mask |= 1 << f.difficulty; }
-          else if (nodes[f.to].kind === 'home' || f.len > WALK_LINK_RADIUS) continue;
-          if (seenN[f.to] !== e.id) { seenN[f.to] = e.id; stack.push(f.to); }
-        }
+    // per edge: levels allowed on it for the level-aware ways home (pistes: compatible or short "too hard" bits)
+    if (this._eLvl.length !== edges.length) this._eLvl = new Uint8Array(edges.length);
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      let m = 15;
+      if (e.kind === 'piste') {
+        m = 0;
+        for (let L = 0; L < 4; L++) { const f = FIT[L][e.difficulty]; if (f >= 0 || (f === -1 && (e.pLen || e.len) <= CHOICE.HARD_TOL)) m |= 1 << L; }
       }
-      e.mask = mask;
+      this._eLvl[i] = m;
     }
+    // route tables (shared kinds + one per village)
+    this._routeTargets = this._targets();
+    this._runRoutes();
+    // the same "home" routes with every running lift usable: bottleneck of a missed return after 16:30
+    for (let h = 0; h < this.homeNodes.length; h++) {
+      this._routesHomeDay[h] = this._dijkstraInto([this.homeNodes[h]], this._routesHomeDay[h], 'runs');
+    }
+    this._routesHomeDay.length = this.homeNodes.length;
+    this._computeLiftValues();
+    this.version++;
+  }
 
-    // route tables
+  _targets() {
+    const st = this.game.state;
     const targets = { home: [], food: [], cafe: [], rental: [], school: [] };
     for (const h of this.homeNodes) targets.home.push(h);
     for (const b of st.buildings) {
@@ -600,29 +636,580 @@ export class Graph {
       else if (b.type === 'rental') targets.rental.push(n);
       else if (b.type === 'school') targets.school.push(n);
     }
-    for (const k of KINDS) this._routes[k] = this._dijkstra(targets[k]);
+    return targets;
   }
 
-  _dijkstra(targets) {
+  _runRoutes() {
+    const tg = this._routeTargets || this._targets();
+    for (const k of KINDS) this._routes[k] = this._dijkstraInto(tg[k], this._routes[k]);
+    for (let h = 0; h < this.homeNodes.length; h++) this._routesHome[h] = this._dijkstraInto([this.homeNodes[h]], this._routesHome[h]);
+    this._routesHome.length = this.homeNodes.length;
+    if (this._eLvl.length === this.edges.length) {
+      // only levels with a "too hard" difficulty need their own table (FIT rows without negatives = any-level table)
+      for (let h = 0; h < this.homeNodes.length; h++) {
+        for (let L = 0; L < 4; L++) this._routesHomeL[h * 4 + L] = LEVEL_LIMITED[L] ? this._dijkstraInto([this.homeNodes[h]], this._routesHomeL[h * 4 + L], 'usable', L) : null;
+      }
+      this._routesHomeL.length = this.homeNodes.length * 4;
+    }
+  }
+
+  /**
+   * Live route costs (LIFT_MODEL §3.1 d): every lift edge costs ride + getWait(liftId) (s-sim), then the route tables
+   * (5 kinds + one per village) are recomputed in place. Lift values are not touched. Called by lifts.tick every
+   * QUEUE.ROUTE_REFRESH s-sim. Cheap (< 1 ms on ~2000 nodes).
+   * @param {(liftId:number)=>number} getWait
+   */
+  refreshLiftCosts(getWait) {
+    if (this._dirty || this._building || !this.edges.length) return;
+    for (const e of this.edges) if (e.kind === 'lift') e.cost = (e.ride || 0) + (getWait(e.liftId) || 0);
+    this._runRoutes();
+  }
+
+  _dijkstra(targets) { return this._dijkstraInto(targets, null); }
+
+  /**
+   * reverse Dijkstra into `out` (reused when the size matches). flag 'runs': running lifts count even after 16:30.
+   * level >= 0: only pistes compatible with that skier level (this._eLvl)
+   */
+  _dijkstraInto(targets, out, flag = 'usable', level = -1) {
     const N = this.nodes.length;
-    const dist = new Float32Array(N).fill(INF);
-    const next = new Int32Array(N).fill(-1);
+    const day = flag === 'runs';
+    if (!out || out.dist.length !== N) out = { dist: new Float32Array(N), next: new Int32Array(N) };
+    const dist = out.dist, next = out.next;
+    dist.fill(INF); next.fill(-1);
     const heap = this._heap;
     heap.clear();
     for (const t of targets) { dist[t] = 0; heap.push(0, t); }
     const edges = this.edges, inc = this.inc;
+    const lb = level >= 0 ? 1 << level : 0, eLvl = this._eLvl;
     while (heap.size) {
       const u = heap.popVal();
       const du = dist[u];
-      // lazy deletion: skip stale entries by re-checking via a visited trick
       for (const ei of inc[u]) {
         const e = edges[ei];
-        if (!e.usable) continue;
+        if (!(day && e.kind === 'lift' ? e.runs : e.usable)) continue;
+        if (lb && !(eLvl[ei] & lb)) continue;
         const nd = du + e.cost;
         if (nd < dist[e.from]) { dist[e.from] = nd; next[e.from] = ei; heap.push(nd, e.from); }
       }
     }
-    return { dist, next };
+    return out;
+  }
+
+  // ------------------------------------------------------------------ lift model: base areas (topology only)
+  /**
+   * Base areas ("sectors", LIFT_MODEL §3.1 c): lift bottoms and villages linked on foot (<= BASE_WALK m of walk links)
+   * form one base area; every node gets the base area it reaches downhill (pistes + walks) at the least cost.
+   * Names: the village it contains, else the nearest named place of the map (`map.areas`), else "<longest lift> area".
+   */
+  _computeSectors() {
+    const nodes = this.nodes, edges = this.edges, N = nodes.length;
+    const isBase = new Uint8Array(N);
+    for (const h of this.homeNodes) isBase[h] = 1;
+    for (const e of edges) if (e.kind === 'lift') isBase[e.from] = 1;
+    this._isBase = isBase;
+    // union-find of bases linked on foot
+    const par = new Int32Array(N);
+    for (let i = 0; i < N; i++) par[i] = i;
+    const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const unite = (x, y) => { const ra = find(x), rb = find(y); if (ra !== rb) par[rb] = ra; };
+    for (let b = 0; b < N; b++) {
+      if (!isBase[b]) continue;
+      for (const e1 of this.out[b]) {          // at most two walk links, BASE_WALK metres in all
+        const w1 = edges[e1];
+        if (w1.kind !== 'walk' || w1.len > BASE_WALK) continue;
+        if (isBase[w1.to]) unite(b, w1.to);
+        for (const e2 of this.out[w1.to]) {
+          const w2 = edges[e2];
+          if (w2.kind === 'walk' && isBase[w2.to] && w1.len + w2.len <= BASE_WALK) unite(b, w2.to);
+        }
+      }
+    }
+    // sector records
+    const sector = new Int32Array(N).fill(-1);
+    const sectors = [];
+    const idOf = new Map();
+    const graph = this;
+    for (let b = 0; b < N; b++) {
+      if (!isBase[b]) continue;
+      const r = find(b);
+      let id = idOf.get(r);
+      if (id === undefined) {
+        id = sectors.length; idOf.set(r, id);
+        sectors.push({
+          id, homeIdx: -1, x: 0, z: 0, n: 0, nameKey: null, lift: 0, liftLen: 0, liftIds: [],
+          get name() { return graph.sectorName(this.id); },
+        });
+      }
+      const s = sectors[id];
+      sector[b] = id;
+      s.x += nodes[b].x; s.z += nodes[b].z; s.n++;
+      const hi = this.homeNodes.indexOf(b);
+      if (hi >= 0 && (s.homeIdx < 0 || hi < s.homeIdx)) s.homeIdx = hi;
+    }
+    for (const s of sectors) { s.x /= Math.max(1, s.n); s.z /= Math.max(1, s.n); }
+    for (const e of edges) {
+      if (e.kind !== 'lift') continue;
+      const s = sectors[sector[e.from]];
+      if (!s) continue;
+      s.liftIds.push(e.liftId);
+      if (e.len > s.liftLen) { s.liftLen = e.len; s.lift = e.liftId; }
+    }
+    // every node -> base area reached downhill at the least cost (reverse multi-source Dijkstra on pistes + walks)
+    const dist = new Float32Array(N).fill(INF);
+    const heap = this._heap;
+    heap.clear();
+    for (let b = 0; b < N; b++) if (isBase[b]) { dist[b] = 0; heap.push(0, b); }
+    while (heap.size) {
+      const u = heap.popVal();
+      const du = dist[u];
+      for (const ei of this.inc[u]) {
+        const e = edges[ei];
+        if (e.kind === 'lift') continue;
+        const nd = du + e.cost;
+        if (nd < dist[e.from] && !isBase[e.from]) { dist[e.from] = nd; sector[e.from] = sector[u]; heap.push(nd, e.from); }
+      }
+    }
+    // names: villages first, then the named places of the map (each place names one area, nearest first)
+    const map = this.game.map || {};
+    const areas = Array.isArray(map.areas) ? map.areas : [];
+    const R = 0.3 * (map.size || 2000);
+    const pairs = [];
+    for (const s of sectors) {
+      if (s.homeIdx >= 0) continue;
+      for (let i = 0; i < areas.length; i++) {
+        const d = Math.hypot(areas[i].x - s.x, areas[i].z - s.z);
+        if (d <= R) pairs.push([d, s.id, i]);
+      }
+    }
+    pairs.sort((p, q) => p[0] - q[0]);
+    const usedArea = new Set();
+    for (const [, sid, ai] of pairs) {
+      const s = sectors[sid];
+      if (s.nameKey || usedArea.has(ai)) continue;
+      s.nameKey = areas[ai].nameKey; usedArea.add(ai);
+    }
+    this._sector = sector;
+    this.sectors = sectors;
+  }
+
+  // ------------------------------------------------------------------ lift model: values (LIFT_MODEL §3.1 a-b)
+  _scratch(N, E) {
+    let S = this._valScratch;
+    if (!S || S.N < N || S.E < E) {
+      const n = Math.max(N, 16) + 64, m = Math.max(E, 16) + 128;
+      S = this._valScratch = {
+        N: n, E: m,
+        eTo: new Int32Array(m), eFrom: new Int32Array(m), trav: new Uint8Array(m), eLen: new Float32Array(m),
+        piste: new Uint8Array(m), isLift: new Uint8Array(m), eDiff: new Uint8Array(m), ePid: new Int32Array(m),
+        gainL: new Float32Array(m * 4), timeL: new Float32Array(m * 4),
+        outS: new Int32Array(n + 1), outL: new Int32Array(m), incS: new Int32Array(n + 1), incL: new Int32Array(m),
+        stamp: new Int32Array(n), mask: new Uint16Array(n), mask2: new Uint16Array(n), done: new Uint16Array(n),
+        baseMask: new Uint16Array(n), stack: new Int32Array(n * 17 + 16), ahead: new Uint32Array(n * 4),
+        fwdH: new Uint16Array(n), backH: new Uint16Array(n), baseRun: new Uint8Array(n),
+        cur: 0,
+      };
+    }
+    return S;
+  }
+
+  /**
+   * Bit-parallel BFS (FIFO) over the CSR arrays: every bit of `rootBits[i]` spreads from roots[i] along edges whose
+   * `trav` has that bit (travAll: bit 4 = any level, spread to every bit). dir 0 = forward (out), 1 = backward (inc).
+   * Edge `skip` is excluded. Early stop: returns -1 as soon as node `watch` holds all of `watchBits` (nothing lost).
+   * `meters` (forward only): metres of piste edges leaving reached nodes, per bit (0..4).
+   * @returns {number} stamp of the reached nodes (S.stamp[n] === stamp, bits in mask[n]) or -1 (stopped early)
+   */
+  _bfsBits(S, N, roots, rootBits, dir, mask, skip, travAll, watch = -1, watchBits = 0, meters = null) {
+    const stamp = S.stamp, queue = S.stack, trav = S.trav, done = S.done, piste = S.piste, eLen = S.eLen;
+    const cur = ++S.cur;
+    const cap = queue.length;
+    let qh = 0, qt = 0;
+    if (meters) meters[0] = meters[1] = meters[2] = meters[3] = meters[4] = 0;
+    for (let i = 0; i < roots.length; i++) {
+      const r = roots[i];
+      if (r < 0) continue;
+      const b = rootBits[i];
+      if (stamp[r] !== cur) { stamp[r] = cur; mask[r] = 0; done[r] = 0; }
+      if ((mask[r] & b) !== b) { mask[r] |= b; if (qt < cap) queue[qt++] = r; }
+    }
+    if (watch >= 0 && stamp[watch] === cur && (mask[watch] & watchBits) === watchBits) return -1;
+    const S0 = dir ? S.incS : S.outS, L0 = dir ? S.incL : S.outL, other = dir ? S.eFrom : S.eTo;
+    while (qh < qt) {
+      const u = queue[qh++];
+      const nb = mask[u] & ~done[u];
+      if (!nb) continue;
+      done[u] |= nb;
+      for (let k = S0[u], k1 = S0[u + 1]; k < k1; k++) {
+        const ei = L0[k];
+        if (ei === skip) continue;
+        const tv = travAll ? (trav[ei] & 16 ? 0xffff : 0) : trav[ei];
+        const add = nb & tv;
+        if (!add) continue;
+        if (meters && piste[ei]) {
+          const l = eLen[ei];
+          if (add & 1) meters[0] += l; if (add & 2) meters[1] += l; if (add & 4) meters[2] += l; if (add & 8) meters[3] += l; if (add & 16) meters[4] += l;
+        }
+        const v = other[ei];
+        if (stamp[v] !== cur) { stamp[v] = cur; mask[v] = 0; done[v] = 0; }
+        const nw = add & ~mask[v];
+        if (nw) {
+          mask[v] |= nw;
+          if (v === watch && (mask[v] & watchBits) === watchBits) return -1;
+          if (qt < cap) queue[qt++] = v;
+        }
+      }
+    }
+    return cur;
+  }
+
+  _computeLiftValues() {
+    const g = this.game, st = g.state;
+    const nodes = this.nodes, edges = this.edges, N = nodes.length, E = edges.length;
+    const S = this._scratch(N, E);
+    const { eTo, eFrom, trav, eLen, piste, isLift, eDiff, ePid, gainL, timeL, outS, outL, incS, incL, baseRun } = S;
+    const TOL = CHOICE.HARD_TOL;
+    const FW = [CHOICE.FIT_W['-1'], CHOICE.FIT_W[0], CHOICE.FIT_W[1], CHOICE.FIT_W[2]]; // index f + 1
+    const quality = new Map();
+    for (const p of st.pistes) quality.set(p.id, p.quality == null ? 1 : p.quality);
+    const spd = [0, 1, 2, 3].map((L) => 1 / (PISTE.SKI_SPEED[L] * 0.8));
+    // --- flat edge arrays. trav bits 0..3 = traversable by level L (compatible piste / walk / running lift), bit 4 = any level
+    for (let i = 0; i < E; i++) {
+      const e = edges[i];
+      eTo[i] = e.to; eFrom[i] = e.from; eLen[i] = e.len; piste[i] = 0; isLift[i] = 0; eDiff[i] = 0; ePid[i] = 0;
+      let tv = 0;
+      if (e.kind === 'walk') {
+        tv = 31;
+        for (let L = 0; L < 4; L++) { gainL[i * 4 + L] = 0; timeL[i * 4 + L] = e.cost; }
+      } else if (e.kind === 'lift') { tv = e.runs ? 31 : 0; isLift[i] = 1; }
+      else if (e.usable) {
+        piste[i] = 1; eDiff[i] = e.difficulty; ePid[i] = e.pisteId;
+        tv = 16;
+        const drop = Math.max(0, -e.dy) * (0.7 + 0.3 * (quality.get(e.pisteId) ?? 1));
+        for (let L = 0; L < 4; L++) {
+          const f = FIT[L][e.difficulty];
+          if (f >= 0 || (f === -1 && (e.pLen || e.len) <= TOL)) {
+            tv |= 1 << L;
+            gainL[i * 4 + L] = drop * FW[f + 1];
+            timeL[i * 4 + L] = e.len * spd[L];
+          }
+        }
+      }
+      trav[i] = tv;
+    }
+    let k = 0;
+    for (let n = 0; n < N; n++) { outS[n] = k; for (const ei of this.out[n]) outL[k++] = ei; }
+    outS[N] = k; k = 0;
+    for (let n = 0; n < N; n++) { incS[n] = k; for (const ei of this.inc[n]) incL[k++] = ei; }
+    incS[N] = k;
+    // operating bases: villages + bottoms of running lifts
+    baseRun.fill(0, 0, N);
+    for (const h of this.homeNodes) baseRun[h] = 1;
+    for (const e of edges) if (e.kind === 'lift' && e.runs) baseRun[e.from] = 1;
+
+    // --- a) descent DP per level on nodes sorted by altitude (2 passes absorb small uphill walks)
+    if (this._vDown.length !== N * 4) { this._vDown = new Float32Array(N * 4); this._tDown = new Float32Array(N * 4); this._exit = new Uint8Array(N * 4); }
+    const vD = this._vDown, tD = this._tDown, ex = this._exit;
+    vD.fill(0); tD.fill(0); ex.fill(0);
+    const ahead = S.ahead, sectorOfN = this._sector, isBaseT = this._isBase;   // ahead: base areas reachable downhill (bits)
+    ahead.fill(0, 0, N * 4);
+    const ord = this._yOrder;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let oi = 0; oi < ord.length; oi++) {
+        const n = ord[oi];
+        if (n >= N) continue;
+        const isB = baseRun[n];
+        const own = isBaseT[n] && sectorOfN[n] >= 0 ? (1 << (sectorOfN[n] & 31)) : 0;
+        for (let L = 0; L < 4; L++) {
+          let best = isB ? 0 : -1e9, bestT = 0, ok = isB, ah = own;
+          const bit = 1 << L;
+          for (let q = outS[n], q1 = outS[n + 1]; q < q1; q++) {
+            const ei = outL[q];
+            if (!(trav[ei] & bit) || isLift[ei]) continue;
+            const ti = eTo[ei] * 4 + L;
+            ah |= ahead[ti];
+            if (!ex[ti]) continue;
+            ok = 1;
+            const v = gainL[ei * 4 + L] + vD[ti];
+            if (v > best) { best = v; bestT = timeL[ei * 4 + L] + tD[ti]; }
+          }
+          const ni = n * 4 + L;
+          ahead[ni] = ah;
+          ex[ni] = ok;
+          vD[ni] = best > 0 ? best : 0;
+          tD[ni] = ok ? bestT : 0;
+        }
+      }
+    }
+
+    // --- baselines: compatible meters reached from the villages (5 bits: levels + any)
+    const homes = this.homeNodes, H = Math.min(homes.length, MAX_HOMES);
+    const rootBits31 = homes.map(() => 31);
+    const D = [0, 0, 0, 0, 0], M = [0, 0, 0, 0, 0];
+    const curBase = this._bfsBits(S, N, homes, rootBits31, 0, S.mask, -1, false, -1, 0, D);
+    const reachedBase = S.baseMask;
+    for (let n = 0; n < N; n++) reachedBase[n] = S.stamp[n] === curBase ? S.mask[n] : 0;
+    // village bitmasks: forward reach from each village (fwdH) and backward "can get back to it" (backH), any level
+    const hBits = homes.slice(0, H).map((_, i) => 1 << i);
+    const homesH = homes.slice(0, H);
+    const fwdH = S.fwdH, backH = S.backH;
+    let c = this._bfsBits(S, N, homesH, hBits, 0, S.mask2, -1, true);
+    for (let n = 0; n < N; n++) fwdH[n] = S.stamp[n] === c ? S.mask2[n] : 0;
+    c = this._bfsBits(S, N, homesH, hBits, 1, S.mask2, -1, true);
+    for (let n = 0; n < N; n++) backH[n] = S.stamp[n] === c ? S.mask2[n] : 0;
+
+    // --- per lift
+    const sector = this._sector, isBaseTopo = this._isBase;
+    const pidMax = st.pistes.reduce((m, p) => Math.max(m, p.id | 0), 0) + 1;
+    if (!S.pStamp || S.pStamp.length < pidMax * 4) S.pStamp = new Int32Array(pidMax * 4 + 64);
+    const pStamp = S.pStamp;
+    const vMax = [0, 0, 0, 0];
+    const lifts = [];
+    for (let li = 0; li < E; li++) {
+      const e = edges[li];
+      if (e.kind !== 'lift') continue;
+      const top = e.to;
+      const val = {
+        vSki: [0, 0, 0, 0], tDown: [0, 0, 0, 0], nVar: [0, 0, 0, 0], trap: [true, true, true, true], unlock: [0, 0, 0, 0],
+        unlockLen: 0, unlockShare: 0, returnFor: 0, strand: 0,
+        baseBottom: sector[e.from] ?? -1, baseTop: top < sector.length ? sector[top] : -1,
+        alts: [], basesAhead: new Uint32Array(4), role: 'loop', roleTarget: null,
+        ahead1: [0, 0, 0, 0], vW: 0, anyMask: 0, isCarpet: g.lifts.getRuntime(e.liftId)?.type === 'carpet',
+      };
+      // basin of the top (descent, no lift, other bases not crossed): variety + difficulties
+      const cur = ++S.cur;
+      const stamp = S.stamp, mask = S.mask, stack = S.stack;
+      let sp = 0;
+      stamp[top] = cur; mask[top] = 31; stack[sp++] = top;
+      const maskL = e.maskL || (e.maskL = [0, 0, 0, 0]);
+      maskL[0] = maskL[1] = maskL[2] = maskL[3] = 0;
+      let anyMask = 0;
+      while (sp > 0) {
+        const u = stack[--sp];
+        if (u !== top && baseRun[u]) continue;
+        const mu = mask[u];
+        for (let q = outS[u], q1 = outS[u + 1]; q < q1; q++) {
+          const ei = outL[q];
+          if (isLift[ei]) continue;
+          const add = mu & trav[ei];
+          if (!add) continue;
+          if (piste[ei]) {
+            const d = 1 << eDiff[ei];
+            if (add & 16) anyMask |= d;
+            for (let L = 0; L < 4; L++) {
+              if (!(add & (1 << L))) continue;
+              maskL[L] |= d;
+              const ps = ePid[ei] * 4 + L;
+              if (ps < pStamp.length && pStamp[ps] !== cur) { pStamp[ps] = cur; val.nVar[L]++; }
+            }
+          }
+          const v = eTo[ei];
+          if (stamp[v] !== cur) { stamp[v] = cur; mask[v] = 0; }
+          const nw = add & ~mask[v];
+          if (nw) { mask[v] |= nw; if (sp < stack.length) stack[sp++] = v; }
+        }
+      }
+      e.mask = anyMask; val.anyMask = anyMask;
+      for (let L = 0; L < 4; L++) {
+        const ti = top * 4 + L;
+        val.trap[L] = !e.runs || !ex[ti];
+        val.tDown[L] = tD[ti];
+        const v = val.trap[L] ? 0 : vD[ti] * (1 + CHOICE.VARIETY_STEP * Math.min(CHOICE.VARIETY_MAX, Math.max(0, val.nVar[L] - 1)));
+        val.vSki[L] = Math.round(v);
+        if (v > vMax[L]) vMax[L] = v;
+        val.vW += LEVEL_MIX[L] * v;
+      }
+      for (let L = 0; L < 4; L++) val.ahead1[L] = ahead[top * 4 + L];
+      // unlock: compatible meters reachable from the villages only through this lift
+      if (e.runs && (reachedBase[e.from] & 16)) {
+        // stops early (nothing lost) as soon as the top is reached without this lift with every level it had
+        const cu = this._bfsBits(S, N, homes, rootBits31, 0, S.mask, li, false, top, reachedBase[top], M);
+        if (cu >= 0) {
+          let share = 0;
+          for (let L = 0; L < 4; L++) {
+            val.unlock[L] = Math.max(0, Math.round(D[L] - M[L]));
+            if (D[L] > 0) share += LEVEL_MIX[L] * val.unlock[L] / D[L];
+          }
+          val.unlockLen = Math.max(0, Math.round(D[4] - M[4]));
+          val.unlockShare = Math.max(0, Math.min(1, share));
+        }
+      }
+      // returnFor: places reached from village h that can no longer get back to h without this lift
+      if (e.runs && H > 0) {
+        // stops early when the bottom still gets back to every village it could (then the lift changes nothing)
+        const cb = this._bfsBits(S, N, homesH, hBits, 1, S.mask2, li, true, e.from, backH[e.from]);
+        let rf = 0;
+        const m2 = S.mask2;
+        if (cb >= 0) for (let n = 0; n < N; n++) {
+          const keep = S.stamp[n] === cb ? m2[n] : 0;
+          rf |= fwdH[n] & backH[n] & ~keep;
+        }
+        if (rf) {
+          let strand = 0;
+          for (let i = 0; i < E; i++) {
+            if (!piste[i]) continue;
+            const f = eFrom[i];
+            const keep = S.stamp[f] === cb ? m2[f] : 0;
+            if (fwdH[f] & backH[f] & ~keep) strand += eLen[i];
+          }
+          val.strand = Math.round(strand);
+        }
+        val.returnFor = rf;
+      }
+      e.val = val;
+      lifts.push(e);
+    }
+    this.vSkiMax = vMax;
+
+    // --- second pass: alternatives, bases ahead, role
+    const sectors = this.sectors;
+    for (const e of lifts) {
+      const val = e.val;
+      const a = nodes[e.from];
+      const cands = [];
+      for (const o of lifts) {
+        if (o === e || o.val.baseBottom !== val.baseBottom || val.baseBottom < 0) continue;
+        const b = nodes[o.from];
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d > ALT_DIST) continue;
+        if (val.isCarpet !== o.val.isCarpet) continue;   // a carpet is no alternative to a real lift (and back)
+        if (o.val.vW >= 0.7 * val.vW || (o.val.baseTop === val.baseTop && o.val.vW >= 0.4 * val.vW)) cands.push([d, o.liftId]);
+      }
+      cands.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      for (let i = 0; i < Math.min(3, cands.length); i++) val.alts.push(cands[i][1]);
+      for (let L = 0; L < 4; L++) {
+        let m = val.ahead1[L];
+        if (val.baseTop >= 0) m |= 1 << (val.baseTop & 31);
+        for (const o of lifts) {
+          if (o.val.trap[L] || o.val.baseBottom < 0) continue;
+          if (val.ahead1[L] & (1 << (o.val.baseBottom & 31))) m |= o.val.ahead1[L];
+        }
+        val.basesAhead[L] = m >>> 0;
+      }
+      // role (priority order)
+      const bottom = sectors[val.baseBottom];
+      const bottomHome = bottom ? bottom.homeIdx : -1;
+      let retH = -1;
+      for (let h = 0; h < H; h++) {
+        if (!(val.returnFor & (1 << h))) continue;
+        const hs = sector[homes[h]];
+        if (hs !== val.baseBottom) { retH = h; break; }
+      }
+      const rt = g.lifts.getRuntime(e.liftId);
+      if (bottomHome >= 0 && val.unlockShare >= CHOICE.ACCESS_SHARE) { val.role = 'access'; val.roleTarget = null; }
+      else if (retH >= 0) { val.role = 'return'; val.roleTarget = sector[homes[retH]] ?? null; val.returnHome = retH; }
+      else if (val.baseTop >= 0 && val.baseTop !== val.baseBottom) { val.role = 'link'; val.roleTarget = val.baseTop; }
+      else if ((rt && rt.type === 'carpet') || (!val.trap[0] && val.vSki[0] > 0 && !(val.anyMask & 12))) { val.role = 'beginner'; val.roleTarget = null; }
+      else { val.role = 'loop'; val.roleTarget = null; }
+    }
+  }
+
+  // ------------------------------------------------------------------ lift model: public queries
+  /**
+   * Value card of a lift (LIFT_MODEL §3.1 b), recomputed on every network / open / wind change (graph.version).
+   * @returns {null|{vSki:number[],tDown:number[],nVar:number[],trap:boolean[],unlock:number[],unlockLen:number,
+   *   unlockShare:number,returnFor:number,strand:number,baseBottom:number,baseTop:number,alts:number[],
+   *   basesAhead:Uint32Array,role:'access'|'return'|'link'|'beginner'|'loop',roleTarget:number|null}}
+   */
+  liftValue(liftId) {
+    this._flush();
+    const ei = this._liftEdge.get(liftId);
+    if (ei === undefined) return null;
+    return this.edges[ei].val || null;
+  }
+
+  /** base area of a node (-1 none) */
+  sectorOf(n) { return n >= 0 && n < this._sector.length ? this._sector[n] : -1; }
+
+  /** display name of a base area (follows the language) */
+  sectorName(id) {
+    const s = this.sectors[id];
+    if (!s) return '';
+    if (s.homeIdx >= 0) return this.homeName(s.homeIdx);
+    if (s.nameKey) return t(s.nameKey);
+    const l = this.game.state.lifts.find((x) => x.id === s.lift);
+    return t('map.area.sector', { name: l ? l.name : '?' });
+  }
+
+  /** display name of village index h (homeNodes order) */
+  homeName(h) {
+    const n = this.nodes[this.homeNodes[h]];
+    const b = n ? this.game.state.buildings.find((x) => x.id === n.ref) : null;
+    if (b && b.nameKey) return t(b.nameKey);
+    const m = this.game.map;
+    return m && m.nameKey ? t(m.nameKey) : t('piste.net.village');
+  }
+
+  /** village index of a home node (-1 if the node is not a village) */
+  homeIdxOfNode(n) { return n >= 0 ? this.homeNodes.indexOf(n) : -1; }
+
+  /** village a skier starting at `node` belongs to: the one with the shortest route, else the nearest (-1: no village) */
+  homeIndexOf(node) {
+    this._flush();
+    const H = this.homeNodes.length;
+    if (!H) return -1;
+    const direct = this.homeNodes.indexOf(node);
+    if (direct >= 0) return direct;
+    let best = -1, bd = INF * 0.5;
+    for (let h = 0; h < H; h++) {
+      const r = this._routesHome[h];
+      if (r && node >= 0 && node < r.dist.length && r.dist[node] < bd) { bd = r.dist[node]; best = h; }
+    }
+    if (best >= 0) return best;
+    const n = this.nodes[node];
+    if (!n) return 0;
+    return Math.max(0, this.homeNodes.indexOf(this.nearestHome(n.x, n.z)));
+  }
+
+  /**
+   * Route table to village h (live costs: ride + average wait). With a skier level L and his node: the way home on
+   * pistes compatible with L when there is one from that node, else the any-level table (he skis the hard one).
+   * Falls back to the multi-source table for an unknown village.
+   */
+  routeHome(h, L = -1, node = -1) {
+    this._flush();
+    if (L >= 0 && node >= 0 && h >= 0) {
+      const r = this._routesHomeL[h * 4 + L];
+      if (r && node < r.dist.length && r.dist[node] < INF * 0.5) return r;
+    }
+    return (h >= 0 && this._routesHome[h]) || this._routes.home;
+  }
+
+  /** descent value / exit flag of a node for a level (0 when unknown) */
+  vDownAt(n, L) { const i = n * 4 + L; return i >= 0 && i < this._vDown.length ? this._vDown[i] : 0; }
+  exitAt(n, L) { const i = n * 4 + L; return i >= 0 && i < this._exit.length ? this._exit[i] === 1 : false; }
+
+  /**
+   * The lift of the way back to village h from `node` (every running lift counted, even after 16:30) with the
+   * largest `getWait` (the bottleneck named when a skier misses the last lift home). 0 when there is none.
+   */
+  homeBottleneck(h, node, getWait) {
+    const r = this._routesHomeDay[h];
+    if (!r || node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return 0;
+    let n = node, best = 0, bw = -1, guard = 0;
+    while (guard++ < 400) {
+      const ei = r.next[n];
+      if (ei < 0) break;
+      const e = this.edges[ei];
+      if (e.kind === 'lift') { const w = getWait(e.liftId) || 0; if (w > bw) { bw = w; best = e.liftId; } }
+      n = e.to;
+    }
+    return best;
+  }
+
+  /** true when the route to village h from `node` (for skier level L, see routeHome) rides at least one lift */
+  homeRouteUsesLift(h, node, L = -1) {
+    const r = this.routeHome(h, L, node);
+    if (node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return false;
+    let n = node, guard = 0;
+    while (guard++ < 400) {
+      const ei = r.next[n];
+      if (ei < 0) return false;
+      const e = this.edges[ei];
+      if (e.kind === 'lift') return true;
+      n = e.to;
+    }
+    return false;
   }
 }
 

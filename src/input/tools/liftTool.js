@@ -4,7 +4,7 @@
 // When the terrain / rock refuses the line, the failing spot is shown (red ring + pole + red cable section).
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
 import * as THREE from 'three';
-import { LIFTS, PISTE } from '../../config/balance.js';
+import { LIFTS, PISTE, BUILDINGS } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
@@ -378,11 +378,10 @@ export class LiftTool {
     };
     for (const home of (g.state.buildings || [])) {
       if (home.type !== 'home') continue;
-      if (g.buildings?.doorPosition) {
-        const o = { x: home.x, y: 0, z: home.z };
-        g.buildings.doorPosition(home.id, o);
-        consider(o.x, o.z, 'home', home.id);
-      } else consider(home.x, home.z, 'home', home.id);
+      // the village door sits inside the home's footprint, where lifts.preview() refuses a station
+      // ("passe sur un bâtiment"): snap to the edge of the footprint on the cursor's side instead
+      const o = this._homeEdge(home, hit);
+      consider(o.x, o.z, 'home', home.id);
     }
     for (const p of g.state.pistes || []) {
       const rt = g.pistes?.getRuntime?.(p.id);
@@ -398,6 +397,22 @@ export class LiftTool {
       consider(rt.bx, rt.bz, 'liftTop', l.id);
     }
     return best;
+  }
+
+  /**
+   * Point just outside a village home's footprint (the rectangle lifts._hitsBuilding() tests, + a small margin),
+   * in the direction of `hit` from the home centre; in front of the door when the cursor is on the home itself.
+   */
+  _homeEdge(home, hit) {
+    const def = BUILDINGS.home;
+    const hw = def.w / 2 + 2 + 3, hd = def.d / 2 + 2 + 3;
+    const c = Math.cos(home.rot || 0), s = Math.sin(home.rot || 0);
+    const wx = hit.x - home.x, wz = hit.z - home.z;
+    let lx = c * wx - s * wz, lz = s * wx + c * wz; // home-local (same frame as lifts._hitsBuilding)
+    if (Math.hypot(lx, lz) < 1e-3) { lx = 0; lz = 1; }
+    const k = 1 / Math.max(Math.abs(lx) / hw, Math.abs(lz) / hd); // scale onto the rectangle's border
+    lx *= k; lz *= k;
+    return { x: home.x + c * lx + s * lz, z: home.z - s * lx + c * lz };
   }
 
   _order(p, q) {
@@ -418,7 +433,7 @@ export class LiftTool {
     this._lastEval = now;
     const tgt = this._clampTarget(this.a, p);
     const { bottom, top } = this._order(this.a, tgt);
-    const res = this.game.lifts.preview(this.type, bottom, top);
+    const res = this._landCheck(this.game.lifts.preview(this.type, bottom, top), bottom, top);
     this.prev = { res, bottom, top, clamped: tgt.clamped };
     this._drawGhost(bottom, top, res, tgt.clamped ? tgt : null, tgt.clamped ? p : null);
     this._refreshTip();
@@ -510,7 +525,7 @@ export class LiftTool {
     if (!this.pts) return;
     const tgt = this.held >= 0 && moved ? this._clampTarget(this.pts[1 - this.held], moved) : null;
     const pts = this.pts.map((p, i) => (i === this.held && tgt ? { x: tgt.x, z: tgt.z } : p));
-    const res = this.game.lifts.previewRelocate(this.editId, pts[0], pts[1]);
+    const res = this._landCheck(this.game.lifts.previewRelocate(this.editId, pts[0], pts[1]), pts[0], pts[1]);
     this.prev = { res, bottom: res.a || pts[0], top: res.b || pts[1], clamped: !!tgt?.clamped };
     this._drawGhost(this.prev.bottom, this.prev.top, res, tgt?.clamped ? tgt : null, tgt?.clamped ? moved : null);
     const terr = this.game.terrain;
@@ -560,6 +575,7 @@ export class LiftTool {
     const same = (rec) => rec && Math.hypot(rec.a.x - this.pts[0].x, rec.a.z - this.pts[0].z) < 0.5 && Math.hypot(rec.b.x - this.pts[1].x, rec.b.z - this.pts[1].z) < 0.5;
     const rec = (g.state.lifts || []).find((l) => l.id === id);
     if (!rec) { g.tools.activate('select'); return; }
+    if (!same(rec) && this._offLand(this.pts[0], this.pts[1])) return;
     if (same(rec) || (this.held < 0 && g.lifts.relocate(id, this.pts[0], this.pts[1]))) g.tools.activate('select');
   }
 
@@ -572,8 +588,33 @@ export class LiftTool {
     if (this.a && this.cand) this._build(this.cand);
   }
 
+  /**
+   * Land not bought yet (maps with zones, src/sim/zones.js): the whole line must be on owned land. Marks a preview
+   * result invalid (reason + the point where the line leaves the owned land); returns it.
+   */
+  _landCheck(res, a, b) {
+    const z = this.game.zones;
+    if (!res || !z || !z.enabled || !a || !b) return res;
+    const off = z.firstUnownedOnSegment(a.x, a.z, b.x, b.z);
+    if (!off) return res;
+    res.valid = false;
+    res.reason = t('zones.notOwned');
+    res.errAt = { x: off.x, y: this.game.terrain.heightAt(off.x, off.z), z: off.z, d: off.d };
+    return res;
+  }
+
+  /** true (with a toast) when the line a-b leaves the owned land */
+  _offLand(a, b) {
+    const g = this.game, z = g.zones;
+    if (!z || !z.enabled || !z.firstUnownedOnSegment(a.x, a.z, b.x, b.z)) return false;
+    g.events.emit('toast', { text: t('zones.notOwned'), kind: 'bad' });
+    g.events.emit('sfx', { name: 'error' });
+    return true;
+  }
+
   _build(p) {
     const { bottom, top } = this._order(this.a, this._clampTarget(this.a, p));
+    if (this._offLand(bottom, top)) return;
     const id = this.game.lifts.create(this.type, bottom, top);
     if (id != null) {
       this._reset();

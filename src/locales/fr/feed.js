@@ -35,4 +35,19 @@ export default {
   'feed.icon.queue': 'File d’attente longue',
   'feed.icon.snow': 'Manque de neige',
   'feed.icon.full': 'Complet',
+
+  // Modèle de remontées
+  'feed.wentElsewhere.m': 'Ils évitent le {name} (trop de monde)',
+  'feed.wentElsewhere.f': 'Ils évitent la {name} (trop de monde)',
+  'feed.switchedQueue.m': 'Ils changent de file pour le {alt}',
+  'feed.switchedQueue.f': 'Ils changent de file pour la {alt}',
+  'feed.newSector': 'Ils partent explorer {sector}',
+  'feed.lapping.m': 'Ils enchaînent les tours sur le {name}',
+  'feed.lapping.f': 'Ils enchaînent les tours sur la {name}',
+  'feed.trapTop': 'Des remontées sans descente à leur niveau',
+  'feed.homeRush': 'Ruée vers {village} avant la fermeture',
+  'feed.missedReturn': 'Dernière remontée vers {village} ratée : navette',
+  'feed.fastQueue.m': 'La file du {name} avance bien',
+  'feed.fastQueue.f': 'La file de la {name} avance bien',
+  'feed.carpetPractice': 'Les débutants s’exercent sur le tapis',
 };

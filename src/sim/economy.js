@@ -338,7 +338,20 @@ export class EconomySystem {
       investments,
       events: [], eventNext: null, // F4: filled below (results of today's event, tomorrow's announced event)
       money: s.money, reputation: s.reputation, stars: s.stars,
+      // lift model KPIs (LIFT_MODEL §3.7): average wait per boarding (s-sim, display with fmtWait), share of the
+      // skiers' day spent in lines (0..1), skiers turned away, missed returns, rides; the previous day's wait
+      wait: 0, queueShare: 0, balks: 0, missedReturns: 0, rides: 0, prevWait: null,
     };
+    {
+      const ls = today.lift || {};
+      report.rides = ls.rides || 0;
+      report.wait = report.rides ? Math.round((ls.waitSum || 0) / report.rides * 10) / 10 : 0;
+      report.queueShare = ls.presenceSum ? Math.round((ls.waitSum || 0) / ls.presenceSum * 1000) / 1000 : 0;
+      report.balks = ls.balks || 0;
+      report.missedReturns = ls.missedReturns || 0;
+      const prev = s.stats.history[s.stats.history.length - 1];
+      if (prev && prev.wait != null) report.prevWait = prev.wait;
+    }
     try {
       const evInfo = g.dailyEvents && g.dailyEvents.reportInfo ? g.dailyEvents.reportInfo() : null;
       if (evInfo) { report.events = evInfo.results; report.eventNext = evInfo.next; }
@@ -346,6 +359,7 @@ export class EconomySystem {
     s.stats.history.push({
       season: report.season, day: report.day, visitors: report.visitors,
       revenue: report.revenue, expenses: report.expenses, net, mood: report.mood,
+      wait: report.wait, queueShare: report.queueShare, missedReturns: report.missedReturns,
     });
     if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
     s.stats.seasonNet = (s.stats.seasonNet || 0) + net;

@@ -75,7 +75,7 @@ export class ThoughtFeed {
   _onThought(p) {
     if (!p || !p.key) return;
     const params = p.params || null;
-    const main = params ? (params.name ?? params.diff ?? '') : '';
+    const main = params ? (params.name ?? params.diff ?? params.alt ?? params.sector ?? params.village ?? '') : '';
     const e = { gid: `${p.key}|${main}`, key: p.key, positive: !!p.positive, params, id: p.id, x: p.x || 0, z: p.z || 0, t: absMin(this.game.state.time) };
     this.ev.push(e);
     if (this.ev.length > MAX_EVENTS) this.ev.shift();
@@ -160,7 +160,7 @@ export class ThoughtFeed {
   _go(gr) {
     const g = this.game;
     let x, z;
-    const ent = this._findByName(gr.params && gr.params.name);
+    const ent = this._findByName(gr.params && (gr.params.name ?? gr.params.alt));
     if (ent && entityPos(g, ent.kind, ent.id, this._pos)) { x = this._pos.x; z = this._pos.z; }
     else if (gr.n > 0) { x = gr.sx / gr.n; z = gr.sz / gr.n; }
     else return;

@@ -6,7 +6,7 @@ import { generateHeights, gridFor, VILLAGE_FLAT, ROCK_HOME_CLEAR } from './heigh
 import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
-import { naturalDepthAt, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
+import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
@@ -70,6 +70,7 @@ export class Terrain {
     this.heights = new Float32Array(this.V * this.V);
     this.maxHeight = 0;
     this.overlay = 'none';
+    this.tint = null;   // optional per-vertex colour hook (x, z, THREE.Color) set by src/sim/zones.js
     this.version = 0; // increments whenever heights change
     this.group = new THREE.Group();
     this.group.name = 'terrain';
@@ -97,6 +98,13 @@ export class Terrain {
   /** full recolour after a snow change (cost: see docs/ARCHITECTURE.md "Amendment: snow by altitude") */
   recolorSnow() {
     if (this.mesh) this._recolor(0, this.n, 0, this.n);
+  }
+
+  /** recolour the world rectangle [x0, x1] x [z0, z1] (land-ownership tint changes, src/sim/zones.js) */
+  recolorArea(x0, z0, x1, z1) {
+    if (!this.mesh) return;
+    const inv = 1 / this.cell, n = this.n;
+    this._recolor(Math.max(0, Math.floor(x0 * inv)), Math.min(n, Math.ceil(x1 * inv)), Math.max(0, Math.floor(z0 * inv)), Math.min(n, Math.ceil(z1 * inv)));
   }
 
   /** Regenerate from seed and replay state.terrainEdits. */
@@ -264,6 +272,13 @@ export class Terrain {
     const dx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e);
     const dz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
     return out.set(-dx, 1, -dz).normalize();
+  }
+
+  /** exposure altitude shift (m) of the slope around (x, z), measured over +-r meters (the face, not the bumps) */
+  aspectShiftAt(x, z, r = 10) {
+    const gx = (this.heightAt(x + r, z) - this.heightAt(x - r, z)) / (2 * r);
+    const gz = (this.heightAt(x, z + r) - this.heightAt(x, z - r)) / (2 * r);
+    return aspectShift(gx, gz);
   }
 
   /** rise/run (>= 0). */
@@ -536,7 +551,7 @@ export class Terrain {
         _c.copy(C.shade).lerp(C.snow, smoothstep(0.45, 0.95, nl));
         const px = ix * cell, pz = iz * cell;
         // snow by altitude: thin snow breaks into patches, bare = alpine meadow / dry grass / brown earth
-        const depth = naturalDepthAt(wst, H[i]);
+        const depth = naturalDepthAt(wst, H[i] + aspectShift(gx, gz)); // north faces keep their snow, south faces lose it
         const sc = this._snowCover(depth, px, pz, nl, s, jitter);
         if (cov) cov[i] = sc;
         if (sc < 1) {
@@ -577,6 +592,7 @@ export class Terrain {
           // the real band model: natural depth at this altitude (pistes show their own depth, machine snow included)
           _c.lerp(snowOverlayColor(depth, _tmpD), 0.6);
         }
+        if (this.tint) this.tint(px, pz, _c); // optional hook: land ownership (src/sim/zones.js dims unowned land)
         a[i * 3] = _c.r; a[i * 3 + 1] = _c.g; a[i * 3 + 2] = _c.b;
       }
     }

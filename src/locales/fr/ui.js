@@ -17,6 +17,7 @@ export default {
   'ui.tool.lodging': 'Hébergements', 'ui.tool.decoration': 'Décor', 'ui.tool.demolish': 'Démolir',
   'ui.overlay.slope': 'Pente', 'ui.overlay.snow': 'Neige',
   'ui.panel.station': 'Station', 'ui.panel.finances': 'Finances', 'ui.panel.bank': 'Banque', 'ui.panel.menu': 'Menu',
+  'ui.wait': '≈ {n} min',
   'ui.requiresStars': 'Nécessite {n} ★',
   'ui.demolish.confirm': 'Démolir « {name} » ?',
   'ui.demolish.confirmBtn': 'Démolir',
@@ -63,4 +64,12 @@ export default {
   'ui.report.details': 'Détails',
   'ui.report.hideDetails': 'Masquer les détails',
   'ui.report.missionsDone': 'Missions accomplies : {n}',
+  // toolbar asset drawer (item cards)
+  'ui.card.flow': 'Débit', 'ui.card.maxLen': 'Longueur max', 'ui.card.maxRise': 'Dénivelé max', 'ui.card.comfort': 'Confort',
+  'ui.card.upkeep': 'Entretien', 'ui.card.perMeter': 'Au mètre', 'ui.card.wind': 'Fermée par grand vent',
+  'ui.card.capacity': 'Capacité', 'ui.card.capacityVal': '{n} clients', 'ui.card.serves': 'Sert à', 'ui.card.mood': 'Humeur', 'ui.card.radius': 'Rayon',
+  'ui.card.unlock': 'Débloqué à {n} ★', 'ui.card.free': 'Gratuit', 'ui.card.hover': 'Survolez une carte pour voir le détail.',
+  'ui.need.cold': 'Se réchauffer', 'ui.need.hunger': 'Manger', 'ui.need.gear': 'Matériel', 'ui.need.lesson': 'Cours',
+  'ui.drawer.close': 'Fermer',
+  'ui.drawer.sub.lift': 'Choisissez une remontée à construire', 'ui.drawer.sub.building': 'Services pour vos skieurs', 'ui.drawer.sub.decoration': 'Un peu de charme pour la station',
 };

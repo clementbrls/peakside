@@ -9,6 +9,15 @@ import { WEATHER } from '../config/balance.js';
 
 export const BAND_M = WEATHER.SNOW_BAND_M;
 
+// Snow datum (m of terrain y): the altitude the climate refers to ("the village" for depth / temperature). 0 on the
+// hand-made maps (the village is the lowest point). Maps with a low valley under the ski area (procedural map:
+// map.snowDatum = plateau height) set it so the valley sits below the reference: warmer, less snowfall, thin or no
+// snow — only an access lift makes sense down there. Set once per game before the terrain is built (game.js).
+let DATUM = 0;
+/** @param {number} m terrain y of the climate reference (0 = lowest point) */
+export function setSnowDatum(m) { DATUM = Number.isFinite(m) && m > 0 ? m : 0; }
+export function snowDatum() { return DATUM; }
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -17,9 +26,23 @@ export function bandCount(maxH) {
   return Math.max(2, Math.ceil(Math.max(0, maxH || 0) / BAND_M) + 2);
 }
 
+/**
+ * Exposure as an altitude shift (m) from the terrain gradient (dH/dx, dH/dz): + on shady north faces (they keep their
+ * snow like a higher slope), - on sunny south faces (+z = south: the sun crosses east -> south -> west). 0 when flat.
+ * Snow on a slope = profile at (y + aspectShift): no extra state, and every view (terrain, pistes, trees) agrees.
+ */
+export function aspectShift(gx, gz) {
+  const s = Math.sqrt(gx * gx + gz * gz);
+  if (!(s > 1e-4)) return 0;
+  const steep = smooth(0.04, WEATHER.ASPECT_FULL_SLOPE, s);
+  const south = -gz / s; // downhill towards +z = facing south (sunny)
+  return steep * (south > 0 ? -WEATHER.ASPECT_SOUTH_M * south : WEATHER.ASPECT_NORTH_M * -south);
+}
+
 /** start-of-season natural depth (cm) at altitude y: thin at the village, deep up high */
 export function startDepthAt(y) {
-  return WEATHER.START_DEPTH_CM + (WEATHER.START_DEPTH_PER_100M * Math.max(0, y)) / 100;
+  const r = DATUM > 0 ? y - DATUM : Math.max(0, y); // below the datum (low valley): thinner, down to bare ground
+  return Math.max(0, WEATHER.START_DEPTH_CM + (WEATHER.START_DEPTH_PER_100M * r) / 100);
 }
 
 /** a fresh start-of-season profile for a terrain whose top is maxH */
@@ -39,7 +62,7 @@ export function bandsFromVillage(villageCm, maxH) {
   const n = bandCount(maxH);
   const v = Math.max(0, villageCm == null ? WEATHER.START_DEPTH_CM : villageCm);
   const out = new Array(n);
-  for (let b = 0; b < n; b++) out[b] = Math.round((v + (WEATHER.START_DEPTH_PER_100M * b * BAND_M) / 100) * 10) / 10;
+  for (let b = 0; b < n; b++) out[b] = Math.round(Math.max(0, v + (WEATHER.START_DEPTH_PER_100M * (b * BAND_M - DATUM)) / 100) * 10) / 10;
   return out;
 }
 
@@ -72,7 +95,7 @@ export function naturalDepthAt(w, y) {
   const b = w && w.snowBands;
   if (b && b.length) return depthAtBands(b, y);
   const v = w && w.villageDepthCm != null ? w.villageDepthCm : WEATHER.START_DEPTH_CM;
-  return v + (WEATHER.START_DEPTH_PER_100M * Math.max(0, y)) / 100;
+  return Math.max(0, v + (WEATHER.START_DEPTH_PER_100M * (DATUM > 0 ? y - DATUM : Math.max(0, y))) / 100);
 }
 
 /** piste snow (cm) at altitude y: natural snow + what the resort added (machine snow, protective grooming) */
@@ -82,7 +105,7 @@ export function pisteDepthAt(w, p, y) {
 
 /** air temperature (°C) at altitude y for a village temperature */
 export function tempAt(villageC, y) {
-  return villageC + (WEATHER.LAPSE_PER_100M * y) / 100;
+  return villageC + (WEATHER.LAPSE_PER_100M * (y - DATUM)) / 100;
 }
 
 /** share of the precipitation that falls as snow at a temperature (1 = all snow, 0 = all rain) */
@@ -92,7 +115,7 @@ export function snowShare(tempC) {
 
 /** orographic factor: it snows more up high */
 export function snowfallFactor(y) {
-  return 1 + (WEATHER.OROGRAPHIC_PER_100M * Math.max(0, y)) / 100;
+  return Math.max(0.3, 1 + (WEATHER.OROGRAPHIC_PER_100M * (DATUM > 0 ? y - DATUM : Math.max(0, y))) / 100);
 }
 
 /** melt (cm) during a day at a temperature, for the weather of that day */

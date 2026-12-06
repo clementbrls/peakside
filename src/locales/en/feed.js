@@ -33,4 +33,19 @@ export default {
   'feed.icon.queue': 'Long queue',
   'feed.icon.snow': 'Not enough snow',
   'feed.icon.full': 'Full',
+
+  // Lift model
+  'feed.wentElsewhere.m': 'They avoid {name} (too busy)',
+  'feed.wentElsewhere.f': 'They avoid {name} (too busy)',
+  'feed.switchedQueue.m': 'They switch lines to {alt}',
+  'feed.switchedQueue.f': 'They switch lines to {alt}',
+  'feed.newSector': 'They go exploring {sector}',
+  'feed.lapping.m': 'Lap after lap on {name}',
+  'feed.lapping.f': 'Lap after lap on {name}',
+  'feed.trapTop': 'Lifts with no run at their level',
+  'feed.homeRush': 'Rush back to {village} before closing',
+  'feed.missedReturn': 'Missed the last lift to {village}: shuttle',
+  'feed.fastQueue.m': 'The line at {name} moves well',
+  'feed.fastQueue.f': 'The line at {name} moves well',
+  'feed.carpetPractice': 'Beginners practising on the carpet',
 };

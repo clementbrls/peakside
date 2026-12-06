@@ -7,10 +7,15 @@ import { createSimplex, fbm, mulberry32, smoothstep as sm, clamp } from '../core
 import { VILLAGE_FLAT } from './heightgen.js';
 import { getHomes } from '../config/maps.js';
 import { naturalDepthAt } from '../sim/snow.js';
+import { BUILDINGS, PISTE, LIFT_TREE_CORRIDOR } from '../config/balance.js';
 
 const SPACING = 4.4;       // jittered grid spacing of candidate positions (m)
 const GRID_CELL = 16;      // spatial index cell (m)
 const TREE_RADIUS = 1.5;   // collision margin used by removal tests
+// Bump whenever the placement rules change: tree indices then mean other trees, so a save made with another
+// generation gets its clearings rebuilt from its pistes / lifts / buildings (state.removedTrees is index-based).
+// 2: treeline relative to the relief (dense low, none on summits / crests).
+const TREE_GEN = 2;
 
 const COL = {
   trunk: new THREE.Color('#7a5a48'),
@@ -81,6 +86,31 @@ export class Trees {
     this.game.scene.add(this.group);
     // snow by altitude: firs lose their snowy tips below the snowline (instance colour, recomputed on snow changes)
     this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this._refresh(); });
+    const st = this.game.state;
+    if ((st.treeGen | 0) !== TREE_GEN) {
+      const net = (st.pistes?.length || 0) + (st.lifts?.length || 0) + (st.removedTrees?.length || 0);
+      if (!net) st.treeGen = TREE_GEN; // new game
+      else this._offLoad = this.game.events?.on('game:loaded', () => this._regenClearings()); // once every system is up
+    }
+  }
+
+  /** old save (other tree generation): forget the index-based clearings and cut them again from the network */
+  _regenClearings() {
+    this._offLoad?.(); this._offLoad = null;
+    const g = this.game, st = g.state;
+    st.removedTrees.length = 0;
+    this._removed.fill(0);
+    for (const p of st.pistes || []) {
+      const rt = g.pistes?.getRuntime?.(p.id);
+      if (rt && rt.n >= 2 && g.pistes._treePts) this.removeInPolyline(g.pistes._treePts(rt.polyline, rt.n), (p.width || PISTE.WIDTH_DEFAULT) / 2);
+    }
+    for (const l of st.lifts || []) if (l.a && l.b) this.removeInSegment(l.a.x, l.a.z, l.b.x, l.b.z, LIFT_TREE_CORRIDOR);
+    for (const b of st.buildings || []) {
+      const def = BUILDINGS[b.type];
+      if (def) this.removeInRect(b.x, b.z, def.w + 4, def.d + 4, b.rot || 0);
+    }
+    st.treeGen = TREE_GEN;
+    this._refresh();
   }
 
   rebuildFromState() {
@@ -90,6 +120,7 @@ export class Trees {
 
   dispose() {
     this._offSnow?.();
+    this._offLoad?.();
     this.group.removeFromParent();
     for (const m of this.meshes) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
     this.meshes.length = 0;
@@ -103,7 +134,12 @@ export class Trees {
     const rnd = mulberry32(map.seed * 31 + 5);
     const size = map.size;
     const maxH = Math.max(1, terrain.maxHeight);
-    const treeline = map.treeline ?? 0.68; // fraction of max height where firs thin out
+    let minH = Infinity;
+    for (const v of terrain.heights) if (v < minH) minH = v;
+    if (!(minH < maxH)) minH = 0;
+    // treeline (fraction of the relief): firs are densest in the valley / at the foot of the runs, thin out on the
+    // way up and stop well below the summits (open alpine pastures + rock up there)
+    const treeline = map.treeline ?? 0.58;
     const spacing = map.treeSpacing ?? SPACING; // bigger maps use a coarser grid (instance budget)
     const cover = map.forestCover ?? 0; // raises the forest-mass threshold: fewer, still dense forests
     const xs = [], zs = [], ys = [], scl = [], rot = [], variant = [], rank = [];
@@ -126,8 +162,17 @@ export class Trees {
         if (terrain.rockAt && terrain.rockAt(x, z) > 0.2) continue; // never on rock bands / cliffs
         // forest masses (large scale) broken by clearings; partial density at the edges makes glades
         const f = fbm(noise, x * 0.0045, z * 0.0045, 3) + 0.4 * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
-        let d = sm(-0.08 + cover, 0.28 + cover, f);
-        d *= 1 - sm(treeline - 0.16, treeline + 0.06, h / maxH);
+        const a = (h - minH) / (maxH - minH); // 0 = valley floor, 1 = highest summit
+        const low = 1 - sm(0.12, 0.45, a);      // the lower third: near-continuous forest, few clearings
+        const thr = cover - 0.2 * low;
+        let d = sm(-0.08 + thr, 0.28 + thr, f);
+        d *= 1 - sm(treeline - 0.3, treeline, a); // thins out above ~1/3 of the relief, none above the treeline
+        if (d > 0) {
+          // crests and secondary summits stay bare too: height above the mean of the surroundings (~90 m away)
+          const R = 90;
+          const m = (terrain.heightAt(x + R, z) + terrain.heightAt(x - R, z) + terrain.heightAt(x, z + R) + terrain.heightAt(x, z - R)) / 4;
+          d *= 1 - sm(6, 30, h - m);
+        }
         d *= sm(9, 30, edge);
         d *= 1 - sm(0.5, 0.85, slope) * 0.9;
         d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
@@ -144,6 +189,9 @@ export class Trees {
     this.x = Float32Array.from(xs);
     this.z = Float32Array.from(zs);
     this.y = Float32Array.from(ys);
+    // altitude the snow "sees" at each tree: + on north faces, - on south faces (src/sim/snow.js aspectShift)
+    this.snowY = new Float32Array(this.count);
+    for (let i = 0; i < this.count; i++) this.snowY[i] = this.y[i] + (terrain.aspectShiftAt ? terrain.aspectShiftAt(this.x[i], this.z[i]) : 0);
     this.scale = Float32Array.from(scl);
     this.rot = Float32Array.from(rot);
     this.variant = Uint8Array.from(variant);
@@ -216,7 +264,7 @@ export class Trees {
       scl.set(k, k * (0.9 + 0.2 * ((i * 7919) % 13) / 13), k);
       m4.compose(pos, quat, scl);
       // snowy (white = baked colours) above the snowline, plain green below it (a few trees keep some snow)
-      const d = naturalDepthAt(w, this.y[i]) + (((i * 2654435761) >>> 0) % 100) * 0.2 - 10;
+      const d = naturalDepthAt(w, this.snowY ? this.snowY[i] : this.y[i]) + (((i * 2654435761) >>> 0) % 100) * 0.2 - 10;
       _tint.copy(BARE_TINT).lerp(_white, sm(18, 45, d));
       this.meshes[v].setColorAt(counts[v], _tint);
       this.meshes[v].setMatrixAt(counts[v]++, m4);

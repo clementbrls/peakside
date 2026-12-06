@@ -72,7 +72,7 @@ export default {
   'lift.tip.rideTime': 'Trajet',
   'lift.upgraded': '{name} améliorée en {type} (−{cost})', 'lift.moved': '{name} : gares déplacées (−{cost})',
   'lift.saturated': '{name} sature ({n} skieurs en attente)',
-  'lift.queues': 'Files', 'lift.queues.hint': 'Afficher / masquer les files d’attente', 'lift.queue.label': '{name} : {n} en attente, ~{wait} s',
+  'lift.queues': 'Files', 'lift.queues.hint': 'Afficher / masquer les files d’attente', 'lift.queue.label': '{name} : {n} en attente, {wait}',
   'lift.tool.apply': 'Valider', 'lift.tool.moveTitle': 'Déplacer les gares',
   'lift.tool.movePick': 'Cliquez sur une gare, puis sur son nouvel emplacement. Entrée = valider, Échap = annuler.',
   'lift.tool.moveDrop': 'Cliquez sur le nouvel emplacement de la gare.',
@@ -80,4 +80,7 @@ export default {
   'lift.reason.notHigher': 'Ce n’est pas une amélioration',
   'lift.reason.stationOnPiste': 'Une gare ne peut pas être sur une piste (10 m)',
   'lift.reason.overPiste': 'Une remontée au sol ne peut pas traverser une piste',
+
+  // Modèle de remontées
+  'lift.saturatedCritical': '{name} sature : c’est la seule porte vers {sector} !',
 };

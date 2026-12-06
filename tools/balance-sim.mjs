@@ -12,6 +12,7 @@ import * as B from '../src/config/balance.js';
 import { MAPS } from '../src/config/maps.js';
 import { computeDemand, calendarFactor, fairTicketPrice, computeStars, computeOffer, servicesScore } from '../src/sim/demand.js';
 import { startDepthAt, stepNatural, stepExtra, rollTemp, tempAt } from '../src/sim/snow.js';
+import { tilePrice } from '../src/sim/zoneRules.js';
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes('--' + n);
@@ -58,9 +59,13 @@ const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM
 
 // ---------------------------------------------------------------- scripted build orders
 // piste lengths follow the lift length x ~1.3 (winding). [difficulty, length]
-const L = (type, len, pistes) => ({ k: 'lift', type, len, pistes });
+// `access` (lift model, LIFT_MODEL §5 step 8): the first real lift out of a village (its artery; carpets are beginner
+// lifts, not arteries). Only used by the morning-rush report (rhoPeak), weight 0 in the mood for now.
+const L = (type, len, pistes, access = false) => ({ k: 'lift', type, len, pistes, access });
 const Bd = (type) => ({ k: 'bld', type });
 const SNOW = (len) => ({ k: 'snow', len });
+// land plots (maps with zones, src/sim/zones.js): n tiles of ~`vert` m of skiable drop, needing `stars`
+const LAND = (n, vert, stars = 0) => ({ k: 'land', n, vert, stars });
 
 // Lengths respect the lift limits of balance.js (maxLen 3D, maxRise): the big faces need lifts in a row, so the
 // plans chain lifts of moderate length rather than one lift to the summit. Maps with several villages
@@ -68,7 +73,7 @@ const SNOW = (len) => ({ k: 'snow', len });
 const PLANS = {
   petitbois: [
     L('carpet', 80, [[0, 350]]),
-    L('tbar', 420, [[0, 550], [1, 600]]),
+    L('tbar', 420, [[0, 550], [1, 600]], true),
     Bd('cafe'), Bd('rental'),
     L('tbar', 450, [[1, 580], [2, 450]]),
     Bd('school'),
@@ -83,14 +88,14 @@ const PLANS = {
   ],
   valmeleze: [
     L('carpet', 90, [[0, 400]]),
-    L('tbar', 600, [[0, 750], [1, 800]]),
+    L('tbar', 600, [[0, 750], [1, 800]], true),
     Bd('cafe'), Bd('rental'),
     L('tbar', 600, [[1, 800], [2, 700]]),
     Bd('school'),
     L('chair2', 800, [[1, 1000], [2, 900]]),
     Bd('restaurant'),
     L('carpet', 90, [[0, 400]]),                   // Les Chalets d'Or
-    L('chair2', 800, [[1, 1000], [2, 850], [3, 450]]),
+    L('chair2', 800, [[1, 1000], [2, 850], [3, 450]], true),
     L('chair4', 1000, [[1, 1200], [2, 1100]]),
     SNOW(4000),
     Bd('restaurant'),
@@ -104,12 +109,12 @@ const PLANS = {
   // Aiguille Blanche: three villages, one per face; lifts chained up each face, links over the crest/plateau
   aiguille: [
     L('carpet', 100, [[0, 450]]),
-    L('tbar', 650, [[0, 800], [1, 900]]),
+    L('tbar', 650, [[0, 800], [1, 900]], true),
     Bd('cafe'), Bd('rental'),
     L('chair2', 900, [[1, 1150], [2, 950]]),
     Bd('school'), Bd('restaurant'),
     L('carpet', 100, [[0, 450]]),                  // second village
-    L('tbar', 650, [[1, 850], [2, 700]]),
+    L('tbar', 650, [[1, 850], [2, 700]], true),
     L('chair2', 900, [[1, 1150], [2, 1000], [3, 500]]),
     L('chair4', 1200, [[1, 1500], [2, 1300]]),
     SNOW(5000),
@@ -121,15 +126,39 @@ const PLANS = {
     L('chair6', 1500, [[2, 1800], [3, 1300]]),
     L('gondola', 2000, [[1, 2400], [2, 2200], [3, 1400]]),
   ],
+  // Vallée inconnue (procedural): starts on the plateau with 12 plots (~900 x 1200 m, ~350 m of drop); land is bought
+  // plot by plot before the bigger lifts; the valley village (2-3 star plots) is linked by an access chair later.
+  procedural: [
+    L('carpet', 90, [[0, 400]]),
+    L('tbar', 520, [[0, 650], [1, 700]], true),
+    Bd('cafe'), Bd('rental'),
+    LAND(2, 220),
+    L('tbar', 550, [[1, 720], [2, 600]]),
+    Bd('school'),
+    LAND(2, 260),
+    L('chair2', 800, [[1, 1000], [2, 900]]),
+    Bd('restaurant'),
+    LAND(3, 300, 1),
+    L('chair4', 1000, [[1, 1300], [2, 1100]]),
+    SNOW(3500),
+    LAND(3, 160, 2),                              // down the step to the valley village
+    L('chair4', 1000, [[1, 1400]], true),         // access lift from the valley + long return piste
+    LAND(3, 320, 2),
+    L('chair4', 1100, [[2, 1300], [3, 900]]),
+    Bd('summitRestaurant'), Bd('restaurant'),
+    LAND(3, 320, 3),
+    L('chair6', 1300, [[1, 1600], [2, 1400], [3, 900]]),
+    L('gondola', 1700, [[1, 2100], [2, 1800], [3, 1200]]),
+  ],
   // Les Trois Hameaux: three villages; each needs its own beginner area, then links
   troishameaux: [
     L('carpet', 100, [[0, 400]]),
-    L('tbar', 650, [[0, 800], [1, 850]]),
+    L('tbar', 650, [[0, 800], [1, 850]], true),
     Bd('cafe'), Bd('rental'),
     L('chair2', 900, [[1, 1150], [2, 950]]),
     Bd('school'),
     L('carpet', 100, [[0, 400]]),
-    L('tbar', 650, [[1, 850], [2, 750]]),
+    L('tbar', 650, [[1, 850], [2, 750]], true),
     Bd('restaurant'),
     L('chair2', 900, [[1, 1150], [2, 1000], [3, 500]]),
     L('chair4', 1200, [[1, 1500], [2, 1300]]),
@@ -148,6 +177,7 @@ const LEN = {
   valmeleze: { carpet: 90, tbar: 600, chair2: 800, chair4: 1000, chair6: 1100, gondola: 1300 },
   aiguille: { carpet: 100, tbar: 650, chair2: 900, chair4: 1200, chair6: 1500, gondola: 2000 },
   troishameaux: { carpet: 100, tbar: 650, chair2: 900, chair4: 1200, chair6: 1400, gondola: 1900 },
+  procedural: { carpet: 90, tbar: 550, chair2: 850, chair4: 1100, chair6: 1300, gondola: 1700 },
 };
 for (const id in LEN) for (const type in LEN[id]) {
   if (LEN[id][type] > B.LIFTS[type].maxLen) throw new Error(`LEN.${id}.${type} exceeds LIFTS.${type}.maxLen`);
@@ -155,12 +185,15 @@ for (const id in LEN) for (const type in LEN[id]) {
 function itemCost(map, it) {
   if (it.k === 'bld') return B.BUILDINGS[it.type].cost;
   if (it.k === 'snow') return B.PISTE.SNOWMAKING_COST_PER_M * it.len;
+  if (it.k === 'land') { let c = 0; for (let j = 0; j < it.n; j++) c += tilePrice(map.zones, (it.boughtBefore || 0) + j, it.vert); return c; }
   let c = liftCost(map, it.type, it.len);
   for (const [, len] of it.pistes) c += pisteCost(map, len);
   return c;
 }
-const itemStars = (it) => (it.k === 'bld' ? B.BUILDINGS[it.type].stars : it.k === 'lift' ? B.LIFTS[it.type].stars : 0);
-const itemName = (it) => (it.k === 'bld' ? it.type : it.k === 'snow' ? 'snowmaking' : `${it.type}${it.len}m`);
+const itemStars = (it) => (it.k === 'bld' ? B.BUILDINGS[it.type].stars : it.k === 'lift' ? B.LIFTS[it.type].stars : it.k === 'land' ? it.stars : 0);
+const itemName = (it) => (it.k === 'bld' ? it.type : it.k === 'snow' ? 'snowmaking' : it.k === 'land' ? `land x${it.n}` : `${it.type}${it.len}m`);
+// land items: price depends on the plots already bought (plan order)
+for (const id in PLANS) { let n = 0; for (const it of PLANS[id]) if (it.k === 'land') { it.boughtBefore = n; n += it.n; } }
 
 // ---------------------------------------------------------------- simulation
 function newGame(map, rng) {
@@ -212,18 +245,20 @@ function buyPhase(S, plan) {
     const reserve = Math.max(0.2 * S.money, 7 * dailyFixed(S));
     if (S.money - cost < reserve) break;                 // save up for it
     S.money -= cost; S.bought.add(i); S.built.push(itemName(it)); S.buildSpend = (S.buildSpend || 0) + cost;
-    if (it.k === 'lift') { S.lifts.push({ type: it.type, len: it.len }); for (const [d, len] of it.pistes) S.pistes.push({ d, len }); }
+    if (it.k === 'lift') { S.lifts.push({ type: it.type, len: it.len, access: !!it.access }); for (const [d, len] of it.pistes) S.pistes.push({ d, len }); }
     else if (it.k === 'bld') addBld(S, it.type);
+    else if (it.k === 'land') S.land = (S.land || 0) + it.n;
     else S.snowLen += it.len;
   }
   if (!S.starter && S.rhoAvg > 0.9 && S.day > 3) { if (extraLift(S)) S.rhoAvg = 0.7; }
 }
 
 // Reactive purchase: when lifts are saturated, a sensible player adds capacity (best affordable type).
-const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 18, km: 26 }, troishameaux: { lifts: 18, km: 27 } }; // what the terrain can host
+const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 18, km: 26 }, troishameaux: { lifts: 18, km: 27 }, procedural: { lifts: 16, km: 24 } }; // what the terrain can host
 function extraLift(S) {
   const map = S.map;
   if (S.lifts.length >= CAPS[map.id].lifts || connected(S).reduce((a, b) => a + b, 0) / 1000 >= CAPS[map.id].km) return false;
+  if (map.zones && S.lifts.length >= 6 + (S.land || 0)) return false; // maps with zones: no room without more land
   const order = ['gondola', 'chair6', 'chair4', 'chair2', 'tbar'];
   for (const type of order) {
     if (B.LIFTS[type].stars > S.stars) continue;
@@ -234,7 +269,8 @@ function extraLift(S) {
     // prefer comfort lifts only if they eat < 60 % of the cash, otherwise fall through to cheaper ones
     if (S.money - cost >= reserve && cost <= 0.6 * S.money) {
       S.money -= cost; S.buildSpend = (S.buildSpend || 0) + cost; S.built.push(`+${type}${len}m`);
-      S.lifts.push({ type, len }); for (const [d, l] of pistes) S.pistes.push({ d, len: l });
+      // lift model: with a morning rush on the arteries (rhoPeak > 1) the player doubles the artery first (advice morningRush)
+      S.lifts.push({ type, len, access: (S.rhoPeakAvg || 0) > 1 }); for (const [d, l] of pistes) S.pistes.push({ d, len: l });
       return true;
     }
   }
@@ -267,8 +303,11 @@ function moodModel(S, ctx) {
   let capSum = 0, comfort = 0, tbar = 0;
   for (const l of S.lifts) { const r = liftRides(l.type); capSum += r; comfort += r * B.LIFTS[l.type].comfort; if (l.type === 'tbar') tbar += r; }
   if (capSum) { mood += M.liftComfort * rides * (comfort / capSum); mood += M.beginnerOnTbar * B.LEVEL_MIX[0] * rides * (tbar / capSum); }
-  // queue
-  mood += M.queuePerSecond * Math.max(0, ctx.wait - M.queueFreeSeconds) * rides;
+  // queue: the tolerated wait grows with the ride (LIFT_MODEL §3.4): free = FREE_BASE + FREE_RIDE x mean ride time
+  let rideSum = 0;
+  for (const l of S.lifts) rideSum += l.len / B.LIFTS[l.type].speed;
+  const free = B.QUEUE.FREE_BASE + B.QUEUE.FREE_RIDE * (S.lifts.length ? rideSum / S.lifts.length : 60);
+  mood += M.queuePerSecond * Math.max(0, ctx.wait - free) * rides;
   // services
   const hasRestaurant = (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0) > 0;
   const hasCafe = (S.blds.cafe || 0) > 0;
@@ -450,9 +489,20 @@ function simDay(S, plan, st) {
   for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type); }
   const need = visitors * RIDES;
   const rho = cap > 0 ? need / cap : (need > 0 ? 9 : 0);
-  let wait;
-  if (rho <= 0) wait = 0; else if (rho < 0.97) wait = 5 + (12 * rho * rho) / (1.05 - rho); else wait = Math.min(400, 100 + 250 * (rho - 0.97));
+  const waitOf = (x) => (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
+  const wait = waitOf(rho);
   S.rhoAvg = S.rhoAvg == null ? rho : S.rhoAvg * 0.8 + rho * 0.2;
+  // morning rush on the arteries (LIFT_MODEL §5 step 8, REPORTED ONLY, weight 0): 35 % of the visitors leave the
+  // villages within ~40 s-sim and all of them ride an access lift
+  let capAccess = 0;
+  for (let li = 0; li < S.lifts.length; li++) {
+    const l = S.lifts[li];
+    if (!l.access || (E && E.closeLift === li) || (S.wx === 'storm' && B.LIFTS[l.type].windClosed)) continue;
+    capAccess += B.LIFTS[l.type].seats / B.LIFTS[l.type].interval * 40;
+  }
+  const rhoPeak = capAccess > 0 ? 0.35 * visitors / capAccess : 0;
+  const waitPeak = waitOf(rhoPeak);
+  S.rhoPeakAvg = S.rhoPeakAvg == null ? rhoPeak : S.rhoPeakAvg * 0.8 + rhoPeak * 0.2;
   const served = rho > 1 ? 1 / rho : 1;
   const ridesPerVisitor = RIDES * served;
   const qOk = Math.max(0.5, 0.82 - 0.2 * Math.min(1, visitors / Math.max(1, snow.open * S.pistes.reduce((s, p) => s + p.len, 0) / 5)));
@@ -538,11 +588,11 @@ function simDay(S, plan, st) {
   st.days++; st.visitors += visitors; st.mood += mood == null ? 0 : mood; st.moodDays += mood == null ? 0 : 1;
   st.ticket += ticket; st.food += food; st.rental += rental; st.school += school; st.lodging += lodging; st.guestRev += guestRev; st.rev += rev; if (S.stars >= 4) { st.rev4 += rev; st.guest4 += guestRev; }
   st.upLift += upLift; st.upB += upB; st.groom += groom + snowcost; st.interest += interest; st.loan += loanPay;
-  st.wait += wait; st.rho += rho; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
+  st.wait += wait; st.rho += rho; st.rhoPeak += rhoPeak; st.waitPeak += waitPeak; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
   st.maxDay = Math.max(st.maxDay, visitors); st.minMoney = Math.min(st.minMoney, S.money);
   st.closedAll += closed && S.pistes.length ? 1 : 0; st.closedPart += snow.open > 0 && snow.open < 1 ? 1 : 0; st.poor += snow.poor > 0 ? 1 : 0; st.smNights += S.smRan ? 1 : 0;
   st.low += S.snowLow; st.high += S.snowHigh; if (S.day === B.TIME.SEASON_DAYS) { st.lowEnd = S.snowLow; st.highEnd = S.snowHigh; }
-  if (VERBOSE) console.log(`  d${String(S.day).padStart(2)} ${S.wx.padEnd(6)} snow${S.snowLow.toFixed(0).padStart(4)}/${S.snowHigh.toFixed(0).padStart(3)}+${S.extraSM.toFixed(0)}|${S.extraPk.toFixed(0)} ${temp.toFixed(0).padStart(3)}°C open${(snow.open * 100).toFixed(0).padStart(3)}% vis${String(visitors).padStart(5)} rho${rho.toFixed(2)} wait${wait.toFixed(0).padStart(4)} mood${mood == null ? ' - ' : mood.toFixed(0)} rep${S.rep.toFixed(0)} price${S.price}/${pref.toFixed(0)} rev${rev.toFixed(0)} money${S.money.toFixed(0)}`);
+  if (VERBOSE) console.log(`  d${String(S.day).padStart(2)} ${S.wx.padEnd(6)} snow${S.snowLow.toFixed(0).padStart(4)}/${S.snowHigh.toFixed(0).padStart(3)}+${S.extraSM.toFixed(0)}|${S.extraPk.toFixed(0)} ${temp.toFixed(0).padStart(3)}°C open${(snow.open * 100).toFixed(0).padStart(3)}% vis${String(visitors).padStart(5)} rho${rho.toFixed(2)} wait${wait.toFixed(0).padStart(4)} peak${rhoPeak.toFixed(2)}/${waitPeak.toFixed(0).padStart(3)} mood${mood == null ? ' - ' : mood.toFixed(0)} rep${S.rep.toFixed(0)} price${S.price}/${pref.toFixed(0)} rev${rev.toFixed(0)} money${S.money.toFixed(0)}`);
 }
 
 function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
@@ -566,7 +616,7 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
         if (ok) { const rem = ok * (1 + B.LOANS.FLAT_INTEREST); S.money += ok; S.loans.push({ remaining: rem, daily: rem / B.LOANS.DURATION_DAYS, days: B.LOANS.DURATION_DAYS }); S.loanTaken = ok; buyPhase(S, plan); }
       }
     }
-    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
+    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     if (VERBOSE) console.log(`${map.id} season ${s}`);
     for (let day = 1; day <= B.TIME.SEASON_DAYS; day++) { S.day = day; simDay(S, plan, st); if (day % 3 === 0 || day === 30) buyPhase(S, plan); }
     seasons.push({ s, moneyStart, moneyEnd: S.money, st, rep: S.rep, stars: S.stars, built: S.built.slice(builtBefore), invest: (S.buildSpend || 0) - spendBefore, net: S.seasonNet, loans: S.loans.length, loanTaken: S.loanTaken, snapshot: { lifts: S.lifts.slice(), blds: { ...S.blds }, pistes: S.pistes.length, km: connected(S).reduce((a, b) => a + b, 0) / 1000 } });
@@ -601,6 +651,13 @@ function summarize(map) {
   for (let s = 0; s < SEASONS; s++) {
     const ss = runs.map((r) => r.seasons[s]); const m = (f) => avg(ss.map(f));
     console.log(`  S${s + 1} | ${m((x) => x.st.low / x.st.days).toFixed(0).padStart(3)}/${m((x) => x.st.high / x.st.days).toFixed(0).padStart(3)} | ${m((x) => x.st.lowEnd).toFixed(0).padStart(3)}/${m((x) => x.st.highEnd).toFixed(0).padStart(3)} | ${m((x) => x.st.closedAll).toFixed(1)} | ${m((x) => x.st.closedPart).toFixed(1)} | ${m((x) => x.st.poor).toFixed(1)} | ${m((x) => x.st.smNights).toFixed(1)}`);
+  }
+  // lift model (LIFT_MODEL §5 step 8): queue + morning rush on the arteries, reported only (weight 0 in the mood)
+  console.log('lift lines (mean of runs): season | wait s-sim (≈ min) | rho | morning rush rhoPeak | waitPeak s-sim (≈ min)');
+  for (let s = 0; s < SEASONS; s++) {
+    const ss = runs.map((r) => r.seasons[s]); const m = (f) => avg(ss.map(f));
+    const w = m((x) => x.st.wait / x.st.days), wp = m((x) => x.st.waitPeak / x.st.days);
+    console.log(`  S${s + 1} | ${w.toFixed(0).padStart(3)} (≈ ${B.waitMinutes(w)}) | ${m((x) => x.st.rho / x.st.days).toFixed(2)} | ${m((x) => x.st.rhoPeak / x.st.days).toFixed(2)} | ${wp.toFixed(0).padStart(3)} (≈ ${B.waitMinutes(wp)})`);
   }
   console.log('built by season (run 1):');
   first.seasons.forEach((x) => console.log(`  S${x.s}: ${x.built.join(', ') || '-'}${x.loanTaken ? `   [loan ${fmt(x.loanTaken)}]` : ''}`));
@@ -726,6 +783,8 @@ else {
   const allRuns = {};
   for (const map of MAPS) {
     if (ONLY && map.id !== ONLY) continue;
+    if (!PLANS[map.id]) { console.log(`
+(${map.id}: no scripted build plan, not simulated)`); continue; }
     const runs = summarize(map);
     allRuns[map.id] = runs;
     paybackTable(map, runs);

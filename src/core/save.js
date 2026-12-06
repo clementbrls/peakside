@@ -4,7 +4,7 @@
 // Envelope (v1): { v, savedAt, meta: {mapId, season, day, money, stars, sandbox, reputation, thumb}, state }.
 // The legacy shape { savedAt, mapId, state } is still readable.
 import { getMap } from '../config/maps.js';
-import { emptyDayStats } from './state.js';
+import { emptyDayStats, dayLiftStats } from './state.js';
 import { getLang, setLang, LANGS } from './i18n.js';
 import { WEATHER } from '../config/balance.js';
 import { bandsFromVillage } from '../sim/snow.js';
@@ -66,6 +66,7 @@ export function migrateState(state) {
   s.missions = s.missions || {};
   s.stats = s.stats || {};
   s.stats.today = Object.assign(emptyDayStats(), s.stats.today || {});
+  dayLiftStats(s); // lift model day stats (LIFT_MODEL §5 step 10): optional block, default added for older saves
   if (!Array.isArray(s.stats.history)) s.stats.history = [];
   s.stats.seasonNet = s.stats.seasonNet || 0;
   s.stats.bestDayVisitors = s.stats.bestDayVisitors || 0;
@@ -110,6 +111,7 @@ function metaOf(state, thumb) {
   return {
     mapId: state.mapId, terrainVersion: (state.terrainVersion | 0) || 1, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
     stars: state.stars | 0, sandbox: !!state.sandbox, reputation: Math.round(state.reputation || 0), thumb: thumb || null,
+    ...(state.mapSeed != null ? { mapSeed: state.mapSeed } : {}), // procedural map (shown in the save list)
   };
 }
 

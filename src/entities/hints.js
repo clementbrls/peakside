@@ -116,6 +116,7 @@ export class HintSystem {
     const g = this.game, out = [];
     for (const b of g.state.buildings || []) {
       if (b.type !== 'home') continue;
+      if (g.zones && !g.zones.ownedAt(b.x, b.z)) continue; // land not bought yet (src/sim/zones.js)
       const d = { x: b.x, y: 0, z: b.z };
       if (g.buildings?.doorPosition) g.buildings.doorPosition(b.id, d);
       out.push({ id: b.id, x: b.x, z: b.z, y: this._h(b.x, b.z), door: { x: d.x, z: d.z } });
@@ -215,6 +216,7 @@ export class HintSystem {
     let best = null;
     for (let i = 0; i < cands.length && i < 60; i++) {
       const c = cands[i];
+      if (g.zones && g.zones.firstUnownedOnSegment(c.a.x, c.a.z, c.b.x, c.b.z)) continue; // land not bought yet
       const res = g.lifts.preview(type, c.a, c.b);
       const locked = res.reasonKey === 'lift.reason.stars';
       if (res.valid || locked) { best = { c, res, locked }; break; }
