@@ -42,6 +42,16 @@ export function computeAdvice(game, opts = {}) {
   // --- pistes closed for lack of snow (name them: that is WHERE to act)
   const dryClosed = st.pistes.filter((p) => p.autoClosed || (p.open !== false && (p.snowDepth ?? 99) < PISTE.CLOSE_BELOW_CM));
   if (dryClosed.length) add(dryClosed[0].snowmaking ? 'pisteDryMaking' : 'pisteDry', 'warn', 71, { name: nameOf(dryClosed[0]) });
+  // snow by altitude: an open piste whose BOTTOM is thin (its top may be fine) -> snowmaking fixes the low part
+  else {
+    let thin = null;
+    for (const p of st.pistes) {
+      if (p.open === false || p.snowmaking || (p.snowDepth ?? 99) >= PISTE.POOR_BELOW_CM) continue;
+      if (!thin || p.snowDepth < thin.snowDepth) thin = p;
+    }
+    if (thin) add((thin.snowTop ?? thin.snowDepth) - thin.snowDepth >= 10 ? 'snowLowBottom' : 'snowLow', 'warn', 60,
+      { name: nameOf(thin), cm: Math.round(thin.snowDepth), top: Math.round(thin.snowTop ?? thin.snowDepth) });
+  }
 
   // --- buildings that are always full
   let fullB = null, fullCap = 0;

@@ -66,10 +66,13 @@ export function buildSlotList(o) {
       ? el('div', { class: 'slot-meta' }, [
         el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
         el('div', { class: 'slot-sub', text: `${t('panel.slot.when', { season: info.season, day: info.day })} · ${fmtMoney(info.money || 0)}` }),
-        el('div', { class: 'slot-sub dim' }, [el('span', { class: 'mini-stars', html: Array.from({ length: 5 }, (_, i) => starIcon(i < (info.stars || 0), 12)).join('') }), ` ${fmtDate(info.savedAt)}`]),
+        info.outdated
+          ? el('div', { class: 'slot-sub dim', text: `${t('panel.slot.outdated')} · ${fmtDate(info.savedAt)}`, title: t('panel.slot.outdatedHint') })
+          : el('div', { class: 'slot-sub dim' }, [el('span', { class: 'mini-stars', html: Array.from({ length: 5 }, (_, i) => starIcon(i < (info.stars || 0), 12)).join('') }), ` ${fmtDate(info.savedAt)}`]),
       ])
       : el('div', { class: 'slot-meta' }, el('div', { class: 'slot-sub dim', text: t('panel.slot.empty') }));
-    const canPick = o.mode === 'save' ? slot !== 'auto' : info.exists;
+    // a save of an older terrain of its map cannot be loaded (it can still be deleted or overwritten)
+    const canPick = o.mode === 'save' ? slot !== 'auto' : info.exists && !info.outdated;
     const row = el('div', { class: `slot-row${canPick ? '' : ' disabled'}` }, [
       thumb,
       el('div', { class: 'slot-main' }, [el('div', { class: 'slot-name', text: slotName(slot) }), meta]),
@@ -207,7 +210,7 @@ export function showMainMenu(root, h) {
     if (error) card.append(el('div', { class: 'form-error', text: error }));
     card.append(el('div', { class: 'menu-actions' }, el('button', {
       class: 'btn', text: t('panel.menu.import'),
-      onclick: () => pickSaveFile().then(cont).catch((e) => { if (e.message !== 'cancel') { error = t('panel.import.invalid'); render(); } }),
+      onclick: () => pickSaveFile().then(cont).catch((e) => { if (e.message !== 'cancel') { error = t(e.message === 'outdated' ? 'panel.import.outdated' : 'panel.import.invalid'); render(); } }),
     })));
   }
 

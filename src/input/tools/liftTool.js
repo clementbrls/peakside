@@ -158,13 +158,15 @@ export class LiftTool {
     if ((!this.a && this.editId == null) || !r) {
       g.networkMarkers?.setPreviewLinks?.(null);
       rows.push(capacity);
+      rows.push(this._row(t('lift.tip.limits'), t('lift.tip.limitsVal', { len: def.maxLen, rise: def.maxRise })));
       const hov = g.networkMarkers?.hovered?.();
       if (hov && hov.needs) rows.push(this._note(t(hov.needs), false));
       rows.push(el('div', { style: { color: '#7b86a6', marginTop: '3px' }, text: t(this.editId != null ? 'lift.tool.movePick' : this.a ? 'lift.tool.pickTop' : 'lift.tool.pickBottom') }));
     } else {
       const clamped = this.prev.clamped;
-      rows.push(this._row(t('lift.tip.length'), clamped ? `${Math.round(r.length)} / ${def.maxLen} m` : `${Math.round(r.length)} m`, clamped ? '#d98a1f' : null));
-      rows.push(this._row(t('lift.tip.rise'), `${r.rise >= 0 ? '+' : ''}${Math.round(r.rise)} m`));
+      const near = (v, m) => (v > m + 0.5 ? '#e0605e' : v > m * 0.9 ? '#d98a1f' : null);
+      rows.push(this._row(t('lift.tip.length'), `${Math.round(r.length)} / ${def.maxLen} m`, near(r.length, def.maxLen)));
+      rows.push(this._row(t('lift.tip.rise'), `${r.rise >= 0 ? '+' : ''}${Math.round(r.rise)} / ${def.maxRise} m`, near(Math.abs(r.rise), def.maxRise)));
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / def.speed)));
@@ -177,7 +179,7 @@ export class LiftTool {
       const lt = linkStatus(g, 'top', top.x, top.z, lopts);
       g.networkMarkers?.setPreviewLinks?.([lb.path, lt.path].filter(Boolean));
       rows.push(this._note(lb.text, lb.ok), this._note(lt.text, lt.ok));
-      if (clamped) rows.push(this._note(t('lift.tool.clamped', { max: def.maxLen }), false));
+      if (clamped) rows.push(this._note(t('lift.tool.clamped', { max: def.maxLen, rise: def.maxRise }), false));
       if (!r.valid) {
         rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px', maxWidth: '300px', whiteSpace: 'normal' }, text: r.reason }));
         if (r.errAt) rows.push(el('div', { style: { color: '#7b86a6', fontSize: '12px', marginTop: '2px' }, text: t('lift.tool.problemHere') }));

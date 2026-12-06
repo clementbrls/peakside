@@ -188,6 +188,7 @@ export class HintSystem {
               if (!terr.isInside(bx, bz, 30)) continue;
               const by = this._h(bx, bz), rise = by - ay;
               if (rise < Math.max(8, L * 0.06)) continue;
+              if (def.maxRise && rise > def.maxRise * 0.95) continue;
               const slope = rise / L;
               if (slope > def.maxSlope * 0.92) continue;
               // walk the line: rock, steepest step, dips (a regular slope makes a nice piste beside it)

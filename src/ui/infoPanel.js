@@ -180,6 +180,8 @@ function pisteView(g, id) {
   const qSet = cached(qVal);
   const quality = el('div', { class: 'quality-row' }, [el('span', { class: 'kv-lab', text: t('panel.piste.quality') }), qBar.root, qVal]);
   const snowBar = bar({ className: 'snowbar' });
+  const snowHint = el('div', { class: 'hint' }); // snow by altitude: the bottom of the piste decides
+  snowHint.hidden = true;
 
   const sOpen = switchRow(t('panel.piste.open'), () => p.open !== false, (v) => { g.pistes?.update?.(id, { open: v }); if ((p.open !== false) !== v) p.open = v; });
   const sGroom = switchRow(t('panel.piste.groom'), () => p.groom !== false, (v) => { g.pistes?.update?.(id, { groom: v }); if ((p.groom !== false) !== v) p.groom = v; }, true);
@@ -226,7 +228,7 @@ function pisteView(g, id) {
     kvs([kLen, kWidth, kArea]),
     widthRow,
     quality,
-    kvs([kSnow]), snowBar.root,
+    kvs([kSnow]), snowBar.root, snowHint,
     kvs([kPass]),
     el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
@@ -252,8 +254,18 @@ function pisteView(g, id) {
       const q = clamp01(p.quality ?? 1);
       qBar.set(q, q > 0.66 ? '#7cc9a0' : q > 0.33 ? '#f0c060' : '#ee8c8a');
       qSet(fmtPct(q));
+      // snow by altitude: p.snowDepth = at the lowest point (decides quality / closing), p.snowTop = at the top
       const depth = p.snowDepth ?? 0;
-      kSnow.set(`${Math.round(depth)} cm`);
+      const top = p.snowTop ?? depth;
+      kSnow.set(Math.round(top) - Math.round(depth) >= 3
+        ? t('panel.piste.snowTopBottom', { top: Math.round(top), bottom: Math.round(depth) })
+        : `${Math.round(depth)} cm`);
+      const hintKey = depth < PISTE.POOR_BELOW_CM ? (p.snowmaking ? 'panel.piste.snowLowMaking' : 'panel.piste.snowLow') : null;
+      snowHint.hidden = !hintKey;
+      if (hintKey) {
+        const txt = t(hintKey, { cm: PISTE.POOR_BELOW_CM, temp: PISTE.SNOWMAKING_MAX_TEMP });
+        if (snowHint.textContent !== txt) snowHint.textContent = txt;
+      }
       snowBar.set(depth / 100, depth < PISTE.CLOSE_BELOW_CM ? '#ee8c8a' : depth < PISTE.POOR_BELOW_CM ? '#f0c060' : '#9fc4ff');
       kPass.set(String(rt?.passesToday ?? p.passesToday ?? 0));
 
@@ -287,8 +299,9 @@ function pisteView(g, id) {
       const groomCost = area * PISTE.GROOM_COST_PER_M2;
       sGroom.setSub(t('panel.piste.perNight', { cost: fmtMoney(groomCost) }));
       const run = area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
+      const guns = p.snowmaking && g.snowGuns ? g.snowGuns.countFor(id) : 0;
       sSnow.setSub(installed()
-        ? t('panel.piste.perNight', { cost: fmtMoney(run) })
+        ? t('panel.piste.perNight', { cost: fmtMoney(run) }) + (guns > 0 ? ` · ${t('piste.info.snowGuns', { n: guns })}` : '')
         : t('panel.piste.installCost', { cost: fmtMoney(PISTE.SNOWMAKING_COST_PER_M * length), run: fmtMoney(run) }));
       if (document.activeElement !== nameInput && nameInput.value !== (p.name || '')) nameInput.value = p.name || '';
       return true;

@@ -252,7 +252,13 @@ export const EVENT_DEFS = {
     },
     resolve(ev, sys) {
       if (ev.choice === 'accept') {
-        for (const p of sys.game.state.pistes) if (p.open !== false || p.autoClosed) p.snowDepth = (p.snowDepth == null ? sys.game.state.weather.villageDepthCm : p.snowDepth) + ev.p.cm;
+        // protective grooming = a packed layer on the piste (it melts after the natural snow under it, see sim/snow.js)
+        const wx = sys.game.weather;
+        for (const p of sys.game.state.pistes) {
+          if (!(p.open !== false || p.autoClosed)) continue;
+          if (wx && wx.addPisteExtra) wx.addPisteExtra(p, ev.p.cm);
+          else { p.snowExtra = (p.snowExtra || 0) + ev.p.cm; p.snowDepth = (p.snowDepth == null ? sys.game.state.weather.villageDepthCm : p.snowDepth) + ev.p.cm; }
+        }
         return { ok: true, key: 'event.thaw.resYes', params: { cm: ev.p.cm } };
       }
       return { ok: false, key: 'event.thaw.resNo', params: {} };

@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSimplex, fbm, mulberry32, smoothstep as sm, clamp } from '../core/rng.js';
 import { VILLAGE_FLAT } from './heightgen.js';
 import { getHomes } from '../config/maps.js';
+import { naturalDepthAt } from '../sim/snow.js';
 
 const SPACING = 4.4;       // jittered grid spacing of candidate positions (m)
 const GRID_CELL = 16;      // spatial index cell (m)
@@ -78,6 +79,8 @@ export class Trees {
     this._buildMeshes();
     this._applyState();
     this.game.scene.add(this.group);
+    // snow by altitude: firs lose their snowy tips below the snowline (instance colour, recomputed on snow changes)
+    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this._refresh(); });
   }
 
   rebuildFromState() {
@@ -86,6 +89,7 @@ export class Trees {
   }
 
   dispose() {
+    this._offSnow?.();
     this.group.removeFromParent();
     for (const m of this.meshes) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
     this.meshes.length = 0;
@@ -202,6 +206,7 @@ export class Trees {
     const m4 = _m4, pos = _v3, quat = _q, scl = _s;
     const up = _up;
     const counts = [0, 0];
+    const w = this.game.state?.weather;
     for (let i = 0; i < this.count; i++) {
       if (this._removed[i] || !this._visible(i)) continue;
       const v = this.variant[i];
@@ -210,11 +215,16 @@ export class Trees {
       quat.setFromAxisAngle(up, this.rot[i]);
       scl.set(k, k * (0.9 + 0.2 * ((i * 7919) % 13) / 13), k);
       m4.compose(pos, quat, scl);
+      // snowy (white = baked colours) above the snowline, plain green below it (a few trees keep some snow)
+      const d = naturalDepthAt(w, this.y[i]) + (((i * 2654435761) >>> 0) % 100) * 0.2 - 10;
+      _tint.copy(BARE_TINT).lerp(_white, sm(18, 45, d));
+      this.meshes[v].setColorAt(counts[v], _tint);
       this.meshes[v].setMatrixAt(counts[v]++, m4);
     }
     for (let v = 0; v < 2; v++) {
       this.meshes[v].count = counts[v];
       this.meshes[v].instanceMatrix.needsUpdate = true;
+      if (this.meshes[v].instanceColor) this.meshes[v].instanceColor.needsUpdate = true;
     }
     this.visibleCount = counts[0] + counts[1];
   }
@@ -323,3 +333,7 @@ const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+// snow tint (instance colour multiplies the baked vertex colours): white keeps the snowy tips, BARE_TINT greens them
+const _tint = new THREE.Color();
+const _white = new THREE.Color(1, 1, 1);
+const BARE_TINT = new THREE.Color(0.8, 0.93, 0.8);

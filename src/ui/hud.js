@@ -196,7 +196,10 @@ export class Hud {
     this._set('wico', this.weatherIco, icon(WEATHER_ICON[w] || 'sunny', 20), true);
     const temp = g.weather ? g.weather.temperature(0) : s.weather.tempBase;
     this._set('temp', this.weatherVal, `${Math.round(temp)}\u00b0C`);
-    this.weather.title = t(`ui.weather.${w}`);
+    // tooltip: weather + snow by altitude (village / summit)
+    const village = Math.round(s.weather.villageDepthCm ?? 0);
+    const summit = Math.round(g.weather?.summitDepth ? g.weather.summitDepth() : village);
+    this.weather.title = `${t(`ui.weather.${w}`)} · ${t('panel.station.snowVal', { village, summit })}`;
     this._refreshSpeed();
   }
 

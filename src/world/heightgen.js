@@ -128,25 +128,33 @@ const _vd = new Float64Array(64), _vt = new Float64Array(64);
  * Each ridge segment is its own surface (crest height - profile(distance)); all are merged by smooth max,
  * so polyline bends make rounded bowls instead of creases.
  */
-function compile(design, scale) {
+function compile(design, scale, vz = scale) {
+  // horizontal coordinates / distances are scaled by `scale`, heights by `vz` (uniform 3D scaling by default:
+  // slopes, hence the difficulty zoning, are unchanged); profile slopes are rescaled by vz / scale.
   const S = (v) => v * scale;
+  const Z = (v) => v * vz;
+  const ks = vz / scale;
+  const prof = (knots) => makeProfile(knots.map(([d, s]) => [S(d), s * ks]));
   const ridges = design.ridges.map((r) => ({
-    pts: r.pts.map((p) => [S(p[0]), S(p[1]), p[2]]),
+    pts: r.pts.map((p) => [S(p[0]), S(p[1]), Z(p[2])]),
     rel: !!r.rel, // crest heights are relative to the valley surface below them
     segs: null,
-    P: makeProfile(r.prof.map(([d, s]) => [S(d), s])),
-    alt: r.alt ? { dx: r.alt.dir[0], dz: r.alt.dir[1], spread: r.alt.spread ?? 0.6, P: makeProfile(r.alt.prof.map(([d, s]) => [S(d), s])) } : null,
+    P: prof(r.prof),
+    alt: r.alt ? { dx: r.alt.dir[0], dz: r.alt.dir[1], spread: r.alt.spread ?? 0.6, P: prof(r.alt.prof) } : null,
     k: S(r.k ?? design.k ?? 40),
   }));
   const valleys = (design.valleys || []).map((r) => ({
-    segs: segments(r.pts.map((p) => [S(p[0]), S(p[1]), p[2]])),
-    P: makeProfile(r.prof.map(([d, s]) => [S(d), s])),
-    alt: r.alt ? { dx: r.alt.dir[0], dz: r.alt.dir[1], spread: r.alt.spread ?? 0.6, P: makeProfile(r.alt.prof.map(([d, s]) => [S(d), s])) } : null,
-    head: r.head ? makeProfile(r.head.map(([d, s]) => [S(d), s])) : null, // cirque wall beyond the upper end
+    segs: segments(r.pts.map((p) => [S(p[0]), S(p[1]), Z(p[2])])),
+    P: prof(r.prof),
+    alt: r.alt ? { dx: r.alt.dir[0], dz: r.alt.dir[1], spread: r.alt.spread ?? 0.6, P: prof(r.alt.prof) } : null,
+    head: r.head ? prof(r.head) : null, // cirque wall beyond the upper end
     k: S(r.k ?? design.kv ?? 50),
   }));
-  const carves = (design.carves || []).map((c) => ({ segs: segments(c.pts.map((p) => [S(p[0]), S(p[1]), p[2], S(p[3])])), pow: c.pow ?? 1 }));
-  const benches = (design.benches || []).map((b) => ({ ...b, x: S(b.x), z: S(b.z), rx: S(b.rx), rz: S(b.rz), edge: S(b.edge ?? 80), rot: b.rot || 0 }));
+  const carves = (design.carves || []).map((c) => ({ segs: segments(c.pts.map((p) => [S(p[0]), S(p[1]), Z(p[2]), S(p[3])])), pow: c.pow ?? 1 }));
+  const benches = (design.benches || []).map((b) => ({
+    ...b, x: S(b.x), z: S(b.z), rx: S(b.rx), rz: S(b.rz), edge: S(b.edge ?? 80), rot: b.rot || 0,
+    dl: Z(b.dl || 0), tilt: b.tilt ? [b.tilt[0] * ks, b.tilt[1] * ks] : null,
+  }));
   for (const r of ridges) r.segs = segments(r.pts);
   const valleyAt = (x, z) => {
     // valleys: floor height + rising lateral profile of the distance to the thalweg. The floor height is a
@@ -327,7 +335,7 @@ function explicitBand(pts, grad, step) {
  * through). Height and outline are jittered by noise; the amplitude fades at both ends and near every village.
  * Writes the heights into `out` and the face mask (0..1) into `mask`.
  */
-function applyRocks(out, mask, smooth, n, cell, map, rocks, scale, noise) {
+function applyRocks(out, mask, smooth, n, cell, map, rocks, scale, noise, vz = scale) {
   rockDebug.paths = [];
   if (!rocks || !rocks.length) return;
   const V = n + 1;
@@ -340,14 +348,14 @@ function applyRocks(out, mask, smooth, n, cell, map, rocks, scale, noise) {
   };
   const S1 = (u) => sm(-1, 1, u) - 0.5;
   rocks.forEach((r0, bi) => {
-    if (r0.crag) { applyCrag(out, mask, smooth, n, cell, r0, bi, scale, noise, homeFade); return; }
-    const h = r0.h;
+    if (r0.crag) { applyCrag(out, mask, smooth, n, cell, { ...r0, h: r0.h * vz }, bi, scale, noise, homeFade); return; }
+    const h = r0.h * vz;
     const r = {
       x: r0.x * scale, z: r0.z * scale, len: r0.len * scale, slant: r0.slant || 0,
       pts: r0.pts ? r0.pts.map(([x, z]) => [x * scale, z * scale]) : null,
-      w: (r0.w ?? clamp(h / 2.4, 8, 24)) * scale,
+      w: r0.w != null ? r0.w * scale : clamp(h / 2.4, 8, 24) * Math.min(scale, vz),
     };
-    const L = (r0.L ?? clamp(h * 2.6, 50, 110)) * scale;
+    const L = r0.L != null ? r0.L * scale : clamp(h * 2.6, 50, 110) * Math.min(scale, vz);
     const gaps = (r0.gaps || []).map(([s, hw]) => [s * scale, hw * scale]);
     const P = traceBand(at, r, map.size);
     rockDebug.paths.push({ x: Array.from(P.x), z: Array.from(P.z), s: Array.from(P.s) });
@@ -456,159 +464,184 @@ export const rockDebug = { paths: [] };
 // Coordinates in meters for the nominal design size (`size`); scaled if map.size differs.
 // x grows east, z grows south (the village is at the south, the camera starts looking north).
 
-/** Le Petit Bois — rolling forested hill, beginner meadows under the village, small summit dome. */
+/**
+ * Le Petit Bois — a rounded wooded hill, the Tête du Bois, skiable on both sides. Front (south): an amphitheatre
+ * of three combes with broad green meadows above the village, blue combes, a red/black summit. Back (north): the
+ * Combe de l'Envers, a shady bowl between two arms, reachable over the top, whose flat bottom (~100 m above the
+ * village) is the start of a lift back up. The flanks of the arms (west and east) give side slopes.
+ */
 function designHill() {
-  // main crest: steep-ish top (red/black), long concave blue then green apron down to the village
-  const main = [[0, 0.03], [20, 0.42], [60, 0.56], [130, 0.46], [220, 0.33], [320, 0.23], [430, 0.15], [560, 0.09], [700, 0.06]];
-  // side hills / spurs: rounded, mostly blue
-  const side = [[0, 0.02], [25, 0.3], [80, 0.38], [170, 0.3], [270, 0.2], [380, 0.12], [520, 0.08]];
-  const edge = [[0, 0.02], [25, 0.25], [80, 0.3], [200, 0.25]];
-  const back = [[0, 0.03], [15, 0.5], [50, 0.7], [130, 0.6], [220, 0.4]];
+  // south face: steep-ish top (red/black), long concave blue then green apron down to the village
+  const main = [[0, 0.03], [25, 0.46], [70, 0.55], [150, 0.48], [250, 0.4], [360, 0.31], [470, 0.22], [580, 0.12], [680, 0.06], [800, 0.03]];
+  // north face (Combe de l'Envers): red top, blue middle, flat bowl bottom
+  const back = [[0, 0.03], [20, 0.45], [60, 0.6], [140, 0.48], [240, 0.32], [330, 0.16], [420, 0.06], [600, 0.03]];
+  // spurs / arms / edge hills (relative to the surface below): rounded crests, flanks merge into the combes
+  const spur = [[0, 0.02], [25, 0.25], [80, 0.36], [160, 0.4], [240, 0.7], [330, 1.2]];
   return {
-    size: 960, k: 55,
+    size: 1500, k: 50,
     ridges: [
-      // north crest arc, summit dome "Tête du Bois"
-      { pts: [[300, 230, 200], [420, 150, 228], [520, 118, 245], [640, 150, 232], [760, 215, 210]], prof: main, alt: { dir: [0, -1], prof: back, spread: 0.55 } },
-      { pts: [[522, 112, 258]], prof: [[0, 0.04], [12, 0.4], [35, 0.72], [80, 0.6], [140, 0.5]] },
-      // west hills along the map edge
-      { pts: [[300, 230, 200], [170, 300, 202], [60, 420, 188], [30, 600, 150], [40, 800, 105]], prof: side, alt: { dir: [-1, 0], prof: edge, spread: 0.5 } },
-      // east hills along the map edge
-      { pts: [[760, 215, 210], [880, 330, 216], [930, 500, 178], [935, 700, 120], [930, 880, 70]], prof: side, alt: { dir: [1, 0], prof: edge, spread: 0.5 } },
+      // main crest arc, summit dome "Tête du Bois"
+      { pts: [[300, 780, 180], [520, 645, 228], [750, 585, 256], [980, 645, 228], [1200, 780, 180]], prof: main, alt: { dir: [0, -1], prof: back, spread: 0.55 } },
+      { pts: [[750, 575, 266]], prof: [[0, 0.04], [14, 0.4], [40, 0.66], [90, 0.58], [160, 0.5], [260, 0.8]] },
+      // west and east hills along the map edges (close the amphitheatre; outer flanks to the map edges)
+      { pts: [[300, 780, 30], [150, 900, 40], [70, 1100, 40], [60, 1350, 30], [60, 1540, 20]], prof: spur, rel: true },
+      { pts: [[1200, 780, 30], [1350, 900, 40], [1430, 1100, 40], [1440, 1350, 30], [1440, 1540, 20]], prof: spur, rel: true },
       // spurs splitting the amphitheatre into three combes (west combe, central bowl, east combe)
-      { pts: [[520, 125, 240], [460, 330, 165], [430, 480, 105]], prof: side },
-      { pts: [[760, 215, 210], [700, 420, 150], [680, 570, 95]], prof: side },
+      { pts: [[620, 640, 10], [540, 860, 28], [500, 1060, 20], [490, 1150, 4]], prof: spur, rel: true },
+      { pts: [[890, 640, 10], [960, 860, 26], [1000, 1060, 18], [1010, 1150, 4]], prof: spur, rel: true },
+      // north-west and north-east arms framing the Combe de l'Envers (back side)
+      { pts: [[540, 640, 8], [420, 430, 30], [360, 200, 32], [340, -40, 25]], prof: spur, rel: true },
+      { pts: [[960, 640, 8], [1080, 430, 30], [1140, 200, 32], [1160, -40, 25]], prof: spur, rel: true },
     ],
     carves: [],
     benches: [],
-    // two small rock steps: an outcrop at the east end of the summit's black face (its west part stays a
-    // black slope), and a step across the west hills' red flank with a couloir in the middle
+    // small rock steps: an outcrop at the east end of the summit's south face, a step across the west hills' red
+    // flank (couloir in the middle), a short band on the shady side of the north-east arm
     rocks: [
-      { x: 665, z: 228, len: 130, h: 26 },
-      { x: 150, z: 470, len: 280, h: 25, gaps: [[10, 22]] },
+      { x: 880, z: 680, len: 150, h: 24 },
+      { x: 200, z: 960, len: 300, h: 24, gaps: [[10, 24]] },
+      { x: 1050, z: 400, len: 200, h: 22 },
     ],
   };
 }
 
 /**
- * Val Mélèze — a north-south valley: gentle sunny east flank with broad shoulders and a hanging combe,
- * steep shady west face (couloirs, rock bands), a cirque at the valley head under the Pointe de Mélèze.
+ * Val Mélèze — two parallel valleys. The main valley (north-south, village at its mouth): gentle sunny east flank
+ * with broad shoulders, steep shady west face (couloirs, rock bands), a cirque at its head under the Pointe de
+ * Mélèze. Over the Col d'Or at the north-east of the cirque (and over the Crête d'Or that divides the valleys), a
+ * second slope: the Combe d'Or, a smaller valley that drains south to the hamlet of Les Chalets d'Or.
  */
 function designValley() {
-  // lateral profiles: rise (rise/run) as a function of distance from the valley axis
+  // main valley, lateral profiles (rise/run vs distance from the axis)
   // west flank (faces east, shady): short blue foot, red, then a long black face; rocky crest near the edge
-  const west = [[0, 0.02], [50, 0.05], [100, 0.25], [170, 0.48], [260, 0.68], [340, 0.84], [400, 0.9], [430, 0.5], [450, 0.0], [470, -0.4]];
-  // east flank (faces west, sunny): green foot, long blue slopes and shoulders, red, black top near the edge
-  const east = [[0, 0.02], [60, 0.06], [150, 0.2], [260, 0.27], [340, 0.2], [430, 0.22], [530, 0.32], [610, 0.42], [690, 0.5], [740, 0.52], [770, 0.2], [790, -0.3]];
-  // cirque at the valley head
-  const head = [[0, 0.03], [50, 0.15], [120, 0.4], [200, 0.7], [270, 0.88], [320, 0.8], [340, 0.3]];
-  // Combe d'Or: side valley on the sunny flank
-  const combe = [[0, 0.03], [30, 0.1], [80, 0.35], [140, 0.5], [200, 0.45], [240, 1.2]];
-  const combeHead = [[0, 0.05], [50, 0.35], [120, 0.75], [180, 0.8]];
-  const spur = [[0, 0.03], [25, 0.25], [70, 0.38], [140, 0.45]];
-  const knoll = [[0, 0.0], [50, 0.06], [110, 0.22], [180, 0.32], [260, 0.4]];
+  const west = [[0, 0.02], [80, 0.04], [160, 0.2], [260, 0.4], [380, 0.56], [500, 0.72], [600, 0.78], [640, 0.4], [670, 0.0], [700, -0.4]];
+  // east flank (faces west, sunny): green foot, long blue slopes and shoulders, red near the crest
+  const east = [[0, 0.02], [80, 0.05], [180, 0.18], [300, 0.27], [420, 0.22], [520, 0.3], [620, 0.42], [720, 0.5]];
+  // cirque at the valley head (back wall then the far side falls to the north edge)
+  const head = [[0, 0.03], [70, 0.12], [160, 0.38], [260, 0.65], [360, 0.8], [420, 0.6], [460, 0.1], [520, -0.4]];
+  // Combe d'Or: west side (faces east, under the Crête d'Or), east side (faces west, to the map edge), head (col)
+  const combeW = [[0, 0.02], [80, 0.05], [170, 0.22], [270, 0.38], [370, 0.5], [450, 0.55]];
+  const combeE = [[0, 0.02], [60, 0.06], [140, 0.25], [220, 0.45], [300, 0.6]];
+  const combeHead = [[0, 0.03], [60, 0.15], [150, 0.38], [250, 0.5]];
+  // Crête d'Or (divide): rounded crest, red flanks; steep tail so it only shapes the divide
+  const arete = [[0, 0.03], [25, 0.28], [70, 0.45], [140, 0.5], [220, 0.8], [320, 1.4]];
+  const knoll = [[0, 0.0], [60, 0.06], [130, 0.22], [210, 0.32], [300, 0.45]];
   return {
-    size: 1400, k: 45, kv: 55,
+    size: 2100, k: 55, kv: 60,
     valleys: [
-      // main valley: village at the mouth (south), floor rising north to a cirque
-      { pts: [[530, 1420, -4], [540, 1300, 0], [555, 1100, 24], [575, 850, 60], [595, 620, 102], [620, 440, 145], [645, 340, 172]], prof: east, alt: { dir: [-1, 0], prof: west, spread: 0.35 }, head },
-      { pts: [[660, 700, 95], [780, 660, 102], [960, 600, 118], [1110, 540, 150], [1220, 490, 205]], prof: combe, head: combeHead, k: 45 },
+      // main valley: village at the mouth (south), floor rising north to the cirque
+      { pts: [[800, 2160, -6], [820, 1950, 0], [850, 1700, 22], [890, 1400, 55], [930, 1100, 100], [960, 850, 152], [985, 700, 190]], prof: east, alt: { dir: [-1, 0], prof: west, spread: 0.35 }, head },
+      // Combe d'Or: head under the Col d'Or (north), drains south past the hamlet to the south edge
+      { pts: [[1680, 560, 262], [1730, 800, 225], [1770, 1100, 190], [1795, 1400, 162], [1805, 1700, 142], [1805, 1830, 135], [1795, 2160, 112]], prof: combeW, alt: { dir: [1, 0], prof: combeE, spread: 0.4 }, head: combeHead, k: 50 },
     ],
     ridges: [
-      // spur splitting the lower sunny flank
-      { pts: [[1240, 1010, 22], [1080, 1090, 26], [940, 1160, 24], [800, 1230, 14]], prof: spur, rel: true },
-      // sunny shoulder above the combe: summit-restaurant site
-      { pts: [[1090, 760, 16], [1170, 730, 10]], prof: knoll, rel: true, k: 40 },
+      // Crête d'Or between the two valleys, from the Col d'Or shoulder down to the south
+      { pts: [[1400, 760, 335], [1440, 1100, 300], [1450, 1400, 245], [1440, 1700, 185], [1420, 2000, 140]], prof: arete },
+      // spur splitting the lower sunny flank of the main valley
+      { pts: [[1300, 1560, 20], [1160, 1640, 26], [1020, 1720, 16]], prof: knoll, rel: true },
+      // sunny shoulder on the upper east flank: summit-restaurant site
+      { pts: [[1230, 1000, 18], [1300, 960, 12]], prof: knoll, rel: true, k: 40 },
       // Pointe de Mélèze, a horn on the cirque rim
-      { pts: [[420, 70, 420]], prof: [[0, 0.05], [12, 0.55], [40, 0.95], [90, 0.85], [140, 1.0]] },
+      { pts: [[480, 420, 560]], prof: [[0, 0.05], [12, 0.55], [40, 0.95], [90, 0.85], [140, 1.0], [260, 1.2]] },
     ],
     carves: [],
     benches: [],
     rocks: [
       // rock band across the shady west face, one couloir
-      { x: 240, z: 760, len: 420, h: 42, gaps: [[-60, 28]] },
-      // band around the cirque head under the Pointe de Melèze, a gap toward the valley axis
-      { x: 640, z: 240, len: 380, h: 38, gaps: [[40, 30]] },
-      // cliff wall on the north side of the Combe d'Or
-      { x: 1080, z: 330, len: 300, h: 34 },
-      // small outcrop high on the sunny flank
-      { x: 1190, z: 1000, len: 140, h: 22 },
-      // crags under the Pointe de Melèze and along the rocky crest of the west face
-      { crag: true, x: 420, z: 120, rx: 150, rz: 110, h: 12 },
-      { crag: true, x: 110, z: 450, rx: 80, rz: 220, h: 10 },
+      { x: 360, z: 1150, len: 620, h: 52, gaps: [[-90, 34]] },
+      // band around the cirque head under the Pointe de Mélèze, a gap toward the valley axis
+      { x: 820, z: 470, len: 420, h: 44, gaps: [[40, 34]] },
+      // cliff wall on the east side of the Combe d'Or, one couloir
+      { x: 2010, z: 900, len: 440, h: 40, gaps: [[30, 30]] },
+      // small outcrops: east side of the Crête d'Or, high on the sunny flank
+      { x: 1560, z: 1250, len: 200, h: 26 },
+      { x: 1290, z: 1300, len: 180, h: 22 },
+      // crags under the Pointe de Mélèze and along the rocky crest of the west face
+      { crag: true, x: 500, z: 470, rx: 170, rz: 120, h: 14 },
+      { crag: true, x: 170, z: 900, rx: 110, rz: 330, h: 12 },
     ],
   };
 }
 
 /**
- * Aiguille Blanche — big alpine massif. Village low in an east-west valley at the south-west; three arêtes come
- * down from the summit crest: the west spur (long forested ridge), the central spur carrying the mid-mountain
- * plateau (gondola top), the east ridge. Between them: the west combe (main sector) and the Vallon (east
- * sector) with a glacier shelf at its head under the Aiguille.
+ * Aiguille Blanche — big alpine massif skiable on three faces, one village at the foot of each:
+ *  - south-west: the Grande Combe falls from the summit crest to La Chapelle (primary village, y = 0);
+ *  - south-east: the Vallon, between the central spur and the east ridge, ends at Les Granges (~150 m);
+ *  - north: the shady north face of the crest, with the Glacier de l'Envers shelf halfway, drops into the
+ *    Envers valley where the high hamlet of L'Envers (~400 m) sits, with sunny beginner slopes on the north rim.
+ * The summit crest (Aiguille needle ~1000 m) links the faces; the central spur carries a mid-mountain plateau
+ * (gondola top, summit restaurant) between the two southern valleys.
  */
 function designMassif() {
-  // main crest: only shapes the top (steep tail so the arêtes and combe floors define the lower mountain)
-  const crest = [[0, 0.05], [15, 0.75], [60, 0.9], [150, 0.8], [260, 0.75], [400, 0.8], [600, 0.9]];
-  const back = [[0, 0.05], [15, 0.8], [60, 1.0], [150, 0.8]];
-  const needle = [[0, 0.05], [10, 0.7], [35, 1.2], [80, 1.05], [150, 1.0]];
-  // arêtes: rounded crest, red/black flanks
-  const arete = [[0, 0.03], [25, 0.3], [70, 0.58], [140, 0.64], [250, 0.6]];
+  // summit crest: only shapes the top (steep tail so the valleys and arêtes define the lower mountain)
+  const crest = [[0, 0.05], [15, 0.7], [60, 0.85], [150, 0.75], [260, 0.75], [400, 0.9], [600, 1.2]];
+  const crestN = [[0, 0.05], [15, 0.7], [60, 0.85], [150, 0.74], [260, 0.7], [400, 0.6], [560, 0.5], [640, 1.0]];
+  const needle = [[0, 0.05], [10, 0.7], [35, 1.2], [80, 1.05], [150, 1.3], [230, 2.0]];
+  // arêtes and spurs: rounded crest, red/black flanks, steep tails
+  const arete = [[0, 0.03], [25, 0.3], [70, 0.55], [140, 0.62], [260, 0.7], [400, 1.1]];
   // central spur: broad flat-topped crest (plateau where the crest is level)
-  const broad = [[0, 0.02], [80, 0.06], [150, 0.38], [260, 0.52], [400, 0.55]];
-  // combe floors: broad, gently cambered, steep tail so the arête flanks frame them
-  const floor = [[0, 0.03], [90, 0.07], [170, 0.22], [250, 0.45], [400, 0.7]];
-  const shelf = [[0, 0.02], [110, 0.06], [170, 0.4], [240, 0.7], [320, 1.0]];
-  const southRim = [[0, 0.02], [40, 0.2], [120, 0.3], [250, 0.3]];
-  // outer flanks of the west spur / east ridge: long rolling shoulders toward the map edges
-  const outer = [[0, 0.03], [40, 0.18], [120, 0.27], [250, 0.3], [400, 0.34]];
+  const broad = [[0, 0.02], [90, 0.06], [170, 0.36], [280, 0.5], [420, 0.6], [560, 1.0]];
+  // southern valleys: broad gently cambered floors, steeper walls; beyond the spurs the surface falls away (the
+  // spurs' outer flanks then shape the ground toward the map edges)
+  const floor = [[0, 0.02], [130, 0.04], [240, 0.17], [340, 0.33], [450, 0.5], [560, 0.66], [700, 0.8]];
+  const floorOut = [[0, 0.02], [130, 0.04], [240, 0.17], [340, 0.33], [450, 0.48], [540, 0.52], [620, 0.2], [680, -0.3], [800, -0.6]];
+  const cirque = [[0, 0.03], [80, 0.12], [180, 0.4], [300, 0.7], [420, 0.85]];
+  // Envers valley: north face side (toward the crest) and sunny north rim (toward the map edge)
+  const nface = [[0, 0.02], [80, 0.05], [170, 0.24], [270, 0.5], [380, 0.68], [480, 0.75], [600, 0.85]];
+  const nrim = [[0, 0.02], [90, 0.05], [190, 0.2], [300, 0.3], [400, 0.34]];
+  const outer = [[0, 0.03], [40, 0.18], [120, 0.28], [250, 0.32], [400, 0.36]];
   return {
-    size: 1920, k: 60,
+    size: 2900, k: 70, kv: 70,
+    valleys: [
+      // Grande Combe: La Chapelle at its foot, floor rising north to a cirque under the crest
+      { pts: [[860, 2960, -8], [900, 2650, 0], [950, 2350, 30], [1000, 2050, 92], [1050, 1750, 200], [1100, 1450, 330], [1140, 1200, 470], [1160, 1030, 560], [1170, 930, 615]], prof: floor, alt: { dir: [-1, 0], prof: floorOut, spread: 0.4 }, head: cirque },
+      // Vallon: Les Granges at its mouth, floor rising north-west to the cirque under the crest east of the Aiguille
+      { pts: [[2300, 2960, 120], [2160, 2450, 150], [2070, 2150, 192], [1990, 1850, 290], [1930, 1550, 400], [1890, 1260, 520], [1870, 1090, 590], [1860, 980, 640]], prof: floor, alt: { dir: [1, 0], prof: floorOut, spread: 0.4 }, head: cirque },
+      // Envers valley (north): drains west to the map edge; L'Envers on its floor
+      { pts: [[-40, 300, 420], [500, 275, 455], [1000, 265, 485], [1500, 265, 520], [2000, 275, 555], [2500, 285, 595], [2960, 300, 640]], prof: nface, alt: { dir: [0, -1], prof: nrim, spread: 0.5 } },
+    ],
     ridges: [
-      { pts: [[-40, 200, 520], [300, 150, 570], [620, 190, 590], [960, 100, 640], [1250, 160, 610], [1640, 120, 580], [1960, 200, 520]], prof: crest, alt: { dir: [0, -1], prof: back, spread: 0.5 } },
+      // summit crest (west-east), steeper on the north side; low west of the Aiguille (Col de l'Envers ~700 m:
+      // red link between the Grande Combe and the north valley)
+      { pts: [[-60, 860, 650], [300, 800, 680], [720, 770, 705], [1050, 748, 780], [1250, 740, 850], [1500, 720, 885], [1850, 740, 860], [2300, 780, 810], [2700, 850, 740], [2960, 950, 680]], prof: crest, alt: { dir: [0, -1], prof: crestN, spread: 0.5 } },
       // the Aiguille
-      { pts: [[960, 85, 710]], prof: needle },
-      // west spur (long forested ridge)
-      { pts: [[300, 160, 560], [350, 420, 450], [390, 720, 350], [415, 1020, 250], [435, 1320, 140], [450, 1580, 45]], prof: arete, alt: { dir: [-1, 0], prof: outer, spread: 0.45 } },
-      // central spur with the mid-mountain plateau (level crest z 620..950)
-      { pts: [[960, 110, 640], [935, 330, 480], [905, 520, 415], [875, 700, 402], [840, 870, 390], [790, 1080, 300], [730, 1350, 150], [690, 1600, 35]], prof: broad },
-      // east ridge
-      { pts: [[1640, 130, 580], [1710, 440, 460], [1750, 780, 350], [1775, 1150, 235], [1795, 1550, 95]], prof: arete, alt: { dir: [1, 0], prof: outer, spread: 0.45 } },
-      // Grande Combe floor (west combe, falls straight to the village)
-      { pts: [[640, 290, 470], [650, 500, 370], [635, 800, 265], [610, 1100, 170], [585, 1400, 85], [570, 1650, 15]], prof: floor, k: 50 },
-      // Vallon floor (east sector) under the glacier shelf
-      { pts: [[1330, 440, 450], [1320, 680, 350], [1290, 950, 260], [1220, 1230, 170], [1100, 1480, 80], [950, 1690, 15]], prof: floor, k: 50 },
-      // glacier shelf under the crest, at the head of the Vallon
-      { pts: [[1220, 300, 500], [1460, 330, 490]], prof: shelf, k: 50 },
-      // low rim along the south edge closing the village valley
-      { pts: [[-40, 1990, 40], [700, 1985, 50], [1400, 1975, 65], [1960, 1960, 80]], prof: southRim, rel: true },
+      { pts: [[1500, 712, 945]], prof: needle },
+      // west spur (long forested ridge) and outer west flank
+      { pts: [[480, 800, 690], [560, 1100, 600], [570, 1450, 450], [560, 1800, 300], [540, 2200, 160], [520, 2960, 60]], prof: arete, alt: { dir: [-1, 0], prof: outer, spread: 0.45 } },
+      // central spur with the mid-mountain plateau (level crest z 1350..1650)
+      { pts: [[1503, 880, 760], [1505, 950, 700], [1510, 1150, 600], [1520, 1380, 560], [1530, 1650, 545], [1550, 1950, 420], [1570, 2250, 290], [1590, 2600, 200], [1600, 2960, 160]], prof: broad },
+      // east ridge and outer east flank
+      { pts: [[2380, 800, 790], [2470, 1150, 650], [2560, 1550, 500], [2630, 1950, 370], [2680, 2400, 260], [2700, 2960, 200]], prof: arete, alt: { dir: [1, 0], prof: outer, spread: 0.45 } },
     ],
     carves: [
       // couloirs on the south face of the Aiguille
-      { pts: [[900, 120, 15, 34], [880, 210, 7, 30], [870, 285, 0, 26]], pow: 1.4 },
-      { pts: [[1030, 120, 15, 34], [1060, 210, 7, 30], [1080, 285, 0, 26]], pow: 1.4 },
-      { pts: [[760, 180, 12, 32], [740, 260, 5, 28], [730, 320, 0, 24]], pow: 1.4 },
+      { pts: [[1420, 760, 18, 40], [1390, 870, 8, 34], [1370, 970, 0, 30]], pow: 1.4 },
+      { pts: [[1590, 760, 18, 40], [1630, 870, 8, 34], [1650, 970, 0, 30]], pow: 1.4 },
     ],
-    benches: [],
+    benches: [
+      // Glacier de l'Envers: shelf halfway down the north face, under the Aiguille
+      { x: 1500, z: 520, rx: 320, rz: 50, edge: 150, dl: 0, keep: 0.5, strength: 0.4 },
+    ],
     rocks: [
-      // long band across the crest's south face (west part), two couloirs
-      { x: 450, z: 290, len: 520, h: 62, gaps: [[-120, 30], [110, 30]] },
-      // seracs / rock step at the edge of the glacier shelf, one passage
-      { x: 1330, z: 490, len: 440, h: 50, gaps: [[30, 32]] },
+      // band across the crest's south face (west part), two couloirs
+      { x: 1050, z: 930, len: 440, h: 60, gaps: [[60, 36]] },
+      // band across the crest's south face east of the Aiguille, one couloir
+      { x: 2200, z: 1000, len: 520, h: 56, gaps: [[40, 36]] },
+      // seracs above the Glacier de l'Envers, one passage
+      { x: 1500, z: 610, len: 420, h: 40, gaps: [[90, 36]] },
       // band across the upper Grande Combe, couloir near the axis
-      { pts: [[525, 548], [640, 505], [755, 538]], h: 42, gaps: [[0, 30]] },
-      // cliff walls on the sides of the combes
-      { x: 520, z: 800, len: 360, h: 50 },
-      { x: 1620, z: 900, len: 380, h: 50 },
-      { x: 800, z: 420, len: 260, h: 45 },
-      // band on the central spur's lower east flank, a couloir down to the Vallon
-      { x: 1000, z: 1180, len: 320, h: 45, gaps: [[20, 30]] },
-      // crags: the Aiguille and the summit crest, west and east ends of the crest
-      { crag: true, x: 960, z: 170, rx: 260, rz: 120, h: 14 },
-      { crag: true, x: 200, z: 230, rx: 200, rz: 100, h: 12 },
-      { crag: true, x: 1760, z: 230, rx: 200, rz: 110, h: 12 },
+      { pts: [[1000, 1330], [1130, 1290], [1260, 1330]], h: 44, gaps: [[0, 36]] },
+      // cliff walls on the sides of the southern valleys
+      { x: 800, z: 1550, len: 420, h: 50 },
+      { x: 2330, z: 1450, len: 440, h: 50 },
+      { x: 1720, z: 2000, len: 320, h: 42, gaps: [[20, 32]] },
+      // crags: the Aiguille and the summit crest, its west and east ends
+      { crag: true, x: 1500, z: 730, rx: 340, rz: 170, h: 16 },
+      { crag: true, x: 250, z: 810, rx: 200, rz: 100, h: 12 },
+      { crag: true, x: 2350, z: 810, rx: 240, rz: 110, h: 13 },
     ],
   };
 }
-
 
 /**
  * Les Trois Hameaux — three valleys around a central summit (the Roc des Trois), one village ("pied de pistes")
@@ -681,6 +714,12 @@ function designHameaux() {
 }
 
 const DESIGNS = { hill: designHill, valley: designValley, massif: designMassif, hameaux: designHameaux };
+/** dev tools only: raw macro height function of a map design (no warp, no detail, not calibrated) */
+export function _macroOf(map) {
+  const design = (DESIGNS[map.terrain.shape] || designHill)();
+  const scale = map.size / design.size;
+  return compile(design, scale, map.terrain.vscale ?? scale);
+}
 
 /**
  * Generate the heightmap of a map definition.
@@ -694,7 +733,8 @@ export function generateHeights(map) {
   const T = map.terrain;
   const design = (DESIGNS[T.shape] || designHill)();
   const scale = map.size / design.size;
-  const macro = compile(design, scale);
+  const vz = T.vscale ?? scale; // vertical scale of the design (default: uniform with the horizontal one)
+  const macro = compile(design, scale, vz);
   const warp = (T.warp ?? 36) * scale;
   const wf = 0.0016 / scale; // warp frequency (~620 m wavelength): bends outlines without squeezing slopes much
   const rough = T.roughness ?? 0.4;
@@ -734,7 +774,7 @@ export function generateHeights(map) {
   }
   // 2b. rock bands / cliffs (contours of the smooth macro surface), face mask for Terrain.rockAt
   const rock = new Float32Array(V * V);
-  applyRocks(out, rock, heights, n, cell, map, design.rocks, scale, noise);
+  applyRocks(out, rock, heights, n, cell, map, design.rocks, scale, noise, vz);
   // 3. village: exactly flat at 0 inside VILLAGE_FLAT, blended to the natural ground by VILLAGE_BLEND
   for (let iz = 0; iz < V; iz++) {
     for (let ix = 0; ix < V; ix++) {

@@ -48,6 +48,7 @@ export function createState(mapId, { sandbox = false } = {}) {
   return {
     version: 1,
     mapId,
+    terrainVersion: map.terrainVersion ?? 1, // saves of another terrain version of the map cannot be loaded
     sandbox: !!sandbox,
     money: sandbox ? SANDBOX.startMoney : map.startMoney,
     time: { season: 1, day: 1, minutes: TIME.DAY_START_MIN, speed: 1, phase: 'day' },

@@ -6,9 +6,12 @@
 // ticket near the fair price, one loan in season 2; lodging is built for free by simulated INVESTORS, see below) using the REAL demand formulas (src/sim/demand.js)
 // and the numbers of src/config/balance.js / maps.js. Lift capacity caps effective rides and queues
 // hurt mood -> reputation, like the full game does.
+// Snow uses the game's altitude model (src/sim/snow.js) at two altitudes: piste bottoms near the village floor (poor /
+// auto-close) and piste tops (relief x 0.6); snowmaking (plan item SNOW) keeps a share of the pistes open in a thaw.
 import * as B from '../src/config/balance.js';
 import { MAPS } from '../src/config/maps.js';
 import { computeDemand, calendarFactor, fairTicketPrice, computeStars, computeOffer, servicesScore } from '../src/sim/demand.js';
+import { startDepthAt, stepNatural, stepExtra, rollTemp, tempAt } from '../src/sim/snow.js';
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes('--' + n);
@@ -59,86 +62,96 @@ const L = (type, len, pistes) => ({ k: 'lift', type, len, pistes });
 const Bd = (type) => ({ k: 'bld', type });
 const SNOW = (len) => ({ k: 'snow', len });
 
+// Lengths respect the lift limits of balance.js (maxLen 3D, maxRise): the big faces need lifts in a row, so the
+// plans chain lifts of moderate length rather than one lift to the summit. Maps with several villages
+// ("pieds de pistes") need a beginner area at each village, then links between them.
 const PLANS = {
   petitbois: [
-    L('carpet', 80, [[0, 300]]),
-    L('tbar', 300, [[0, 400], [1, 450]]),
+    L('carpet', 80, [[0, 350]]),
+    L('tbar', 420, [[0, 550], [1, 600]]),
     Bd('cafe'), Bd('rental'),
-    L('tbar', 320, [[1, 420], [2, 350]]),
+    L('tbar', 450, [[1, 580], [2, 450]]),
     Bd('school'),
-    L('chair2', 350, [[1, 480], [2, 420]]),
+    L('chair2', 550, [[1, 700], [2, 600]]),
     Bd('restaurant'),
-    L('tbar', 300, [[0, 400], [1, 420]]),
-    L('chair2', 340, [[2, 500], [3, 300]]),
-    L('chair4', 350, [[1, 450], [2, 450]]),
-    SNOW(2000),
-    L('chair4', 350, [[2, 450], [3, 400]]),
+    L('tbar', 420, [[0, 550], [1, 550]]),          // back side: Combe de l'Envers
+    L('chair2', 500, [[2, 650], [3, 400]]),
+    L('chair4', 600, [[1, 750], [2, 700]]),
+    SNOW(2500),
+    L('chair4', 600, [[2, 700], [3, 550]]),
     Bd('restaurant'),
   ],
   valmeleze: [
-    L('carpet', 80, [[0, 350]]),
-    L('tbar', 450, [[0, 550], [1, 600]]),
+    L('carpet', 90, [[0, 400]]),
+    L('tbar', 600, [[0, 750], [1, 800]]),
     Bd('cafe'), Bd('rental'),
-    L('tbar', 500, [[1, 650], [2, 550]]),
+    L('tbar', 600, [[1, 800], [2, 700]]),
     Bd('school'),
-    L('chair2', 550, [[1, 700], [2, 650]]),
+    L('chair2', 800, [[1, 1000], [2, 900]]),
     Bd('restaurant'),
-    L('chair2', 550, [[1, 700], [2, 600], [3, 300]]),
-    L('chair4', 600, [[1, 800], [2, 700]]),
-    SNOW(3000),
-    Bd('restaurant'),
-    L('chair4', 650, [[0, 600], [1, 800], [2, 700]]),
-    L('chair4', 650, [[2, 800], [3, 600]]),
-    Bd('summitRestaurant'),
-    L('chair6', 700, [[1, 900], [2, 800], [3, 500]]),
-    L('gondola', 800, [[1, 1000], [2, 900], [3, 600]]),
-    L('chair6', 700, [[1, 900], [2, 800], [3, 500]]),
-  ],
-  aiguille: [
-    L('carpet', 80, [[0, 400]]),
-    L('tbar', 600, [[0, 700], [1, 800]]),
-    Bd('cafe'), Bd('rental'),
-    L('chair2', 750, [[1, 1000], [2, 800]]),
-    Bd('school'), Bd('restaurant'),
-    L('chair2', 800, [[1, 1000], [2, 900], [3, 400]]),
-    L('chair4', 900, [[1, 1100], [2, 1000]]),
+    L('carpet', 90, [[0, 400]]),                   // Les Chalets d'Or
+    L('chair2', 800, [[1, 1000], [2, 850], [3, 450]]),
+    L('chair4', 1000, [[1, 1200], [2, 1100]]),
     SNOW(4000),
-    L('chair4', 900, [[0, 900], [1, 1100], [2, 1000]]),
-    L('chair4', 1000, [[2, 1200], [3, 800]]),
+    Bd('restaurant'),
+    L('chair4', 1000, [[0, 900], [1, 1200], [2, 1000]]),
+    L('chair4', 1000, [[2, 1200], [3, 900]]),
+    Bd('summitRestaurant'),
+    L('chair6', 1100, [[1, 1400], [2, 1200], [3, 700]]),
+    L('gondola', 1300, [[1, 1600], [2, 1400], [3, 900]]),
+    L('chair6', 1100, [[1, 1400], [2, 1200], [3, 700]]),
+  ],
+  // Aiguille Blanche: three villages, one per face; lifts chained up each face, links over the crest/plateau
+  aiguille: [
+    L('carpet', 100, [[0, 450]]),
+    L('tbar', 650, [[0, 800], [1, 900]]),
+    Bd('cafe'), Bd('rental'),
+    L('chair2', 900, [[1, 1150], [2, 950]]),
+    Bd('school'), Bd('restaurant'),
+    L('carpet', 100, [[0, 450]]),                  // second village
+    L('tbar', 650, [[1, 850], [2, 700]]),
+    L('chair2', 900, [[1, 1150], [2, 1000], [3, 500]]),
+    L('chair4', 1200, [[1, 1500], [2, 1300]]),
+    SNOW(5000),
+    L('chair4', 1200, [[0, 1100], [1, 1500], [2, 1300]]),
+    L('chair4', 1200, [[2, 1500], [3, 1000]]),
     Bd('summitRestaurant'), Bd('restaurant'),
-    L('chair6', 1100, [[1, 1400], [2, 1300], [3, 800]]),
-    L('gondola', 1400, [[1, 1600], [2, 1500], [3, 1000]]),
-    L('chair6', 1200, [[2, 1400], [3, 1000]]),
-    L('gondola', 1400, [[1, 1600], [2, 1500], [3, 1000]]),
+    L('chair6', 1500, [[1, 1900], [2, 1700], [3, 1000]]),
+    L('gondola', 2000, [[1, 2400], [2, 2200], [3, 1400]]),
+    L('chair6', 1500, [[2, 1800], [3, 1300]]),
+    L('gondola', 2000, [[1, 2400], [2, 2200], [3, 1400]]),
   ],
   // Les Trois Hameaux: three villages; each needs its own beginner area, then links
   troishameaux: [
-    L('carpet', 80, [[0, 350]]),
-    L('tbar', 550, [[0, 650], [1, 700]]),
+    L('carpet', 100, [[0, 400]]),
+    L('tbar', 650, [[0, 800], [1, 850]]),
     Bd('cafe'), Bd('rental'),
-    L('chair2', 700, [[1, 900], [2, 750]]),
+    L('chair2', 900, [[1, 1150], [2, 950]]),
     Bd('school'),
-    L('carpet', 80, [[0, 350]]),
-    L('tbar', 550, [[1, 700], [2, 600]]),
+    L('carpet', 100, [[0, 400]]),
+    L('tbar', 650, [[1, 850], [2, 750]]),
     Bd('restaurant'),
-    L('chair2', 750, [[1, 900], [2, 800], [3, 400]]),
-    L('chair4', 900, [[1, 1100], [2, 1000]]),
-    SNOW(4000),
-    L('chair4', 900, [[0, 800], [1, 1000], [2, 900]]),
+    L('chair2', 900, [[1, 1150], [2, 1000], [3, 500]]),
+    L('chair4', 1200, [[1, 1500], [2, 1300]]),
+    SNOW(5000),
+    L('chair4', 1200, [[0, 1100], [1, 1400], [2, 1200]]),
     Bd('restaurant'), Bd('summitRestaurant'),
-    L('chair6', 1100, [[1, 1300], [2, 1200], [3, 800]]),
-    L('gondola', 1400, [[1, 1600], [2, 1500], [3, 1000]]),
-    L('chair6', 1100, [[2, 1300], [3, 900]]),
+    L('chair6', 1400, [[1, 1700], [2, 1600], [3, 1000]]),
+    L('gondola', 1900, [[1, 2200], [2, 2000], [3, 1300]]),
+    L('chair6', 1400, [[2, 1700], [3, 1200]]),
   ],
 };
 
-// typical lift lengths per map (limited by relief / map size)
+// typical lift lengths per map (limited by relief / map size and by LIFTS maxLen / maxRise)
 const LEN = {
-  petitbois: { carpet: 80, tbar: 300, chair2: 350, chair4: 350, chair6: 350, gondola: 350 },
-  valmeleze: { carpet: 80, tbar: 450, chair2: 550, chair4: 650, chair6: 700, gondola: 800 },
-  aiguille: { carpet: 80, tbar: 600, chair2: 800, chair4: 950, chair6: 1100, gondola: 1400 },
-  troishameaux: { carpet: 80, tbar: 550, chair2: 750, chair4: 900, chair6: 1100, gondola: 1400 },
+  petitbois: { carpet: 80, tbar: 420, chair2: 550, chair4: 600, chair6: 600, gondola: 650 },
+  valmeleze: { carpet: 90, tbar: 600, chair2: 800, chair4: 1000, chair6: 1100, gondola: 1300 },
+  aiguille: { carpet: 100, tbar: 650, chair2: 900, chair4: 1200, chair6: 1500, gondola: 2000 },
+  troishameaux: { carpet: 100, tbar: 650, chair2: 900, chair4: 1200, chair6: 1400, gondola: 1900 },
 };
+for (const id in LEN) for (const type in LEN[id]) {
+  if (LEN[id][type] > B.LIFTS[type].maxLen) throw new Error(`LEN.${id}.${type} exceeds LIFTS.${type}.maxLen`);
+}
 function itemCost(map, it) {
   if (it.k === 'bld') return B.BUILDINGS[it.type].cost;
   if (it.k === 'snow') return B.PISTE.SNOWMAKING_COST_PER_M * it.len;
@@ -154,7 +167,7 @@ function newGame(map, rng) {
   return {
     map, rng, money: map.startMoney, rep: B.REPUTATION.START, stars: 0, bestDay: 0,
     lifts: [], pistes: [], blds: {}, inv: { chalet: 0, hotel: 0, palace: 0 }, lastInvDay: -999, lastOcc: 0, loans: [], bought: new Set(), built: [],
-    wx: 'sunny', depth: B.WEATHER.START_DEPTH_CM, snowLen: 0, price: null, k: 1.0,
+    wx: 'sunny', snowLen: 0, price: null, k: 1.0,
     season: 1, day: 1, seasonNet: 0,
     evMode: CUR_EV_MODE, evRng: null, evRecent: [], revHist: [], visHist: [], moodHist: [], evStats: {}, evDays: 0,
   };
@@ -207,7 +220,7 @@ function buyPhase(S, plan) {
 }
 
 // Reactive purchase: when lifts are saturated, a sensible player adds capacity (best affordable type).
-const CAPS = { petitbois: { lifts: 6, km: 4.5 }, valmeleze: { lifts: 10, km: 9 }, aiguille: { lifts: 14, km: 15 }, troishameaux: { lifts: 16, km: 16 } }; // what the terrain can host
+const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 18, km: 26 }, troishameaux: { lifts: 18, km: 27 } }; // what the terrain can host
 function extraLift(S) {
   const map = S.map;
   if (S.lifts.length >= CAPS[map.id].lifts || connected(S).reduce((a, b) => a + b, 0) / 1000 >= CAPS[map.id].km) return false;
@@ -286,7 +299,7 @@ function evEligible(id, S, conn, sv, temp) {
     case 'slalom': return S.stars >= T.stars && expected > 0 && S.pistes.length >= 2 && conn[2] + conn[3] > 0;
     case 'festival': return T.weekdays.includes((B.TIME.FIRST_WEEKDAY + S.day - 1) % 7) && hot && expected > 0;
     case 'coldSnap': return S.wx !== 'storm' && S.day <= T.maxDay;
-    case 'thaw': return dayOk(T.minDay) && S.day <= T.maxDay && (S.wx === 'sunny' || S.wx === 'cloudy') && S.pistes.length > 0 && S.depth < T.maxDepth;
+    case 'thaw': return dayOk(T.minDay) && S.day <= T.maxDay && (S.wx === 'sunny' || S.wx === 'cloudy') && S.pistes.length > 0 && S.snowBottom < T.maxDepth;
     case 'breakdown': return dayOk(T.minDay) && S.lifts.length >= T.minLifts;
     case 'celebrity': return S.stars >= T.stars;
     case 'torchlight': return dayOk(T.minDay) && conn[0] + conn[1] >= T.minLen && hot;
@@ -309,18 +322,18 @@ function eventRoll(S, conn, sv, temp) {
   const R = Math.max(EVT.REF_MIN, meanOf(S.revHist.slice(-EVT.REF_DAYS)));
   const expected = meanOf(S.visHist.slice(-EVT.REF_DAYS));
   const lastMood = meanOf(S.moodHist.slice(-EVT.REF_DAYS));
-  const E = { id, demand: 1, extra: 0, food: 1, money: 0, rep: 0, snow: 0, closeLift: -1, R };
+  const E = { id, demand: 1, extra: 0, food: 1, money: 0, rep: 0, snow: 0, temp: null, closeLift: -1, R };
   switch (id) {
     case 'beginnerClub': E.extra = clampN(Math.round(expected * T.extraShare), T.extraMin, T.extraMax); break;
     case 'journalist': E.target = clampN(5 * Math.round((lastMood + T.goalAbove) / 5), T.goalMin, T.goalMax); break;
     case 'slalom': if (engaged) { E.extra = clampN(Math.round(expected * T.extraShare), T.extraMin, T.extraMax); E.money += roundM(R * T.reward); E.rep += T.rep; } break;
     case 'festival': { const o = engaged ? T.accept : T.decline; E.extra = Math.max(1, Math.round(expected * o.share)); E.food = o.food; if (engaged) E.money -= roundM(R * T.cost); break; }
-    case 'coldSnap': E.demand = T.demand; if (sv.food + sv.cafe > 0) E.food = T.food; break;
+    case 'coldSnap': E.demand = T.demand; if (sv.food + sv.cafe > 0) E.food = T.food; E.temp = Math.min(temp, T.temp + r() * 2); break;
     case 'thaw': {
+      // warm day: tonight's melt follows from the raised temperature (snowNight); protective grooming = packed layer
       E.demand = T.demand;
-      const warm = Math.max(temp, T.temp);
-      E.snow = -B.WEATHER.MELT_CM_PER_DEGREE * (Math.max(0, warm - 0.6) - Math.max(0, temp - 0.6));
-      if (engaged) { E.money -= roundM(R * T.cost); E.snow += T.protectCm; }
+      E.temp = Math.max(temp, T.temp + r() * 1.5);
+      if (engaged) { E.money -= roundM(R * T.cost); E.snow = T.protectCm; }
       break;
     }
     case 'breakdown': {
@@ -354,6 +367,49 @@ function eventResolve(S, E, mood) {
   S.rep = Math.max(0, Math.min(100, S.rep + E.rep));
 }
 
+// ---------------------------------------------------------------- snow by altitude (same rules as src/sim/weather.js night())
+// Two altitudes: the piste BOTTOMS near the village floor (LOW, drives poor / closing) and the piste TOPS up the mountain
+// (HIGH). Pistes with snowmaking (share = bought length / piste length) carry their own resort layer (machine snow +
+// packing), the others only the packing layer.
+const snowAlt = (map) => { const r = (map.terrain && map.terrain.relief) || 300; return { low: Math.round(r * 0.05), high: Math.round(r * 0.6) }; };
+function resetSnow(S) {
+  const a = snowAlt(S.map);
+  S.snowLow = startDepthAt(a.low); S.snowHigh = startDepthAt(a.high);
+  S.extraSM = 0; S.extraPk = 0; S.tAnom = 0; S.temp = null; S.smRan = false; S.closedSM = false; S.closedPk = false;
+}
+function smShare(S) { const tot = S.pistes.reduce((s, p) => s + p.len, 0); return tot > 0 ? Math.min(1, S.snowLen / tot) : 0; }
+/** the night after yesterday (temp S.temp, weather `prev`, snowfall `fresh`); `nextTemp` = today's village temperature */
+function snowNight(S, prev, fresh, nextTemp) {
+  const a = snowAlt(S.map), P = B.PISTE;
+  const day = { snowCm: fresh, dayTempC: S.temp, weather: prev };
+  const lowBefore = S.snowLow;
+  const ls = stepNatural(S.snowLow, a.low, day);
+  S.snowLow = ls.depth;
+  S.snowHigh = stepNatural(S.snowHigh, a.high, day).depth;
+  const pack = P.PACKED_MELT_SAVE * Math.min(ls.melt, lowBefore + ls.fall);
+  S.extraPk = Math.min(P.MAX_EXTRA_CM, stepExtra(S.extraPk, lowBefore, ls) + pack);
+  let sm = stepExtra(S.extraSM, lowBefore, ls) + pack;
+  S.smRan = false;
+  if (S.snowLen > 0 && tempAt(nextTemp, a.low) - B.WEATHER.NIGHT_COOLING <= P.SNOWMAKING_MAX_TEMP && S.snowLow + sm < P.SNOWMAKING_TARGET_CM) {
+    sm += Math.min(P.SNOWMAKING_CM_PER_NIGHT, P.SNOWMAKING_TARGET_CM - (S.snowLow + sm));
+    S.smRan = true;
+  }
+  S.extraSM = Math.min(P.MAX_EXTRA_CM, sm);
+}
+/** today's piste snow: open share, mean skied depth of the open pistes, share of open pistes with a poor bottom */
+function snowToday(S) {
+  const P = B.PISTE, s = smShare(S);
+  const segs = [[s, S.extraSM, 'closedSM'], [1 - s, S.extraPk, 'closedPk']];
+  let open = 0, avgD = 0, botD = 0, poor = 0;
+  for (const [w, extra, key] of segs) {
+    const bot = S.snowLow + extra, top = S.snowHigh + extra;
+    S[key] = S[key] ? bot < P.CLOSE_BELOW_CM + 5 : bot < P.CLOSE_BELOW_CM;  // hysteresis like the game
+    if (w <= 0 || S[key]) continue;
+    open += w; avgD += w * (bot + top) / 2; botD += w * bot; if (bot < P.POOR_BELOW_CM) poor += w;
+  }
+  return { open: S.pistes.length ? open : 1, avg: open > 0 ? avgD / open : S.snowLow, bottom: open > 0 ? botD / open : S.snowLow, poor: open > 0 ? poor / open : 0 };
+}
+
 function simDay(S, plan, st) {
   const map = S.map, rng = S.rng;
   // --- weather
@@ -361,15 +417,16 @@ function simDay(S, plan, st) {
   let r = rng(), nx = 0, acc = 0;
   for (nx = 0; nx < row.length; nx++) { acc += row[nx]; if (r < acc) break; }
   const prev = S.wx; S.wx = B.WEATHER.STATES[Math.min(nx, 3)];
-  const tt = (S.day - 1) / (B.TIME.SEASON_DAYS - 1);
-  const temp = B.WEATHER.tempBase(tt) + (rng() * 2 - 1) * B.WEATHER.TEMP_NOISE;
+  const rt = rollTemp(S.day, B.TIME.SEASON_DAYS, S.wx, S.tAnom, rng);
+  S.tAnom = rt.anom;
+  let temp = rt.temp;
   let fresh = 0;
   if (prev === 'snow' || prev === 'storm') { const [a, b] = B.WEATHER.SNOWFALL_CM[prev]; fresh = a + rng() * (b - a); }
-  S.depth += fresh;
-  if (temp - 0.006 * 100 > 0) S.depth -= B.WEATHER.MELT_CM_PER_DEGREE * (temp - 0.6);
-  if (S.snowLen > 0 && temp < B.PISTE.SNOWMAKING_MAX_TEMP && S.depth < B.PISTE.SNOWMAKING_TARGET_CM) S.depth += B.PISTE.SNOWMAKING_CM_PER_NIGHT * 0.5 * Math.min(1, S.snowLen / 1500);
-  S.depth = Math.max(0, S.depth);
+  if (S.temp != null) snowNight(S, prev, fresh, temp);   // no night before day 1
+  S.temp = temp;
   const powder = fresh >= B.PISTE.FRESH_SNOW_RESET_CM;
+  const snow = snowToday(S);
+  S.snowBottom = snow.bottom;   // events (thaw eligibility) look at the piste bottoms, like src/sim/events.js
 
   // --- demand
   const conn = connected(S);
@@ -379,9 +436,11 @@ function simDay(S, plan, st) {
   if (S.price == null) S.price = S.season === 1 ? B.PRICES.TICKET_DEFAULT : Math.round(pref);
   const cal = calendarFactor(S.day, B);
   const E = S.evMode && S.evMode !== 'none' ? eventRoll(S, conn, services, temp) : null;
-  const d = computeDemand({ connected: conn, reputation: S.rep, stars: S.stars, services, price: S.price, weather: S.wx, powderDay: powder, avgSnowDepth: S.depth, day: S.day, lodgingBeds: bedsOf(S), eventFactor: E ? E.demand : 1 }, B, map, rng);
+  if (E && E.temp != null) { temp = E.temp; S.temp = temp; }
+  const connOpen = snow.open < 1 ? conn.map((v) => v * snow.open) : conn;   // auto-closed pistes are not offered
+  const d = computeDemand({ connected: connOpen, reputation: S.rep, stars: S.stars, services, price: S.price, weather: S.wx, powderDay: powder, avgSnowDepth: snow.avg, day: S.day, lodgingBeds: bedsOf(S), eventFactor: E ? E.demand : 1 }, B, map, rng);
   let visitors = d.visitors;
-  const closed = S.depth < B.PISTE.CLOSE_BELOW_CM;
+  const closed = snow.open <= 0;   // every piste auto-closed
   if (closed) visitors = 0;
   const v0 = E && visitors > 0 ? Math.round(visitors / E.demand) : visitors;   // visitors without the event
   if (E && visitors > 0) visitors += E.extra;
@@ -396,7 +455,8 @@ function simDay(S, plan, st) {
   S.rhoAvg = S.rhoAvg == null ? rho : S.rhoAvg * 0.8 + rho * 0.2;
   const served = rho > 1 ? 1 / rho : 1;
   const ridesPerVisitor = RIDES * served;
-  const quality = S.depth < B.PISTE.POOR_BELOW_CM ? 0.45 : Math.max(0.5, 0.82 - 0.2 * Math.min(1, visitors / Math.max(1, S.pistes.reduce((s, p) => s + p.len, 0) / 5)));
+  const qOk = Math.max(0.5, 0.82 - 0.2 * Math.min(1, visitors / Math.max(1, snow.open * S.pistes.reduce((s, p) => s + p.len, 0) / 5)));
+  const quality = snow.poor * 0.45 + (1 - snow.poor) * qOk;   // poor = thin snow at the piste bottom
 
   // --- extras (food / rental / school)
   const hasRestaurant = services.food > 0, hasCafe = services.cafe > 0;
@@ -436,8 +496,8 @@ function simDay(S, plan, st) {
   for (const l of S.lifts) upLift += B.LIFTS[l.type].upkeep;
   for (const t in S.blds) upB += B.BUILDINGS[t].upkeep * S.blds[t];
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
-  const groom = closed ? 0 : area * B.PISTE.GROOM_COST_PER_M2;
-  const snowcost = S.snowLen > 0 && temp < B.PISTE.SNOWMAKING_MAX_TEMP && S.depth < B.PISTE.SNOWMAKING_TARGET_CM ? S.snowLen * WIDTH * B.PISTE.SNOWMAKING_RUN_COST_PER_M2 : 0;
+  const groom = area * Math.min(1, snow.open) * B.PISTE.GROOM_COST_PER_M2;   // skiable (open) pistes are groomed
+  const snowcost = S.smRan ? Math.min(S.snowLen, S.pistes.reduce((s, p) => s + p.len, 0)) * WIDTH * B.PISTE.SNOWMAKING_RUN_COST_PER_M2 : 0;
   let loanPay = 0, interest = 0;
   for (const ln of S.loans) {
     const pay = Math.min(ln.daily, ln.remaining);
@@ -453,7 +513,7 @@ function simDay(S, plan, st) {
   const net = rev - opex;
   S.seasonNet += net;
   if (E) {
-    S.money += E.money; S.seasonNet += E.money; S.depth = Math.max(0, S.depth + E.snow);
+    S.money += E.money; S.seasonNet += E.money; if (E.snow) { S.extraSM += E.snow; S.extraPk += E.snow; }
     const k = visitors > 0 ? v0 / visitors : 1;
     const revNo = (ticket + foodBase + rental + school) * k + lodging;
     const impact = revNo > 0 ? (rev - revNo + E.money) / revNo : 0;
@@ -480,7 +540,9 @@ function simDay(S, plan, st) {
   st.upLift += upLift; st.upB += upB; st.groom += groom + snowcost; st.interest += interest; st.loan += loanPay;
   st.wait += wait; st.rho += rho; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
   st.maxDay = Math.max(st.maxDay, visitors); st.minMoney = Math.min(st.minMoney, S.money);
-  if (VERBOSE) console.log(`  d${String(S.day).padStart(2)} ${S.wx.padEnd(6)} depth${S.depth.toFixed(0).padStart(4)} vis${String(visitors).padStart(5)} rho${rho.toFixed(2)} wait${wait.toFixed(0).padStart(4)} mood${mood == null ? ' - ' : mood.toFixed(0)} rep${S.rep.toFixed(0)} price${S.price}/${pref.toFixed(0)} rev${rev.toFixed(0)} money${S.money.toFixed(0)}`);
+  st.closedAll += closed && S.pistes.length ? 1 : 0; st.closedPart += snow.open > 0 && snow.open < 1 ? 1 : 0; st.poor += snow.poor > 0 ? 1 : 0; st.smNights += S.smRan ? 1 : 0;
+  st.low += S.snowLow; st.high += S.snowHigh; if (S.day === B.TIME.SEASON_DAYS) { st.lowEnd = S.snowLow; st.highEnd = S.snowHigh; }
+  if (VERBOSE) console.log(`  d${String(S.day).padStart(2)} ${S.wx.padEnd(6)} snow${S.snowLow.toFixed(0).padStart(4)}/${S.snowHigh.toFixed(0).padStart(3)}+${S.extraSM.toFixed(0)}|${S.extraPk.toFixed(0)} ${temp.toFixed(0).padStart(3)}°C open${(snow.open * 100).toFixed(0).padStart(3)}% vis${String(visitors).padStart(5)} rho${rho.toFixed(2)} wait${wait.toFixed(0).padStart(4)} mood${mood == null ? ' - ' : mood.toFixed(0)} rep${S.rep.toFixed(0)} price${S.price}/${pref.toFixed(0)} rev${rev.toFixed(0)} money${S.money.toFixed(0)}`);
 }
 
 function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
@@ -491,7 +553,7 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
   const plan = starter ? PLANS[map.id].slice(0, starter) : PLANS[map.id];
   const seasons = [];
   for (let s = 1; s <= nSeasons; s++) {
-    S.season = s; S.seasonNet = 0; S.depth = B.WEATHER.START_DEPTH_CM; S.wx = 'cloudy'; S.k = 1.0; S.price = null;
+    S.season = s; S.seasonNet = 0; resetSnow(S); S.wx = 'cloudy'; S.k = 1.0; S.price = null;
     const moneyStart = S.money, builtBefore = S.built.length, spendBefore = S.buildSpend || 0;
     buyPhase(S, plan);
     // season-2 loan: take the largest standard loan allowed when the next planned item is out of reach
@@ -504,7 +566,7 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
         if (ok) { const rem = ok * (1 + B.LOANS.FLAT_INTEREST); S.money += ok; S.loans.push({ remaining: rem, daily: rem / B.LOANS.DURATION_DAYS, days: B.LOANS.DURATION_DAYS }); S.loanTaken = ok; buyPhase(S, plan); }
       }
     }
-    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity };
+    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     if (VERBOSE) console.log(`${map.id} season ${s}`);
     for (let day = 1; day <= B.TIME.SEASON_DAYS; day++) { S.day = day; simDay(S, plan, st); if (day % 3 === 0 || day === 30) buyPhase(S, plan); }
     seasons.push({ s, moneyStart, moneyEnd: S.money, st, rep: S.rep, stars: S.stars, built: S.built.slice(builtBefore), invest: (S.buildSpend || 0) - spendBefore, net: S.seasonNet, loans: S.loans.length, loanTaken: S.loanTaken, snapshot: { lifts: S.lifts.slice(), blds: { ...S.blds }, pistes: S.pistes.length, km: connected(S).reduce((a, b) => a + b, 0) / 1000 } });
@@ -533,6 +595,12 @@ function summarize(map) {
       `${fmt(rev).padStart(6)} (${fmt(d((x) => x.st.ticket))} ${fmt(d((x) => x.st.food))} ${fmt(d((x) => x.st.rental))} ${fmt(d((x) => x.st.school))} ${fmt(d((x) => x.st.lodging))}) | ` +
       `${fmt(cost).padStart(5)} (${fmt(d((x) => x.st.upLift))} ${fmt(d((x) => x.st.upB))} ${fmt(d((x) => x.st.groom))} ${fmt(d((x) => x.st.interest))}) | ` +
       `${fmt(m((x) => x.net)).padStart(6)} | ${m((x) => x.st.mood / Math.max(1, x.st.moodDays)).toFixed(0)} | ${m((x) => x.rep).toFixed(0)} | ${m((x) => x.stars).toFixed(1)} | ${fmt(m((x) => x.invest)).padStart(6)} | ${fmt(m((x) => x.st.minMoney))} | ${(100 * m((x) => x.st.guestRev / Math.max(1, x.st.rev))).toFixed(0)}%`);
+  }
+  const al = snowAlt(map);
+  console.log(`snow (piste bottoms ~${al.low} m / tops ~${al.high} m; days per season, mean of runs): season | mean bottom/top cm | end bottom/top | all closed | some closed | poor bottoms | snowmaking nights`);
+  for (let s = 0; s < SEASONS; s++) {
+    const ss = runs.map((r) => r.seasons[s]); const m = (f) => avg(ss.map(f));
+    console.log(`  S${s + 1} | ${m((x) => x.st.low / x.st.days).toFixed(0).padStart(3)}/${m((x) => x.st.high / x.st.days).toFixed(0).padStart(3)} | ${m((x) => x.st.lowEnd).toFixed(0).padStart(3)}/${m((x) => x.st.highEnd).toFixed(0).padStart(3)} | ${m((x) => x.st.closedAll).toFixed(1)} | ${m((x) => x.st.closedPart).toFixed(1)} | ${m((x) => x.st.poor).toFixed(1)} | ${m((x) => x.st.smNights).toFixed(1)}`);
   }
   console.log('built by season (run 1):');
   first.seasons.forEach((x) => console.log(`  S${x.s}: ${x.built.join(', ') || '-'}${x.loanTaken ? `   [loan ${fmt(x.loanTaken)}]` : ''}`));

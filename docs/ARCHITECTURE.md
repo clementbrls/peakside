@@ -87,8 +87,8 @@ Order in the main loop: clock → weather → simulation (spawns) → lifts → 
   time: { season: 1, day: 1, minutes: 450, speed: 1, phase: 'day' /* 'day'|'night'|'offseason' */ },
   prices: { ticket: 25, foodMult: 1, lodgingMult: 1 },
   reputation: 40, stars: 0,
-  weather: { today: 'sunny', forecast: ['cloudy','snow','sunny'], tempBase: -3, freshSnowCm: 0, villageDepthCm: 45 },
-  pistes: [ { id, name, points: [{x,z}], width, groom: true, snowmaking: false, open: true, quality: 1, snowDepth: 45 } ],
+  weather: { today: 'sunny', forecast: ['cloudy','snow','sunny'], tempBase: -1, tempAnom: 0, freshSnowCm: 0, villageDepthCm: 40, snowBands: [40, 45.5, 51, ...] },
+  pistes: [ { id, name, points: [{x,z}], width, groom: true, snowmaking: false, open: true, quality: 1, snowExtra: 0, snowDepth: 40, snowTop: 62 } ],
   lifts: [ { id, name, type, a: {x,z}, b: {x,z}, open: true } ],
   buildings: [ { id, type, x, z, rot, open: true } ],          // includes the pre-placed 'home'
   decorations: [ { id, type, x, z, rot } ],
@@ -255,3 +255,64 @@ Rebuilt (debounced 100 ms) on any `*:changed` event. Nodes: home, lift bottoms/t
 - Terrain: `terrain.rockAt(x,z)` (0..1), `terrain.isRock(x,z)` (> 0.5), `terrain.rockFraction()`. Rock bands are defined per map in heightgen designs (`rocks`), cleared within `ROCK_HOME_CLEAR` of villages. Pistes may not cross rock (`piste.reason.rock`); lift stations may not sit on rock; ground lifts may not cross it; cable lifts fly over it.
 - Lift profile: pure function in `src/entities/liftProfile.js` (adaptive towers, compression towers allowed). `preview()` also returns `maxLen`, `errAt`, `line`; `clampToMaxLen(type, from, to)`.
 - Fun pass (docs/FUN.md): `src/ui/objectiveCard.js` + `src/entities/hints.js` (F1), `src/ui/fx.js`, `src/ui/unlockModal.js`, `src/entities/celebrations.js` and the `skier:thought` / `fx:sale` events (F2), `src/ui/thoughtFeed.js` + `src/entities/problemIcons.js` (F3), `src/sim/events.js` + `src/ui/eventCard.js` (`game.dailyEvents`, debug: `game.dailyEvents.force(id)`) (F4).
+
+## Amendment: snow by altitude
+Natural snow depends on altitude; each piste's snow is natural snow plus a layer the resort makes. Pure rules live in `src/sim/snow.js` (Node-compatible, also used by `tools/balance-sim.mjs`); constants in `WEATHER` / `PISTE` of `config/balance.js`.
+- **State**
+  - `weather.snowBands: number[]` is the natural depth (cm) every `WEATHER.SNOW_BAND_M` (25 m), from y = 0 (village floor) up to `terrain.maxHeight` plus one spare band. Values are linear between bands. `weather.villageDepthCm` always equals `snowBands[0]`.
+  - `weather.tempAnom` is the persistent temperature anomaly that makes warm and cold spells.
+  - Per piste:
+    - `snowExtra`: resort-made layer (cm). Machine snow, packing and protective grooming are uniform along the piste.
+    - `snowDepth`: depth at the piste's LOWEST point (natural + extra).
+    - `snowTop`: depth at its highest point.
+  - `save.js` migrate builds `snowBands` from `villageDepthCm` and the map relief. For snowmaking pistes it sets `snowExtra = max(0, snowDepth − village)`.
+- **Model**, one step per night (`snow.stepNatural`, per band). `T(y)` = village temperature + `LAPSE_PER_100M` (−0.8 °C/100 m) × y/100.
+  - Snowfall is rolled at the village (`SNOWFALL_CM`), then × (1 + 0.15 per 100 m) for orographic lift × the snow share × `FRESH_PACK_RATIO` 0.55. The snow share goes from 1 to 0 between +0.5 and +2.5 °C (above that it rains, and rain adds up to 3 cm of melt).
+  - Melt = 2 cm/°C above 0, × the weather factor (sunny 1.3, cloudy 1, snow 0.6, storm 0.5).
+  - Snow above 40 cm settles by 5 %/night. Depth is capped at 300 cm.
+  - The start profile is 40 cm + 22 cm/100 m.
+  - Village temperature = `tempBase(t)` (−1 → about −5.5 mid-season → +8 on day 30, spring thaw) + an AR(1) anomaly (keeps 0.6 of yesterday's, ±3.4 noise) + a weather offset (sunny +1, snow −1.5, storm −3).
+- **Pistes** (`weather.night()`):
+  - The resort layer melts only once the natural snow at the bottom is gone, at ×0.6 of the leftover melt.
+  - Grooming saves 25 % of the natural melt into the layer.
+  - Snowmaking adds 6 cm/night when the night temperature at the bottom (`T(low) − NIGHT_COOLING 5`) is ≤ −3 °C and the bottom depth is < 80 cm. The layer is capped at 150 cm.
+  - Below 35 cm at the bottom the piste is "poor" (quality ≤ 0.5). Below 15 cm it auto-closes; it reopens at 20 cm.
+  - Demand uses `avgOpenDepth()` = mean of (bottom + top) / 2 over the open pistes.
+- **Weather API**
+  - New calls: `snowAt(y)`, `pisteSnowAt(p, y)`, `summitDepth()`, `pisteRange(p)` → `{low, high}`, `refreshPiste(p)`, `refreshPistes()`, `addPisteExtra(p, cm)`, `ensureBands()`.
+  - `snowVersion` is a runtime counter.
+  - The thaw event's protective grooming calls `addPisteExtra`.
+- **Event** `snow:changed {version, bands}` is emitted after every night, on load and on a new season (`bands: true`). It is also emitted when only a piste's layer changed (`bands: false`).
+  - Terrain and trees recolour only on `bands !== false`.
+  - Pistes re-tint by a signature that includes `snowVersion` and the overlay.
+- **Visuals**
+  - Thresholds: `snow.SNOW_FULL_CM` 50 and `SNOW_BARE_CM` 8.
+  - Terrain (`_snowCover`):
+    - Fully white at ≥ 86 cm.
+    - Otherwise the effective depth = depth − 12 × sunny facing − 10 × steepness + 14 × simplex noise. It is smoothstepped over 8..50 cm, giving patches and a visible snowline.
+    - Bare ground: meadow `#a4ad78` / straw `#c4b58a` by low-frequency noise, earth `#a68b6d` / `#8a7360` on steep slopes, and the plaza goes to `#cbbfae`.
+  - Neige overlay (`terrain.snowOverlayColor`): red < 15 → yellow 35 → green 60 → blue 100.
+  - Piste ribbons are painted per row from the depth at that row's altitude:
+    - Machine snow tints toward `#e4eefb` where the natural snow is thin.
+    - Below 35 cm: slush/earth patches. Below 15 cm: mud `#9c8670`.
+    - Closed pistes stay greyed.
+  - Tree instances lerp from a green tint (0.8, 0.93, 0.8) to white over 18..45 cm, with ±10 cm jitter per tree.
+  - Cost: a full terrain recolour is about 25–35 ms (Node, about 117k vertices). It runs once per night, on load and on overlay change, never per frame.
+
+## Amendment: bigger multi-face maps
+- **Sizes** (`src/config/maps.js`; budget (size/cell)² ≤ ~130k vertices, `generateHeights` + trees ~0.2–0.3 s in Node):
+
+  | map | size | cell | vertices | relief | villages (`homes`) |
+  |---|---|---|---|---|---|
+  | petitbois | 1500 | 4.4 | 117k | ~265 m | (750,1340) |
+  | valmeleze | 2100 | 6.0 | 123k | ~545 m | (820,1950) Val Mélèze, (1800,1820) Les Chalets d'Or |
+  | aiguille | 2900 | 8.5 | 117k | ~940 m | (900,2650) La Chapelle, (2160,2450) Les Granges, (1050,270) L'Envers |
+  | troishameaux | 2900 | 8.5 | 117k | ~800 m | unchanged design, scaled (Saint-Ours, Le Villard, Les Arolles) |
+
+  Tree counts are kept by `treeSpacing` / `forestCover` (7k–14.5k). Economy per map (`startMoney`, `market`, `refLen`, `rewardScale`, `missionVisitors`, `stars`) rescaled; `tools/balance-sim.mjs` PLANS/LEN/CAPS follow, and the sim throws if a planned lift length exceeds `LIFTS[type].maxLen`.
+- **Heightgen**: designs are authored in their own `size`; `compile(design, scale, vz)` scales horizontally by `map.size / design.size` and vertically by `map.terrain.vscale ?? scale` (profiles' slopes are scaled by `vz/scale`; rock heights by `vz`). `designHill` / `designValley` / `designMassif` were redrawn for several skiable faces (back bowl, second valley, three faces + north glacier); `designHameaux` is only scaled (`vscale` 1.4). Descending ("outer") valley profiles go only on the outer side via `alt`, otherwise smooth-min lets them undercut neighbouring valleys. Dev-only export `_macroOf(map)` returns the raw macro height function (no warp/detail/calibration).
+- **Secondary villages**: flattened at the lowest ground of their disk (same `VILLAGE_FLAT`/`VILLAGE_BLEND`), rock-cleared by `ROCK_HOME_CLEAR`; each one has a T-bar line within 700 m / 220 m reaching useful terrain; the summits of the big maps need 2–3 chained lifts.
+- **Terrain version / saves**: each map has `terrainVersion` (all bumped to 2); `createState` stores `state.terrainVersion`. `save.js`: `isOutdatedState(state)` (missing version = 1); `loadGame` returns null for an outdated slot, `listSlots()` entries carry `outdated`, `latestSlot()` skips them, `importFromFile` throws `Error('outdated')`. The menu shows such slots as `panel.slot.outdated` (« Ancienne version de la carte », hint `panel.slot.outdatedHint`), disabled in load mode (they can still be overwritten in save mode); import errors show `panel.import.outdated`. Bump `terrainVersion` whenever a map's relief or homes change.
+- **Rendering**: camera far plane = `max(7000, size·3)` (game.js); shadow frustum half-size cap = `260 · clamp(size/REF_SIZE, 1, 3)` (scenery.js). Camera max distance / pan speed and fog already scale with size.
+- **Previews**: `node tools/terrain-preview.mjs [mapId] [--north]`; `--north` adds `<id>-3d-north.png` (oblique view from the north) to check the back faces.
+

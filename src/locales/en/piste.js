@@ -61,6 +61,7 @@ export default {
   'piste.info.snowDepth': 'Snow depth',
   'piste.info.groom': 'Grooming',
   'piste.info.snowmaking': 'Snowmaking',
+  'piste.info.snowGuns': '{n} snow guns',
   'piste.info.snowmakingInstall': 'Install snowmaking',
   'piste.info.open': 'Open',
   'piste.info.closed': 'Closed',

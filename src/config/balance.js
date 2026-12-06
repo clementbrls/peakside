@@ -45,9 +45,11 @@ export const PISTE = {
   SNOWMAKING_COST_PER_M: 40,     // one-time install
   GROOM_COST_PER_M2: 0.015,      // per night, if grooming is enabled
   SNOWMAKING_RUN_COST_PER_M2: 0.012, // per night when it runs
-  SNOWMAKING_CM_PER_NIGHT: 4,
-  SNOWMAKING_MAX_TEMP: -3,       // runs only when night temp <= this
-  SNOWMAKING_TARGET_CM: 80,      // stops when depth reaches this
+  SNOWMAKING_CM_PER_NIGHT: 6,    // machine snow added per night (uniform layer: it lifts the piste BOTTOM first)
+  SNOWMAKING_MAX_TEMP: -3,       // runs only when the night temperature at the piste bottom is <= this
+  SNOWMAKING_TARGET_CM: 80,      // stops when the depth at the piste bottom reaches this
+  PACKED_MELT_SAVE: 0.25,        // groomed (packed) piste snow melts this much slower than the snow around it
+  MAX_EXTRA_CM: 150,             // cap of the resort-made layer (machine snow + packing) on a piste
   QUALITY_LOSS_PER_PASS: 0.002,  // scaled by 20 / width
   QUALITY_LOSS_UNGROOMED_NIGHT: 0.1,
   FRESH_SNOW_RESET_CM: 10,       // >= this much fresh snow resets quality to 1
@@ -60,13 +62,14 @@ export const PISTE = {
 // Lift types. interval = seconds between carriers, seats per carrier.
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
 export const LIFTS = {
-  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0 },
-  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 1000, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0 },
-  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1600, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6 },
-  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 2200, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
-  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 2600, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
-  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 3200, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10 },
+  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0 },
+  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0 },
+  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6 },
+  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
+  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7 },
+  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10 },
 };
+// maxLen = 3D length between stations, maxRise = vertical drop between them (m): big faces need lifts in a row.
 export const LIFT_ORDER = ['carpet', 'tbar', 'chair2', 'chair4', 'chair6', 'gondola'];
 export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost PISTE.COST_PER_TREE each)
 
@@ -223,13 +226,28 @@ export const WEATHER = {
     [0.25, 0.35, 0.3, 0.1],
     [0.3, 0.3, 0.35, 0.05],
   ],
-  SNOWFALL_CM: { snow: [12, 28], storm: [28, 50] },
-  START_DEPTH_CM: 45,
-  // base temperature (°C at village altitude) along season progress t in [0,1]
-  tempBase: (t) => -3 - 7 * Math.sin(Math.PI * t) + 4 * t * t * t,
-  TEMP_NOISE: 3,
-  LAPSE_PER_100M: -0.6,
-  MELT_CM_PER_DEGREE: 2,   // per day when temp > 0
+  // Snow by altitude (src/sim/snow.js): natural snow is a profile of depths every SNOW_BAND_M meters (band 0 = village).
+  SNOWFALL_CM: { snow: [12, 28], storm: [28, 50] }, // fresh snow at the village (y = 0), announced as "powder"...
+  OROGRAPHIC_PER_100M: 0.15,   // ... x (1 + this * y / 100) up high (orographic effect)
+  FRESH_PACK_RATIO: 0.55,      // fresh powder settles: share of the fallen depth that stays in the snowpack
+  START_DEPTH_CM: 40,          // natural snow at the village on day 1 of a season...
+  START_DEPTH_PER_100M: 22,    // ... + this per 100 m of altitude (thin at the village, deep up high)
+  // base temperature (°C at village altitude) along season progress t in [0,1]: mild start, cold heart of winter,
+  // spring thaw over the last week (the village area goes thin or bare, the summits stay white)
+  tempBase: (t) => -1 - 6 * Math.sin(Math.PI * t) + 9 * t * t,
+  TEMP_NOISE: 3.4,             // daily random part (± °C), added to a persistent anomaly...
+  TEMP_PERSIST: 0.6,           // ... that keeps this share of yesterday's: multi-day warm / cold spells
+  TEMP_WEATHER: { sunny: 1, cloudy: 0, snow: -1.5, storm: -3 }, // offset of the day's temperature by weather
+  LAPSE_PER_100M: -0.8,        // (a bit stronger than real air: the snowline must show even on small maps)
+  MELT_CM_PER_DEGREE: 2,       // per day and °C above 0 at the altitude...
+  MELT_WEATHER: { sunny: 1.3, cloudy: 1, snow: 0.6, storm: 0.5 }, // ... x this (spring sun melts faster)
+  RAIN_FROM_C: 0.5, RAIN_FULL_C: 2.5, // precipitation turns from snow to rain between these temperatures
+  RAIN_MELT_CM: 3,             // rain on snow: extra melt (cm) on a full rain day
+  SETTLE_ABOVE_CM: 40, SETTLE_PER_DAY: 0.05, // deep snowpack settles (share of the depth above SETTLE_ABOVE_CM)
+  MAX_DEPTH_CM: 300,
+  SNOW_BAND_M: 25,             // altitude step of the snow profile (m)
+  NIGHT_COOLING: 5,            // nights are this much colder than the day (snowmaking runs at night)
+  MACHINE_MELT_FACTOR: 0.6,    // machine snow (denser) melts slower once the natural snow under it is gone
   FORECAST_DAYS: 3,
   VILLAGE_ALTITUDE: 1200,  // displayed altitude offset (terrain y=0 maps to this)
 };

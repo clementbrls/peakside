@@ -6,43 +6,65 @@
 // Les Trois Hameaux: three base areas — Saint-Ours (main valley, primary), Le Villard (east valley floor),
 // Les Arolles (high hamlet on the north-west shelf). Each gets a flat, tree-free village terrace.
 const HAMEAUX_HOMES = [
-  { x: 620, z: 1760, rot: 0, nameKey: 'map.troishameaux.village.1' },
-  { x: 1680, z: 1230, rot: 0, nameKey: 'map.troishameaux.village.2' },
-  { x: 380, z: 475, rot: 0, nameKey: 'map.troishameaux.village.3' },
+  { x: 936, z: 2658, rot: 0, nameKey: 'map.troishameaux.village.1' },
+  { x: 2538, z: 1858, rot: 0, nameKey: 'map.troishameaux.village.2' },
+  { x: 574, z: 717, rot: 0, nameKey: 'map.troishameaux.village.3' },
 ];
 
+// Val Mélèze: the village at the mouth of the main valley (primary) and the hamlet of Les Chalets d'Or at the
+// foot of the Combe d'Or, the second valley beyond the Crête d'Or.
+const VALMELEZE_HOMES = [
+  { x: 820, z: 1950, rot: 0, nameKey: 'map.valmeleze.village.1' },
+  { x: 1800, z: 1820, rot: 0, nameKey: 'map.valmeleze.village.2' },
+];
+
+// Aiguille Blanche: one village at the foot of each face — La Chapelle (Grande Combe, south-west, primary),
+// Les Granges (mouth of the Vallon, south-east), L'Envers (high hamlet in the north valley, under the north face).
+const AIGUILLE_HOMES = [
+  { x: 900, z: 2650, rot: 0, nameKey: 'map.aiguille.village.1' },
+  { x: 2160, z: 2450, rot: 0, nameKey: 'map.aiguille.village.2' },
+  { x: 1050, z: 270, rot: 0, nameKey: 'map.aiguille.village.3' },
+];
+
+// `terrainVersion`: bump it whenever the terrain of a map changes (design, size, cell, seed, villages): saves made
+// on another terrain version cannot be loaded (src/core/save.js shows them as "old map version").
+// Budgets: (size / cell + 1)^2 <= ~130k terrain vertices; ~7k / 11k / 14k firs (treeSpacing + forestCover).
 export const MAPS = [
   {
     id: 'petitbois',
     nameKey: 'map.petitbois.name', descKey: 'map.petitbois.desc',
     difficulty: 1,
-    size: 960, cell: 4,            // heightmap spacing in meters
+    size: 1500, cell: 4.4,         // heightmap spacing in meters (341^2 = 117k vertices)
+    terrainVersion: 2,
     seed: 1337,
     terrain: {
-      // Designed landforms (src/world/heightgen.js): an amphitheatre of rolling wooded hills (~205 m relief)
-      // around the Tête du Bois dome; broad green meadows above the village, blue combes, a red/black summit.
-      relief: 205,                 // informative: actual max height above the village floor
+      // Designed landforms (src/world/heightgen.js): the Tête du Bois (~265 m), a rounded hill skiable on both
+      // sides. Front: amphitheatre of three combes, broad green meadows above the village, blue combes, a
+      // red/black summit. Back: the Combe de l'Envers, a shady bowl (~115 m bottom) reachable over the top.
+      relief: 265,                 // informative: actual max height above the village floor
       shape: 'hill',
+      warp: 24,                    // domain-warp amplitude (m), default 36
       roughness: 0.35,             // detail noise (scaled by local slope)
       cliffs: 0,                   // craggy noise on very steep ground
       valleyFloor: 0.25,           // informative (legacy)
     },
-    home: { x: 470, z: 860, rot: 0 }, // village / ticket office (south side, flat)
+    home: { x: 750, z: 1340, rot: 0 }, // village / ticket office (south side, flat)
     treeDensity: 0.5,
-    treeSpacing: 4.8,              // candidate grid of the firs (m); coarser on big maps (instance budget)
-    forestCover: 0.12,             // forest-mass threshold offset (higher = fewer forests); budget ~7k firs
-    startMoney: 120000,
-    market: 240,
-    refLen: 850,                   // offer saturation length per level (m)
+    treeSpacing: 6.8,              // candidate grid of the firs (m); coarser on big maps (instance budget)
+    forestCover: 0.2,              // forest-mass threshold offset (higher = fewer forests); budget ~7.5k firs
+    treeScale: 1.1,
+    startMoney: 130000,
+    market: 250,
+    refLen: 1000,                  // offer saturation length per level (m)
     rewardScale: 1,
     missionVisitors: [60, 180],
     // star thresholds: reputation, km of connected pistes, best-day visitors
     stars: [
-      { rep: 35, km: 0.6, visitors: 40 },
-      { rep: 48, km: 1.5, visitors: 100 },
-      { rep: 60, km: 2.5, visitors: 170 },
-      { rep: 72, km: 3.7, visitors: 240 },
-      { rep: 84, km: 5.0, visitors: 320 },
+      { rep: 35, km: 0.7, visitors: 40 },
+      { rep: 48, km: 1.8, visitors: 100 },
+      { rep: 60, km: 3.0, visitors: 170 },
+      { rep: 72, km: 4.4, visitors: 240 },
+      { rep: 84, km: 6.0, visitors: 320 },
     ],
     unlock: null,                  // always available
   },
@@ -50,32 +72,36 @@ export const MAPS = [
     id: 'valmeleze',
     nameKey: 'map.valmeleze.name', descKey: 'map.valmeleze.desc',
     difficulty: 2,
-    size: 1400, cell: 5,
+    size: 2100, cell: 6,           // 351^2 = 123k vertices
+    terrainVersion: 2,
     seed: 4242,
     terrain: {
-      // A north-south valley (~440 m relief): sunny gentle east flank with shoulders and the hanging Combe d'Or
-      // (second sector), shady steep west face, cirque under the Pointe de Mélèze at the valley head.
-      relief: 440,
+      // Two parallel valleys (~545 m relief). Main valley: sunny gentle east flank with shoulders, shady steep
+      // west face (rock bands), cirque under the Pointe de Mélèze. Over the Col d'Or / Crête d'Or (~280-330 m):
+      // the Combe d'Or, a second valley draining south to the hamlet of Les Chalets d'Or (~115 m).
+      relief: 545,
       shape: 'valley',
       roughness: 0.5,
       cliffs: 0.15,
       valleyFloor: 0.18,
     },
-    home: { x: 540, z: 1300, rot: 0 },
+    home: VALMELEZE_HOMES[0],      // primary village (camera start); same object as homes[0]
+    homes: VALMELEZE_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 5.4,
-    forestCover: 0.14,             // budget ~11k firs
-    startMoney: 200000,
-    market: 540,
-    refLen: 1900,
-    rewardScale: 1.5,
-    missionVisitors: [150, 450],
+    treeSpacing: 8.0,
+    forestCover: 0.2,              // budget ~11.5k firs
+    treeScale: 1.15,
+    startMoney: 230000,
+    market: 550,
+    refLen: 2600,
+    rewardScale: 1.6,
+    missionVisitors: [160, 480],
     stars: [
-      { rep: 35, km: 1.4, visitors: 100 },
-      { rep: 48, km: 3.3, visitors: 250 },
-      { rep: 60, km: 5.5, visitors: 420 },
-      { rep: 72, km: 8.0, visitors: 600 },
-      { rep: 84, km: 11.0, visitors: 800 },
+      { rep: 35, km: 1.7, visitors: 110 },
+      { rep: 48, km: 4.0, visitors: 270 },
+      { rep: 60, km: 6.8, visitors: 450 },
+      { rep: 72, km: 10.0, visitors: 650 },
+      { rep: 84, km: 14.0, visitors: 870 },
     ],
     unlock: { map: 'petitbois', stars: 2 },
   },
@@ -83,34 +109,37 @@ export const MAPS = [
     id: 'aiguille',
     nameKey: 'map.aiguille.name', descKey: 'map.aiguille.desc',
     difficulty: 3,
-    size: 1920, cell: 6,
+    size: 2900, cell: 8.5,         // 342^2 = 117k vertices
+    terrainVersion: 2,
     seed: 9001,
     terrain: {
-      // Alpine massif (~700 m relief): summit crest and the Aiguille needle (couloirs, rock), three arêtes framing
-      // the Grande Combe (falls to the village) and the Vallon (east sector, glacier shelf at its head);
-      // mid-mountain plateau on the central spur for a gondola; village on the valley floor at the south-west.
-      relief: 695,
+      // Alpine massif (~940 m relief) skiable on three faces, one village each: the Grande Combe (south-west,
+      // La Chapelle, y 0), the Vallon (south-east, Les Granges, ~145 m) and the north face with the Glacier de
+      // l'Envers above the high hamlet of L'Envers (~480 m). Summit crest + Aiguille needle (couloirs, rock bands),
+      // mid-mountain plateau (~550 m) on the central spur, Col de l'Envers at the west end of the crest.
+      relief: 940,
       shape: 'massif',
       roughness: 0.65,
       cliffs: 0.35,
       valleyFloor: 0.12,
     },
-    home: { x: 560, z: 1770, rot: 0 },
+    home: AIGUILLE_HOMES[0],       // primary village (camera start); same object as homes[0]
+    homes: AIGUILLE_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 6.2,
-    forestCover: 0.18,             // budget <= 15k firs
-    treeScale: 1.15,               // slightly larger firs to keep forests dense with the coarser grid
-    startMoney: 350000,
-    market: 1100,
-    refLen: 3600,
-    rewardScale: 2.5,
-    missionVisitors: [250, 800],
+    treeSpacing: 8.4,
+    forestCover: 0.22,             // budget ~14k firs
+    treeScale: 1.25,               // larger firs keep forests dense with the coarser grid
+    startMoney: 420000,
+    market: 1300,
+    refLen: 4400,
+    rewardScale: 2.8,
+    missionVisitors: [280, 900],
     stars: [
-      { rep: 35, km: 2.5, visitors: 180 },
-      { rep: 48, km: 6.0, visitors: 450 },
-      { rep: 60, km: 10.0, visitors: 750 },
-      { rep: 72, km: 15.0, visitors: 1050 },
-      { rep: 84, km: 20.0, visitors: 1400 },
+      { rep: 35, km: 3.0, visitors: 200 },
+      { rep: 48, km: 7.5, visitors: 500 },
+      { rep: 60, km: 12.5, visitors: 830 },
+      { rep: 72, km: 18.5, visitors: 1170 },
+      { rep: 84, km: 25.0, visitors: 1550 },
     ],
     unlock: { map: 'valmeleze', stars: 3 },
   },
@@ -118,15 +147,18 @@ export const MAPS = [
     id: 'troishameaux',
     nameKey: 'map.troishameaux.name', descKey: 'map.troishameaux.desc',
     difficulty: 3,
-    size: 1920, cell: 6,
+    size: 2900, cell: 8.5,         // 342^2 = 117k vertices
+    terrainVersion: 2,
     seed: 7303,
     terrain: {
-      // Three valleys around the Roc des Trois (~570 m relief), one village each (several "pieds de pistes"):
-      // Saint-Ours (main valley, south, y 0), Le Villard (east valley, ~150 m), Les Arolles (high hamlet on the
-      // north-west shelf, ~280 m). Col du Villard (~250 m) and the Balcon des Arolles link the valleys; the
-      // Plan du Roc high bowl (~415 m, summit restaurant) is the hub with blue descents into all three valleys.
-      relief: 570,
+      // Three valleys around the Roc des Trois (~800 m relief), one village each (several "pieds de pistes"):
+      // Saint-Ours (main valley, south, y 0), Le Villard (east valley, ~210 m), Les Arolles (high hamlet on the
+      // north-west shelf, ~395 m). Col du Villard (~350 m) and the Balcon des Arolles link the valleys; the
+      // Plan du Roc high bowl (~580 m, summit restaurant) is the hub with blue descents into all three valleys.
+      // The design is drawn at 1920 m and scaled x1.51 horizontally, x1.4 vertically (vscale).
+      relief: 800,
       shape: 'hameaux',
+      vscale: 1.4,
       roughness: 0.6,
       cliffs: 0.3,
       valleyFloor: 0.12,
@@ -134,20 +166,20 @@ export const MAPS = [
     home: HAMEAUX_HOMES[0],        // primary village (camera start); same object as homes[0]
     homes: HAMEAUX_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 6.2,
-    forestCover: 0.18,             // budget <= 15k firs
-    treeScale: 1.15,
-    startMoney: 400000,
-    market: 1300,
-    refLen: 3800,
-    rewardScale: 2.5,
-    missionVisitors: [300, 950],
+    treeSpacing: 8.8,
+    forestCover: 0.22,             // budget ~14k firs
+    treeScale: 1.25,
+    startMoney: 480000,
+    market: 1500,
+    refLen: 4600,
+    rewardScale: 2.8,
+    missionVisitors: [330, 1050],
     stars: [
-      { rep: 35, km: 3.0, visitors: 200 },
-      { rep: 48, km: 7.0, visitors: 500 },
-      { rep: 60, km: 12.0, visitors: 850 },
-      { rep: 72, km: 17.0, visitors: 1200 },
-      { rep: 84, km: 22.0, visitors: 1650 },
+      { rep: 35, km: 3.5, visitors: 220 },
+      { rep: 48, km: 8.5, visitors: 560 },
+      { rep: 60, km: 14.0, visitors: 950 },
+      { rep: 72, km: 20.5, visitors: 1330 },
+      { rep: 84, km: 27.5, visitors: 1800 },
     ],
     unlock: { map: 'valmeleze', stars: 2 },
   },

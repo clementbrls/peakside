@@ -300,7 +300,7 @@ export class Scenery {
 
     // shadows follow the camera target with a tight frustum
     if (this.sun.castShadow) {
-      const half = clamp(dist * 0.8, 70, 260 * clamp(game.map.size / REF_SIZE, 1, 2));
+      const half = clamp(dist * 0.8, 70, 260 * clamp(game.map.size / REF_SIZE, 1, 3)); // up to ~780 m on 2900 m maps
       const sc = this.sun.shadow.camera;
       if (Math.abs(half - this._shadowHalf) > half * 0.08) {
         this._shadowHalf = half;
