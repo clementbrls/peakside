@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { bar, kv, toggle, fmtSeconds, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
-import { pisteConnection, liftConnection } from '../entities/networkMarkers.js';
+import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
 const KINDS = new Set(['piste', 'lift', 'building', 'skier']);
@@ -426,10 +426,14 @@ function buildingView(g, id) {
   const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
   const del = isHome || investor ? null : deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
   const setStatus = cached(statusBadge);
+  const bcLine = el('div', { class: 'pc-line' }), bcFix = el('div', { class: 'pc-line pc-warn' });
+  const bconn = isHome ? null : el('div', { class: 'pc-links' }, [bcLine, bcFix]);
+  let bcKey = '', bcInfo = null;
 
   const nodes = [
     el('div', { class: 'badges' }, statusBadge),
     warn,
+    bconn,
     isHome ? el('div', { class: 'info-note', text: t('panel.building.homeNote') }) : null,
     investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
     lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
@@ -466,8 +470,19 @@ function buildingView(g, id) {
       else if (!isHome && connected === false) { key = 'notConnected'; cls = 'warn'; }
       setStatus(t(`panel.status.${key}`));
       statusBadge.className = `badge status-${cls}`;
-      warn.hidden = key !== 'notConnected';
-      if (!warn.hidden) warn.setText(t('panel.building.notConnectedHint'));
+      warn.hidden = true;
+      if (bconn) {
+        const ck = `${g.graph?.version ?? 0}|${b.x}|${b.z}|${b.rot}`;
+        if (ck !== bcKey) { bcKey = ck; bcInfo = buildingLinkStatus(g, b.type, b.x, b.z, b.rot || 0, { id }); }
+        // the graph is the truth (the helper only explains it)
+        const level = connected === false ? (bcInfo.ok ? 'warn' : 'bad') : 'ok';
+        const txt = connected === false && bcInfo.ok && bcInfo.level === 'ok' ? `⚠ ${t('panel.building.notConnectedHint')}` : bcInfo.text;
+        if (bcLine.textContent !== txt) bcLine.textContent = txt;
+        bcLine.className = `pc-line pc-${level}`;
+        const fix = connected === false ? t('building.net.fix', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS }) : '';
+        if (bcFix.textContent !== fix) bcFix.textContent = fix;
+        bcFix.hidden = !fix;
+      }
       sOpen.sync();
       return true;
     },

@@ -19,7 +19,7 @@ npm run dev
 npm run build
 ```
 
-Every push to `main` builds the game and publishes it to GitHub Pages (see `.github/workflows/deploy.yml`).
+Every push to `main` builds the game and publishes `dist/` to the `gh-pages` branch, served by GitHub Pages (see `.github/workflows/deploy.yml`).
 
 ## Docs
 

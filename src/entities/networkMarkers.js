@@ -14,9 +14,9 @@
 //   markers.setPreviewLinks(list)     dotted would-be walk links [{ax, az, bx, bz, level:'ok'|'warn'|'bad'}] (or null)
 //   markers.refresh()                 rebuild marker/warning sprites from the game state
 import * as THREE from 'three';
-import { HOME_WALK_RADIUS, WALK_LINK_RADIUS } from '../config/balance.js';
+import { HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDINGS } from '../config/balance.js';
 import { t, onLangChange } from '../core/i18n.js';
-import { findLink, LINK_RULE } from '../sim/graph.js';
+import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
 
 const COL_LIFT = '#4a86e8';
 const COL_HOME = '#4fae7b';
@@ -184,6 +184,45 @@ export function linkStatus(game, role, x, z, opts = {}) {
     path = { ax: x, az: z, bx: r.near.x, bz: r.near.z, level: 'bad' };   // shows how far it is
   }
   return { ...d, link, near: r.near, path };
+}
+
+/**
+ * Same as linkStatus for a building (being placed, or an existing one with opts.id): who brings skiers to it.
+ * @param {{id?:number}} [opts] id of an existing building (its own record is ignored)
+ * @returns {{ok:boolean, level:'ok'|'warn'|'bad', text:string, walk:number, link:object|null, near:object|null,
+ *            path:{ax:number,az:number,bx:number,bz:number,level:string}|null}}
+ */
+export function buildingLinkStatus(game, type, x, z, rot = 0, opts = {}) {
+  const r = findBuildingLink(game, type, x, z, rot, { ignoreBuilding: opts.id });
+  const link = finishLink(r.link);
+  let level, text, walk = 0, path = null;
+  if (!link) {
+    level = 'bad';
+    text = t('building.net.none', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS });
+    const near = r.near;
+    if (near) {
+      const rr = near.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS;
+      text += ` · ${t('piste.net.near.far', { what: nounOf(near), m: Math.round(near.dist), r: rr })}`;
+      if (near.dist < rr * 2) path = { ax: near.fx, az: near.fz, bx: near.x, bz: near.z, level: 'bad' };
+    }
+    text = `⚠ ${text}`;
+  } else {
+    text = t(`building.net.${link.kind}`, linkParams(link));
+    if (link.kind !== 'home') {
+      walk = Math.round(link.dist);
+      if (walk > 2) text += ` ${t('piste.net.walk', { m: walk })}`;
+      path = { ax: link.fx, az: link.fz, bx: link.x, bz: link.z, level: 'ok' };
+    }
+    if (link.live === false) {
+      level = 'warn';
+      text = `⚠ ${text} — ${t('piste.net.notLive.in')}`;
+      if (path) path.level = 'warn';
+    } else {
+      level = 'ok';
+      text += ' ✓';
+    }
+  }
+  return { ok: !!link, level, text, walk, link, near: r.near, path };
 }
 
 /**
@@ -443,7 +482,7 @@ export class NetworkMarkers {
   refresh() { this._dirty = true; this._warnDirty = true; this._pathsDirty = true; }
 
   _setMode(id) {
-    this.mode = id === 'piste' || id === 'lift' ? id : 'off';
+    this.mode = id === 'piste' || id === 'lift' ? id : id === 'building' || id === 'lodging' ? 'build' : 'off';
     this._hoverKey = null;
     this._dirty = true;
     if (this.mode === 'off') this.setPreviewLinks(null);
@@ -457,6 +496,7 @@ export class NetworkMarkers {
       pisteEnd: makeWarnTexture('dead', t('piste.net.flag.deadEnd')),
       lift: makeWarnTexture('warn', t('piste.net.flag.liftUnserved')),
       liftTop: makeWarnTexture('dead', t('piste.net.flag.liftNoPiste')),
+      building: makeWarnTexture('warn', t('building.net.flag.unlinked')),
     };
     for (const w of this.warnings.values()) w.sprite.material.map = this._warnTex[w.kind];
   }
@@ -643,7 +683,8 @@ export class NetworkMarkers {
     const s = this.game.state;
     for (const [k, w] of [...this.warnings]) {
       const id = Number(k.split(':')[1]);
-      const exists = w.kind === 'piste' || w.kind === 'pisteEnd' ? s.pistes.some((p) => p.id === id) : s.lifts.some((l) => l.id === id);
+      const exists = w.kind === 'piste' || w.kind === 'pisteEnd' ? s.pistes.some((p) => p.id === id)
+        : w.kind === 'building' ? s.buildings.some((b) => b.id === id) : s.lifts.some((l) => l.id === id);
       if (!exists) { this._killSprite(w.sprite); this.warnings.delete(k); }
     }
   }
@@ -673,6 +714,10 @@ export class NetworkMarkers {
       if (!s.reachable) want.set(`lift:${l.id}`, { kind: 'lift', x: rt.ax, z: rt.az });
       if (!s.returns) want.set(`liftTop:${l.id}`, { kind: 'liftTop', x: rt.bx, z: rt.bz });
     }
+    for (const b of g.state.buildings) {
+      if (b.type === 'home' || !BUILDINGS[b.type]) continue;
+      if (gr.isConnected('building', b.id) === false) want.set(`building:${b.id}`, { kind: 'building', x: b.x, z: b.z, yOff: 6 + (BUILDINGS[b.type].d || 8) * 0.5 });
+    }
     for (const [k, w] of [...this.warnings]) {
       if (!want.has(k)) { this._killSprite(w.sprite); this.warnings.delete(k); }
     }
@@ -684,7 +729,7 @@ export class NetworkMarkers {
         w = { sprite, phase: this.warnings.size * 1.3, kind: pos.kind };
         this.warnings.set(k, w);
       }
-      w.x = pos.x; w.z = pos.z;
+      w.x = pos.x; w.z = pos.z; w.yOff = pos.yOff || 0;
     }
   }
 
@@ -721,7 +766,7 @@ export class NetworkMarkers {
       const d = Math.hypot(cam.x - w.x, cam.y - y, cam.z - w.z);
       const s = clamp(d * 0.022, 2.6, 22);
       w.sprite.scale.set(s * aspect, s, 1);
-      w.sprite.position.set(w.x, y + 7 + s * 0.5 + 0.5 * Math.sin(tm * 2.4 + w.phase), w.z);
+      w.sprite.position.set(w.x, y + 7 + (w.yOff || 0) + s * 0.5 + 0.5 * Math.sin(tm * 2.4 + w.phase), w.z);
     }
   }
 }

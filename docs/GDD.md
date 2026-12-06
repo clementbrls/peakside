@@ -68,7 +68,7 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 
 Règles (`INVESTORS` dans balance.js, évaluées chaque nuit après la réputation) : jamais pendant les 5 premiers jours de la 1re saison, au plus un bâtiment tous les 3 jours, 20 % de chance par nuit si la demande est forte (dernière occupation ≥ 40 % ou aucun hébergement), 6 % sinon. L'emplacement est cherché automatiquement en anneau autour de l'Accueil (26 → 250 m), près d'un nœud du réseau, hors pistes/remontées, terrain assez plat, de préférence près du village et des autres hébergements, porte tournée vers l'Accueil. Une annonce (toast + son) et une ligne du rapport de nuit signalent chaque ouverture ; le panneau Station affiche les lits et la condition du prochain investissement.
 
-Placement libre pour les autres bâtiments, rotation par 15°, terrain aplani automatiquement (différence de hauteur ≤ 5 m sous l'emprise). Un bâtiment est desservi s'il est à ≤ 40 m d'un nœud du réseau (piste/remontée/Accueil). Les hébergements font apparaître leurs clients le matin à côté d'eux.
+Placement libre pour les autres bâtiments, rotation par 15°, terrain aplani automatiquement (différence de hauteur ≤ 5 m sous l'emprise). Un bâtiment est desservi avec la même règle que les pistes et remontées : un point du réseau (gare, départ/arrivée ou bord de piste) à ≤ 30 m du bord du bâtiment, ou l'Accueil à ≤ 110 m. Pendant la pose, une étiquette en direct et le chemin à pied l'indiquent ; un bâtiment non desservi porte l'étiquette « Non relié ». Les hébergements font apparaître leurs clients le matin à côté d'eux.
 Décorations (sapin, banc, lampadaire, bonhomme de neige, igloo, fanions) : bonus d'humeur dans un rayon, cumul plafonné.
 
 ## 6. Skieurs (individuels)
