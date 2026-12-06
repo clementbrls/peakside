@@ -9,7 +9,7 @@ import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../co
 const TOOLS = [
   { id: 'select', icon: 'select', tool: 'select' },
   { id: 'piste', icon: 'piste', tool: 'piste' },
-  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map((id) => ({ id, cost: LIFTS[id].cost, stars: LIFTS[id].stars, extra: `${Math.round((LIFTS[id].seats / LIFTS[id].interval) * 3600)}/h · ≤ ${LIFTS[id].maxLen} m ↗${LIFTS[id].maxRise} m` })) },
+  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map((id) => ({ id, cost: LIFTS[id].cost, stars: LIFTS[id].stars, extra: `${Math.round((LIFTS[id].seats / LIFTS[id].interval) * 3600)}/h · ${LIFTS[id].maxLen} m max · ↗ ${LIFTS[id].maxRise} m` })) },
   { id: 'building', icon: 'building', menu: () => BUILDING_ORDER.map((id) => ({ id, cost: BUILDINGS[id].cost, stars: BUILDINGS[id].stars })) },
   { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map((id) => ({ id, cost: DECORATIONS[id].cost, stars: 0 })) },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
@@ -174,9 +174,11 @@ export class Toolbar {
     for (const it of def.menu()) {
       const locked = !state.sandbox && it.stars > state.stars;
       const row = el('button', { class: `tb-item${locked ? ' locked' : ''}`, 'data-id': it.id }, [
-        el('span', { class: 'tb-item-name', text: t(`ui.item.${it.id}`) }),
-        el('span', { class: 'tb-item-meta' }, [
+        el('span', { class: 'tb-item-text' }, [
+          el('span', { class: 'tb-item-name', text: t(`ui.item.${it.id}`) }),
           it.extra ? el('span', { class: 'tb-item-extra', text: it.extra }) : null,
+        ]),
+        el('span', { class: 'tb-item-meta' }, [
           locked ? el('span', { class: 'tb-lock', html: `${icon('lock', 14)}<span>${it.stars}\u2605</span>` }) : el('span', { class: 'tb-cost', text: fmtMoneyShort(it.cost) }),
         ]),
       ]);
@@ -197,7 +199,7 @@ export class Toolbar {
     // anchor above the button (relative to the toolbar root)
     const br = this._menuBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
-    const w = 300;
+    const w = Math.min(320, window.innerWidth - 16);
     let left = br.left - rr.left + br.width / 2 - w / 2;
     left = Math.max(-rr.left + 8, Math.min(left, window.innerWidth - rr.left - w - 8));
     menu.style.left = `${left}px`;
