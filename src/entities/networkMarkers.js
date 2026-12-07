@@ -18,6 +18,7 @@ import { HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDINGS, QUEUE } from '../config/
 import { t, onLangChange } from '../core/i18n.js';
 import { fmtWait } from '../ui/kit.js';
 import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
+import { dispM } from '../world/altitude.js';
 
 const COL_LIFT = '#4a86e8';
 const COL_HOME = '#4fae7b';
@@ -147,19 +148,19 @@ function nounOf(c) {
 export function describeLink(role, link, near = null) {
   const out = OUT_ROLES.has(role);
   if (!link) {
-    let text = t(`piste.net.${role}.none`, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS });
+    let text = t(`piste.net.${role}.none`, { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
     if (near) {
       const what = nounOf(near);
       const r = near.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS;
-      if (near.why === 'steep') text += ` · ${t('piste.net.near.steep', { what, h: Math.round(near.rise) })}`;
-      else text += ` · ${t('piste.net.near.far', { what, m: Math.round(near.dist), r })}`;
+      if (near.why === 'steep') text += ` · ${t('piste.net.near.steep', { what, h: dispM(near.rise) })}`;
+      else text += ` · ${t('piste.net.near.far', { what, m: dispM(near.dist), r: dispM(r) })}`;
     }
     return { ok: false, level: out ? 'bad' : 'warn', text: `⚠ ${text}`, walk: 0 };
   }
   const key = `piste.net.${role}.${link.kind}`;
   let text = t(key, linkParams(link));
   const walk = link.walk && link.dist > LINK_RULE.merge ? Math.round(link.dist) : 0;
-  if (walk) text += ` ${t('piste.net.walk', { m: walk })}`;
+  if (walk) text += ` ${t('piste.net.walk', { m: dispM(walk) })}`;
   if (link.live === false) {
     text += ` — ${t(out ? 'piste.net.notLive.out' : 'piste.net.notLive.in')}`;
     return { ok: true, level: 'warn', text: `⚠ ${text}`, walk };
@@ -199,11 +200,11 @@ export function buildingLinkStatus(game, type, x, z, rot = 0, opts = {}) {
   let level, text, walk = 0, path = null;
   if (!link) {
     level = 'bad';
-    text = t('building.net.none', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS });
+    text = t('building.net.none', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
     const near = r.near;
     if (near) {
       const rr = near.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS;
-      text += ` · ${t('piste.net.near.far', { what: nounOf(near), m: Math.round(near.dist), r: rr })}`;
+      text += ` · ${t('piste.net.near.far', { what: nounOf(near), m: dispM(near.dist), r: dispM(rr) })}`;
       if (near.dist < rr * 2) path = { ax: near.fx, az: near.fz, bx: near.x, bz: near.z, level: 'bad' };
     }
     text = `⚠ ${text}`;
@@ -211,7 +212,7 @@ export function buildingLinkStatus(game, type, x, z, rot = 0, opts = {}) {
     text = t(`building.net.${link.kind}`, linkParams(link));
     if (link.kind !== 'home') {
       walk = Math.round(link.dist);
-      if (walk > 2) text += ` ${t('piste.net.walk', { m: walk })}`;
+      if (walk > 2) text += ` ${t('piste.net.walk', { m: dispM(walk) })}`;
       path = { ax: link.fx, az: link.fz, bx: link.x, bz: link.z, level: 'ok' };
     }
     if (link.live === false) {

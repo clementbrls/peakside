@@ -7,6 +7,7 @@ import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL } from '../config/balance.js';
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange } from './kit.js';
+import { dispM, dispScale } from '../world/altitude.js';
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
@@ -18,8 +19,8 @@ const liftItem = (id) => {
   const L = LIFTS[id];
   return {
     id, cost: L.cost, stars: L.stars,
-    rows: [[t('ui.card.flow'), `${perH(L)}/h`], [t('ui.card.maxLen'), `${L.maxLen} m`], [t('ui.card.maxRise'), `${L.maxRise} m`], [t('ui.card.comfort'), stars4(L.comfort)]],
-    more: [[t('ui.card.upkeep'), perDay(L.upkeep)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM)}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
+    rows: [[t('ui.card.flow'), `${perH(L)}/h`], [t('ui.card.maxLen'), `${dispM(L.maxLen)} m`], [t('ui.card.maxRise'), `${dispM(L.maxRise)} m`], [t('ui.card.comfort'), stars4(L.comfort)]],
+    more: [[t('ui.card.upkeep'), perDay(L.upkeep)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM / dispScale())}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
   };
 };
 const buildingItem = (id) => {
@@ -40,7 +41,7 @@ const buildingItem = (id) => {
 };
 const decoItem = (id) => {
   const D = DECORATIONS[id];
-  return { id, cost: D.cost, stars: 0, desc: t(`deco.desc.${id}`), rows: [[t('ui.card.mood'), `+${D.mood}`], [t('ui.card.radius'), `${D.radius} m`]], more: [] };
+  return { id, cost: D.cost, stars: 0, desc: t(`deco.desc.${id}`), rows: [[t('ui.card.mood'), `+${D.mood}`], [t('ui.card.radius'), `${dispM(D.radius)} m`]], more: [] };
 };
 
 /** tool buttons. `menu` = drawer items source; `tool` = ToolManager id for direct buttons; `optional` = only shown if the tool is registered */

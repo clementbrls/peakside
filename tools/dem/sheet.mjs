@@ -1,5 +1,6 @@
 // Contact sheets of the real-terrain maps as the GAME places them (headless Terrain + Trees, tools/terrain-lib.mjs):
-// slope classes + hillshade, glaciers, rock, firs, the valley + access roads, the bases (start = orange, others = red).
+// slope classes + hillshade, 100 m REAL contours, glaciers, rock, firs, the valley + access roads, the bases (start =
+// orange, others = red). Altitudes / lengths printed in real metres (src/world/altitude.js).
 //   node tools/dem/sheet.mjs <out dir> [zones|resorts|all] [--orient k]
 // Writes <out>/dem-zones.png and / or <out>/dem-resorts.png and prints one line per map (real altitudes, bases, road,
 // trees, placement time).
@@ -9,6 +10,7 @@ import { getMap } from '../../src/config/maps.js';
 import { DEM_ZONES, DEM_RESORTS } from '../../src/config/demZones.js';
 import { buildWorld, encodePNG } from '../terrain-lib.mjs';
 import { getHomes } from '../../src/config/maps.js';
+import { realAlt, dispLen } from '../../src/world/altitude.js';
 
 const out = process.argv[2];
 const which = process.argv[3] || 'all';
@@ -29,9 +31,9 @@ function render(map, terrain, trees) {
     if (terrain.rockAt(wx, wz) > 0.5) c = [120, 110, 140];
     const gl = terrain.glacierAt(wx, wz);
     if (gl > 0.2) c = [215, 235, 250];
-    const h = terrain.heightAt(wx, wz), sh = 0.55 + 0.6 * nl;
+    const h = realAlt(terrain.heightAt(wx, wz)), sh = 0.55 + 0.6 * nl;
     let [r, g, b] = c.map((v) => v * sh);
-    const h2 = terrain.heightAt(wx + k, wz), h3 = terrain.heightAt(wx, wz + k);
+    const h2 = realAlt(terrain.heightAt(wx + k, wz)), h3 = realAlt(terrain.heightAt(wx, wz + k));
     if (Math.floor(h / 100) !== Math.floor(h2 / 100) || Math.floor(h / 100) !== Math.floor(h3 / 100)) { r *= 0.55; g *= 0.55; b *= 0.6; }
     if (terrain.onRoad(wx, wz)) { r = 60; g = 55; b = 50; }
     const o = (y * PX + x) * 3; rgb[o] = Math.min(255, r); rgb[o + 1] = Math.min(255, g); rgb[o + 2] = Math.min(255, b);
@@ -58,10 +60,10 @@ function one(base, sel, label) {
   const t0 = Date.now();
   const { terrain, trees, map } = buildWorld(base, sel);
   const ms = Date.now() - t0;
-  const hs = getHomes(map).map((h) => Math.round(map.altBase + terrain.heightAt(h.x, h.z)));
+  const hs = getHomes(map).map((h) => Math.round(realAlt(terrain.heightAt(h.x, h.z))));
   let ice = 0; for (const v of terrain.glacier || []) if (v > 0.2) ice++;
   const r = terrain.road;
-  console.log(`${label.padEnd(16)} ${Math.round(map.altBase)}-${Math.round(map.altBase + terrain.maxHeight)} m | bases ${hs.join(' / ')} m | road ${r ? Math.round(r.valley.length * 8) : 0} m${map.proc.deadEnd ? ' (dead end)' : ''}, access ${r && r.access ? r.access.length * 8 : 0} m, ${r ? r.hairpins : 0} hairpins | ice ${((100 * ice) / terrain.heights.length).toFixed(1)}% | trees ${trees.count} (treeline ${map.treeline.toFixed(2)}) | ${ms} ms`);
+  console.log(`${label.padEnd(16)} ${Math.round(realAlt(0))}-${Math.round(realAlt(terrain.maxHeight))} m | bases ${hs.join(' / ')} m | road ${r ? Math.round(dispLen(r.valley.length * 8)) : 0} m${map.proc.deadEnd ? ' (dead end)' : ''}, access ${r && r.access ? Math.round(dispLen(r.access.length * 8)) : 0} m, ${r ? r.hairpins : 0} hairpins | ice ${((100 * ice) / terrain.heights.length).toFixed(1)}% | trees ${trees.count} (treeline ${map.treeline.toFixed(2)}) | ${ms} ms`);
   return render(map, terrain, trees);
 }
 if (which === 'zones' || which === 'all') {

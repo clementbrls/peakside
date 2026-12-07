@@ -359,6 +359,20 @@ export const WEATHER = {
   // flat ground, full from ASPECT_FULL_SLOPE rise/run). Kept mild on purpose: a south face is a challenge, not a trap.
   ASPECT_NORTH_M: 70, ASPECT_SOUTH_M: 40, ASPECT_FULL_SLOPE: 0.35,
   NIGHT_COOLING: 5,            // nights are this much colder than the day (snowmaking runs at night)
+  // Real-terrain maps ("Vallée inconnue", "Stations réelles": map.climate, src/sim/snow.js): an Alpine climate on the
+  // REAL altitude, calibrated on typical natural-snow statistics (flat open ground; day 1 ~ early December: ~1000 m
+  // 0-10 cm, 1500 m 35-50, 2000 m 70-100, 2500 m 110-150, 3000 m 150+; mid-season ~1000 m 10-40 and unreliable,
+  // 1500 m 60-100, 2000 m 100-150, 2500 m 150-250). Same weather chain, snowfall, melt and aspect rules as above.
+  REAL: {
+    START_CM: 5, START_REF_M: 1000, START_PER_100M: 8.4, // day-1 depth: 5 cm at 1000 m + this per 100 real m
+    REF_M: 1500,               // the day's temperature and snowfall (SNOWFALL_CM) are given at this real altitude
+    // temperature at REF_M along the season (t 0..1): ~0 degC early December, ~-2 in the heart of winter (0 degC
+    // isotherm ~1200-1500 m on a typical day), spring thaw at the end
+    tempBase: (t) => 0.5 - 3.5 * Math.sin(Math.PI * t) + 6 * t * t,
+    LAPSE_PER_100M: -0.6,      // real air
+    OROGRAPHIC_PER_100M: 0.1,  // snowfall x (1 + this x (A - REF_M) / 100) above REF_M (x 1 below)
+    PYRENEES_OFFSET_M: -120,   // Pyrenees: a bit warmer / drier at equal altitude (climate altitude = real - 120 m)
+  },
   MACHINE_MELT_FACTOR: 0.6,    // machine snow (denser) melts slower once the natural snow under it is gone
   FORECAST_DAYS: 3,
   VILLAGE_ALTITUDE: 1200,  // displayed altitude of terrain y=0 on the hand-made maps (real-terrain maps: map.altBase; src/world/altitude.js)

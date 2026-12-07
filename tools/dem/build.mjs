@@ -1,13 +1,15 @@
-// Offline build of the real-terrain assets (Copernicus DEM GLO-30) used by "Vallée inconnue" and "Stations des Alpes".
+// Offline build of the real-terrain assets (Copernicus DEM GLO-30) used by "Vallée inconnue" and "Stations réelles".
 //   node tools/dem/build.mjs <dir with the Copernicus_DSM_COG_10_*_DEM.tif tiles> [--sheets <dir>] [--zones 50]
 // The raw tiles (1 arc-second, ~40 MB each) are NOT part of the repo; download them from the Copernicus DEM GLO-30
-// public bucket (one 1 deg x 1 deg tile per file: N45/N46 E006/E007, N46 E008, N47 E011).
+// public bucket (one 1 deg x 1 deg tile per file: N45/N46 E006/E007, N46 E008, N47 E011; N42 E001 for the Pyrenees
+// resorts).
 //
 // Output (committed):
-//  - public/terrain/<id>.bin : one 4.8 km crop, 201 x 201 heights every 24 m (row-major, z = south, x = east), uint16
-//    decimetres above the crop minimum, little endian, after a 16-byte header ("PKT1", u16 n, u16 cell m, i32 min dm,
-//    u32 reserved). ~80 KB each; the game fetches only the zone of the current game (src/world/dem.js) and upsamples
-//    it to its 12 m grid with Catmull-Rom (bicubic) interpolation.
+//  - public/terrain/<id>.bin : one 9.6 km window, 401 x 401 heights every 24 m (row-major, z = south, x = east) in
+//    decimetres above the window minimum: a 16-byte header ("PKT2", u16 n, u16 cell m, i32 min dm, u32 reserved) then
+//    the gzip of the planar-prediction residuals (W + N - NW, zigzag, low bytes then high bytes). ~150 KB each; the
+//    game fetches only the window of the current game (src/world/dem.js) and plays it at a 2/3 model scale (16 m
+//    game cells, horizontal AND vertical: slopes unchanged, displayed lengths / altitudes converted back).
 //  - src/config/demZones.js : the index (generated): DEM_ZONES (the seeded pool of "Vallée inconnue") and DEM_RESORTS
 //    (the famous ski areas, bare terrain), with real min / max altitude, lat / lon, region; resort village position.
 //
@@ -16,13 +18,13 @@
 // scale, the crop gets an opening + closing (removes narrow bumps and grooves, ~100 m) and a light gaussian; rock
 // faces, crests and everything high stay as they are.
 //
-// Zone selection for "Vallée inconnue" (PLAYABILITY, not just slopes): relief 900-1900 m, most of the map 12-35 deg,
-// a low edge where a road can enter with little low ground (<= ~12 % of the map), at least two gentle base sites at
-// different altitudes, few flat lakes / towns, not mostly cliffs or glaciers; >= 4 km apart, spread over the tiles
-// and altitude bands (forested low valleys to high bowls).
+// Zone selection for "Vallée inconnue" (PLAYABILITY, not just slopes): relief 900-1900 GAME m (x 2/3 of the real one),
+// most of the map 12-35 deg, a low edge where a road can enter with little low ground, little ground below the real
+// snow line (~1250 m), at least two gentle base sites at different altitudes, few flat lakes / towns, not mostly cliffs
+// or glaciers; >= 6.5 km apart, spread over the tiles and altitude bands (forested low valleys to high bowls).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { readTiff } from './tiff.mjs';
 
@@ -37,8 +39,11 @@ const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] :
 const SHEETS = opt('--sheets', null);
 const CACHE = opt('--cache', null); // scan results (JSON) reused when the file exists: re-run the selection only
 const NZONES = +opt('--zones', 50);
+const RESORTS_ONLY = args.includes('--resorts-only'); // keep the zone assets + DEM_ZONES, rebuild the resorts only
 
-export const N = 201, CELL = 24, SIZE = (N - 1) * CELL; // 4800 m
+export const N = 401, CELL = 24, SIZE = (N - 1) * CELL; // 9600 m
+const GS = 2 / 3;                    // model scale of the game (6400 m map): relief criteria in game metres
+const SCAN_N = 201, SCAN_CELL = 48;  // quick scan on a coarser grid (same window)
 const PAD = 6;                       // margin cells around a crop for the filters
 const M = N + 2 * PAD;
 
@@ -68,16 +73,16 @@ const mPerDeg = (lat) => {
   return [111132.92 - 559.82 * Math.cos(2 * p) + 1.175 * Math.cos(4 * p), 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p)];
 };
 /** padded crop (M x M, real altitudes) centred on lat / lon, north up, +x east, +z south */
-function cropPadded(lat, lon, cell = CELL) {
-  const [mLat, mLon] = mPerDeg(lat), half = ((N - 1) * cell) / 2;
-  const h = new Float64Array(M * M);
-  for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
+function cropPadded(lat, lon, cell = CELL, n = N) {
+  const [mLat, mLon] = mPerDeg(lat), half = ((n - 1) * cell) / 2, m = n + 2 * PAD;
+  const h = new Float64Array(m * m);
+  for (let z = 0; z < m; z++) for (let x = 0; x < m; x++) {
     const ex = (x - PAD) * cell - half, sz = (z - PAD) * cell - half;
-    h[z * M + x] = at(lat - sz / mLat, lon + ex / mLon);
+    h[z * m + x] = at(lat - sz / mLat, lon + ex / mLon);
   }
   return h;
 }
-const inner = (h) => { const o = new Float64Array(N * N); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) o[z * N + x] = h[(z + PAD) * M + x + PAD]; return o; };
+const inner = (h, n = N) => { const m = n + 2 * PAD, o = new Float64Array(n * n); for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) o[z * n + x] = h[(z + PAD) * m + x + PAD]; return o; };
 
 // ------------------------------------------------------------------ cleanup (DSM -> ground-ish)
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -127,12 +132,11 @@ export function cleanup(h, m = M, cell = CELL) {
 
 // ------------------------------------------------------------------ metrics / score
 /** quick metrics on an N x N crop (real altitudes) */
-function metrics(h, cell = CELL) {
-  const n = N;
+function metrics(h, cell = CELL, n = N) {
   let mn = Infinity, mx = -Infinity;
   for (const v of h) { if (v < mn) mn = v; if (v > mx) mx = v; }
   const rel = mx - mn, s = slopeOf(h, n, cell);
-  let ski = 0, steep = 0, flat = 0, lake = 0, low = 0, ice = 0, mid = 0, easy = 0, red = 0, black = 0;
+  let ski = 0, steep = 0, flat = 0, lake = 0, low = 0, ice = 0, mid = 0, easy = 0, red = 0, black = 0, bare = 0;
   for (let i = 0; i < n * n; i++) {
     const v = s[i];
     if (v <= 0.4) easy++; else if (v <= 0.6) red++; else if (v <= 1) black++;
@@ -140,15 +144,16 @@ function metrics(h, cell = CELL) {
     if (v > 1.0) steep++;
     if (v < 0.05) flat++;
     if (v < 0.004) lake++;
-    if (h[i] < mn + 150) low++;
+    if (h[i] < mn + 150 / GS) low++;
+    if (h[i] < 1250) bare++;
     if (h[i] > 2900 && v < 0.45) ice++;
     if (h[i] > mn + 0.25 * rel && h[i] < mn + 0.75 * rel) mid++;
   }
   // low edge: border vertices within 150 m of the minimum (a valley leaving the map), and the minimum on the border
   let edgeLow = 0, edgeMin = Infinity;
-  for (let k = 0; k < n; k++) for (const i of [k, (n - 1) * n + k, k * n, k * n + n - 1]) { if (h[i] < mn + 150) edgeLow++; if (h[i] < edgeMin) edgeMin = h[i]; }
+  for (let k = 0; k < n; k++) for (const i of [k, (n - 1) * n + k, k * n, k * n + n - 1]) { if (h[i] < mn + 150 / GS) edgeLow++; if (h[i] < edgeMin) edgeMin = h[i]; }
   const A = n * n;
-  return { mn, mx, rel, ski: ski / A, easy: easy / A, red: red / A, black: black / A, steep: steep / A, flat: flat / A, lake: lake / A, low: low / A, ice: ice / A, mid: mid / A, edgeLow, edgeMinGap: edgeMin - mn, s };
+  return { mn, mx, rel, ski: ski / A, easy: easy / A, red: red / A, black: black / A, steep: steep / A, flat: flat / A, lake: lake / A, low: low / A, bare: bare / A, ice: ice / A, mid: mid / A, edgeLow: (edgeLow * (N - 1)) / (n - 1), edgeMinGap: edgeMin - mn, s };
 }
 /** gentle base sites (footprint ~70 m: mean slope <= 0.14, max <= 0.3), >= 600 m apart, in the lower 70 % of the relief */
 function sites(h, m, cell = CELL) {
@@ -172,14 +177,16 @@ function sites(h, m, cell = CELL) {
 /** playability score from the metrics (game piste classes: green / blue <= 40 %, red <= 60 %, black <= 100 %) */
 function scoreM(m) {
   let sc = 100 * (m.easy - m.flat * 0.6) + 70 * m.red + 25 * m.black;
-  sc -= m.rel < 900 ? (900 - m.rel) / 8 : m.rel > 1900 ? (m.rel - 1900) / 8 : 0;
+  const rg = m.rel * GS;                                    // relief in GAME metres
+  sc -= rg < 900 ? (900 - rg) / 8 : rg > 1900 ? (rg - 1900) / 8 : 0;
   sc -= m.mx < 2400 ? (2400 - m.mx) / 12 : 0;              // ski areas reach the alpine level
   sc -= m.mn < 1000 ? (1000 - m.mn) / 15 : 0;              // and do not start in the lowland
   sc -= 3 * Math.max(0, 100 * m.steep - 8);
   sc += m.steep >= 0.015 && m.steep <= 0.08 ? 4 : 0;       // a few rock faces: alpine look
   sc -= 2 * Math.max(0, 100 * m.flat - 6) + 8 * Math.max(0, 100 * m.lake - 0.5);
   sc -= 3 * Math.max(0, 100 * m.low - 10);
-  if (m.edgeMinGap > 40 || m.edgeLow < 4) sc -= 25;         // the valley must leave the map (road in)
+  sc -= 1.5 * Math.max(0, 100 * m.bare - 8);                // below the real snow line (~1250 m): bare in early season
+  if (m.edgeMinGap > 60 || m.edgeLow < 8) sc -= 25;         // the valley must leave the map (road in)
   sc -= 2 * Math.max(0, 100 * m.ice - 10);
   return sc;
 }
@@ -198,24 +205,28 @@ function fullScore(h) {
   return { sc: s2, m: mm, sites: st.length, pairs };
 }
 
-// ------------------------------------------------------------------ resorts (approximate domain cores; village = the
-// historic / main base the player's start village is placed at). Centres chosen so the 4.8 km crop frames the core
-// of the ski area with the valley / base near one edge and the slopes rising from it.
+// ------------------------------------------------------------------ resorts (approximate domain extents; village = the
+// historic / main base the player's start village is placed at). Centres chosen so the 9.6 km window frames the whole
+// domain or its core (Tignes + Val d'Isère, a big part of the 3 Vallées), the main base well inside the map.
 const RESORTS = [
-  { id: 'tignes', name: 'Tignes', region: 'Tarentaise', lat: 45.452, lon: 6.905, village: [45.4685, 6.906] },
-  { id: 'valthorens', name: 'Val Thorens', region: 'Tarentaise', lat: 45.280, lon: 6.585, village: [45.2975, 6.580] },
-  { id: 'meribel', name: 'Méribel', region: 'Tarentaise', lat: 45.380, lon: 6.572, village: [45.396, 6.566] },
-  { id: 'courchevel', name: 'Courchevel', region: 'Tarentaise', lat: 45.398, lon: 6.628, village: [45.415, 6.634] },
-  { id: 'valdisere', name: "Val d'Isère", region: 'Tarentaise', lat: 45.433, lon: 6.967, village: [45.448, 6.978] },
-  { id: 'lesarcs', name: 'Les Arcs', region: 'Tarentaise', lat: 45.560, lon: 6.810, village: [45.5717, 6.7915] },
-  { id: 'laplagne', name: 'La Plagne', region: 'Tarentaise', lat: 45.495, lon: 6.690, village: [45.507, 6.677] },
-  { id: 'alpedhuez', name: "Alpe d'Huez", region: 'Oisans', lat: 45.105, lon: 6.085, village: [45.0915, 6.068] },
-  { id: 'verbier', name: 'Verbier', region: 'Valais', lat: 46.088, lon: 7.248, village: [46.096, 7.228] },
-  { id: 'zermatt', name: 'Zermatt', region: 'Valais', lat: 46.005, lon: 7.770, village: [46.0207, 7.7491] },
+  { id: 'tignes', name: 'Tignes', region: 'Tarentaise', lat: 45.455, lon: 6.925, village: [45.4685, 6.906] },
+  { id: 'valthorens', name: 'Val Thorens', region: 'Tarentaise', lat: 45.312, lon: 6.565, village: [45.2975, 6.580] },
+  { id: 'meribel', name: 'Méribel', region: 'Tarentaise', lat: 45.383, lon: 6.592, village: [45.396, 6.566] },
+  { id: 'courchevel', name: 'Courchevel', region: 'Tarentaise', lat: 45.400, lon: 6.628, village: [45.415, 6.634] },
+  { id: 'valdisere', name: "Val d'Isère", region: 'Tarentaise', lat: 45.437, lon: 6.960, village: [45.448, 6.978] },
+  { id: 'lesarcs', name: 'Les Arcs', region: 'Tarentaise', lat: 45.565, lon: 6.815, village: [45.5717, 6.7915] },
+  { id: 'laplagne', name: 'La Plagne', region: 'Tarentaise', lat: 45.497, lon: 6.705, village: [45.507, 6.677] },
+  { id: 'alpedhuez', name: "Alpe d'Huez", region: 'Oisans', lat: 45.097, lon: 6.087, village: [45.0915, 6.068] },
+  { id: 'verbier', name: 'Verbier', region: 'Valais', lat: 46.088, lon: 7.262, village: [46.096, 7.228] },
+  { id: 'zermatt', name: 'Zermatt', region: 'Valais', lat: 45.990, lon: 7.760, village: [46.0207, 7.7491] },
+  // Pyrenees
+  { id: 'ax3domaines', name: 'Ax 3 Domaines', region: 'Ariège (Pyrénées)', lat: 42.690, lon: 1.800, village: [42.7025, 1.8140] },
+  { id: 'grandvalira', name: 'Grandvalira', region: 'Andorre (Pyrénées)', lat: 42.556, lon: 1.695, village: [42.5765, 1.6675] },
 ];
 
 /** coarse massif / region name of a point (index metadata, place names only) */
 function region(lat, lon) {
+  if (lat < 44) return 'Pyrénées';
   if (lat >= 47) return lon < 11.5 ? 'Tyrol (Stubai / Wipptal)' : 'Tyrol (Zillertal)';
   if (lat >= 46) {
     if (lon >= 8) return lat > 46.5 ? 'Alpes uranaises / Tessin' : 'Tessin / Alpes lépontines';
@@ -230,22 +241,31 @@ function region(lat, lon) {
 }
 
 // ------------------------------------------------------------------ output
-function encode(h) {
+function quantize(h) {
   let mn = Infinity;
   for (const v of h) if (v < mn) mn = v;
-  const minDm = Math.floor(mn * 10);
-  const buf = Buffer.alloc(16 + N * N * 2);
-  buf.write('PKT1', 0, 'latin1');
-  buf.writeUInt16LE(N, 4); buf.writeUInt16LE(CELL, 6); buf.writeInt32LE(minDm, 8); buf.writeUInt32LE(0, 12);
+  const minDm = Math.floor(mn * 10), q = new Int32Array(N * N);
   let mx = 0;
-  for (let i = 0; i < N * N; i++) {
-    const q = Math.min(65535, Math.max(0, Math.round(h[i] * 10 - minDm)));
-    buf.writeUInt16LE(q, 16 + 2 * i);
-    if (q > mx) mx = q;
+  for (let i = 0; i < N * N; i++) { q[i] = Math.min(65535, Math.max(0, Math.round(h[i] * 10 - minDm))); if (q[i] > mx) mx = q[i]; }
+  return { q, minDm, mx };
+}
+/** PKT2: header + gzip(planar residuals, zigzag, low byte plane then high byte plane); src/world/dem.js decodes it */
+function encode(h) {
+  const { q, minDm, mx } = quantize(h);
+  const body = Buffer.alloc(N * N * 2), A = N * N;
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+    const i = z * N + x;
+    const p = z === 0 ? (x === 0 ? 0 : q[i - 1]) : x === 0 ? q[i - N] : q[i - 1] + q[i - N] - q[i - N - 1];
+    const r = q[i] - p, zz = r >= 0 ? 2 * r : -2 * r - 1;
+    body[i] = zz & 255; body[A + i] = (zz >>> 8) & 255;
   }
+  const head = Buffer.alloc(16);
+  head.write('PKT2', 0, 'latin1');
+  head.writeUInt16LE(N, 4); head.writeUInt16LE(CELL, 6); head.writeInt32LE(minDm, 8); head.writeUInt32LE(0, 12);
+  const buf = Buffer.concat([head, zlib.gzipSync(body, { level: 9 })]);
   return { buf, min: minDm / 10, max: (minDm + mx) / 10 };
 }
-function decodeTo(h) { const { buf, min } = encode(h); const o = new Float64Array(N * N); for (let i = 0; i < N * N; i++) o[i] = min + buf.readUInt16LE(16 + 2 * i) / 10; return o; }
+function decodeTo(h) { const { q, minDm } = quantize(h); const o = new Float64Array(N * N); for (let i = 0; i < N * N; i++) o[i] = (minDm + q[i]) / 10; return o; }
 
 // ------------------------------------------------------------------ sheet rendering (hillshade, slope classes, 50 m contours)
 function png(w, hh, rgb) {
@@ -290,20 +310,23 @@ const TILES = fs.readdirSync(RAW).map((f) => /N(\d+)_00_E(\d+)_00_DEM\.tif$/.exe
 console.log('tiles:', TILES.map((t) => `N${t[0]} E${t[1]}`).join(', '));
 const outDir = path.join(ROOT, 'public', 'terrain');
 fs.mkdirSync(outDir, { recursive: true });
-for (const f of fs.readdirSync(outDir)) if (f.endsWith('.bin')) fs.unlinkSync(path.join(outDir, f));
+for (const f of fs.readdirSync(outDir)) if (f.endsWith('.bin') && (!RESORTS_ONLY || f.startsWith('r-'))) fs.unlinkSync(path.join(outDir, f));
 
-// 1. scan: a crop every 1.2 km (quick metrics on the raw surface; cached with --cache)
 const t0 = Date.now();
+let zones = [];
+const keptZones = RESORTS_ONLY ? (await import(pathToFileURL(path.join(ROOT, 'src', 'config', 'demZones.js')).href)).DEM_ZONES : null;
+if (!RESORTS_ONLY) {
+// 1. scan: a window every 2 km (48 m grid) (quick metrics on the raw surface; cached with --cache)
 let scan = [];
 if (CACHE && fs.existsSync(CACHE)) scan = JSON.parse(fs.readFileSync(CACHE, 'utf8'));
 else {
   for (const [la, lo] of TILES) {
-    const step = 1200, marg = 0.035;
-    for (let lat = la + marg; lat <= la + 1 - marg; lat += step / mPerDeg(lat)[0]) {
-      for (let lon = lo + marg; lon <= lo + 1 - marg; lon += step / mPerDeg(lat)[1]) {
-        const h = inner(cropPadded(lat, lon));
+    const step = 2000, margLat = 0.045, margLon = 0.068;
+    for (let lat = la + margLat; lat <= la + 1 - margLat; lat += step / mPerDeg(lat)[0]) {
+      for (let lon = lo + margLon; lon <= lo + 1 - margLon; lon += step / mPerDeg(lat)[1]) {
+        const h = inner(cropPadded(lat, lon, SCAN_CELL, SCAN_N), SCAN_N);
         if (h.some((v) => !(v > -100))) continue;
-        const { s: _s, ...m } = metrics(h);
+        const { s: _s, ...m } = metrics(h, SCAN_CELL, SCAN_N);
         scan.push({ lat: +lat.toFixed(4), lon: +lon.toFixed(4), tile: `${la}/${lo}`, m });
       }
     }
@@ -313,35 +336,37 @@ else {
 }
 for (const c of scan) { c.sc = scoreM(c.m); c.mn = c.m.mn; c.mx = c.m.mx; }
 scan.sort((a, b) => b.sc - a.sc);
-// 2. full score (cleaned surface + base sites) on the best ~700 distinct ones
+// 2. full score (cleaned surface + base sites, 24 m) on the best ~450 distinct ones
 const pre = [];
 for (const c of scan) {
-  if (pre.length >= 700) break;
-  if (pre.every((k) => Math.hypot((k.lat - c.lat) * 111, (k.lon - c.lon) * 78) > 2.4)) pre.push(c);
+  if (pre.length >= 450) break;
+  if (pre.every((k) => Math.hypot((k.lat - c.lat) * 111, (k.lon - c.lon) * 78) > 3.5)) pre.push(c);
 }
 for (const c of pre) {
   const h = inner(cleanup(cropPadded(c.lat, c.lon)));
   Object.assign(c, fullScore(h));
 }
 pre.sort((a, b) => b.sc - a.sc);
-// 3. selection: >= 4 km apart, variety over tiles and altitude bands of the valley floor
-const band = (c) => { const a = (c.mn + c.mx) / 2; return a < 1750 ? 0 : a < 2050 ? 1 : a < 2350 ? 2 : 3; };
-const zones = [], perTile = {}, perBand = [0, 0, 0, 0];
+// 3. selection: >= 6.5 km apart, variety over tiles and altitude bands of the valley floor
+const band = (c) => { const a = (c.mn + c.mx) / 2; return a < 1800 ? 0 : a < 2100 ? 1 : a < 2400 ? 2 : 3; };
+const perTile = {}, perBand = [0, 0, 0, 0];
 const maxTile = Math.ceil(NZONES * 0.26), maxBand = Math.ceil(NZONES * 0.3);
 for (const c of pre) {
   if (zones.length >= NZONES) break;
   if (c.sc < 40) break;
   const b = band(c);
   if ((perTile[c.tile] || 0) >= maxTile || perBand[b] >= maxBand) continue;
-  if (!zones.every((k) => Math.hypot((k.lat - c.lat) * 111, (k.lon - c.lon) * 78) >= 4)) continue;
+  if (!zones.every((k) => Math.hypot((k.lat - c.lat) * 111, (k.lon - c.lon) * 78) >= 6.5)) continue;
   zones.push(c); perTile[c.tile] = (perTile[c.tile] || 0) + 1; perBand[b]++;
 }
-console.log(`selected ${zones.length} zones (per tile ${JSON.stringify(perTile)}, per band of mean altitude <1750/<2050/<2350/+ ${perBand.join('/')})`);
+console.log(`selected ${zones.length} zones (per tile ${JSON.stringify(perTile)}, per band of mean altitude <1800/<2100/<2400/+ ${perBand.join('/')})`);
 
+}
 // 4. write the assets
 const idx = { zones: [], resorts: [] };
 const imgsZ = [], imgsR = [];
 let total = 0;
+if (RESORTS_ONLY) for (const z of keptZones) { idx.zones.push(z); total += fs.statSync(path.join(outDir, `${z.id}.bin`)).size; }
 zones.forEach((c, k) => {
   const id = `z${String(k + 1).padStart(2, '0')}`;
   const h = inner(cleanup(cropPadded(c.lat, c.lon)));
@@ -365,12 +390,12 @@ for (const r of RESORTS) {
   console.log(`  ${id} ${Math.round(e.min)}-${Math.round(e.max)} m, village (${vx}, ${vz}) ~${Math.round(at(r.village[0], r.village[1]))} m, ski ${(m.ski * 100).toFixed(0)}% steep ${(m.steep * 100).toFixed(0)}% low ${(m.low * 100).toFixed(0)}%`);
   if (SHEETS) imgsR.push(renderRaw(decodeTo(h), 300, [[vx, vz]]));
 }
-console.log(`assets: ${zones.length + RESORTS.length} files, ${(total / 1024).toFixed(0)} KB`);
+console.log(`assets: ${idx.zones.length + RESORTS.length} files, ${(total / 1024).toFixed(0)} KB`);
 
 const js = `// GENERATED by tools/dem/build.mjs from Copernicus DEM GLO-30 (do not edit by hand; re-run the tool).
 // produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided
 // under COPERNICUS by the European Union and ESA; all rights reserved.
-// One entry per 4.8 km crop in public/terrain/<id>.bin (see src/world/dem.js): real min / max altitude (m), centre
+// One entry per 9.6 km window in public/terrain/<id>.bin (see src/world/dem.js): real min / max altitude (m), centre
 // lat / lon, coarse region. Re-running the tool with other zones changes the seeded maps: bump terrainVersion.
 export const DEM_GRID = { n: ${N}, cell: ${CELL}, size: ${SIZE} };
 
@@ -379,7 +404,7 @@ export const DEM_ZONES = [
 ${idx.zones.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
 ];
 
-/** "Stations des Alpes": famous ski areas (bare terrain, north up); village = the main base (crop metres) */
+/** "Stations réelles": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres) */
 export const DEM_RESORTS = [
 ${idx.resorts.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
 ];
@@ -387,7 +412,7 @@ ${idx.resorts.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
 fs.writeFileSync(path.join(ROOT, 'src', 'config', 'demZones.js'), js);
 if (SHEETS) {
   fs.mkdirSync(SHEETS, { recursive: true });
-  sheet(imgsZ, 300, 8, path.join(SHEETS, 'dem-zones-raw.png'));
+  if (imgsZ.length) sheet(imgsZ, 300, 8, path.join(SHEETS, 'dem-zones-raw.png'));
   sheet(imgsR, 300, 5, path.join(SHEETS, 'dem-resorts-raw.png'));
 }
 console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)} s`);

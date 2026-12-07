@@ -12,7 +12,7 @@
 import * as B from '../src/config/balance.js';
 import { MAPS } from '../src/config/maps.js';
 import { computeDemand, calendarFactor, fairTicketPrice, computeStars, computeOffer, servicesScore } from '../src/sim/demand.js';
-import { startDepthAt, stepNatural, stepExtra, rollTemp, tempAt } from '../src/sim/snow.js';
+import { startDepthAt, stepNatural, stepExtra, rollTemp, tempAt, setSnowClimate } from '../src/sim/snow.js';
 import { tilePrice } from '../src/sim/zoneRules.js';
 
 const argv = process.argv.slice(2);
@@ -435,6 +435,14 @@ function eventResolve(S, E, mood) {
 // Two altitudes: the piste BOTTOMS near the village floor (LOW, drives poor / closing) and the piste TOPS up the mountain
 // (HIGH). Pistes with snowmaking (share = bought length / piste length) carry their own resort layer (machine snow +
 // packing), the others only the packing layer.
+// Real-terrain maps (map.dem) have an Alpine climate on the real altitude (src/world/procgen.js map.climate,
+// WEATHER.REAL): simulated with a representative start village (y = 0 here) at SIM_REAL_VILLAGE_M real m (Vallée
+// inconnue seeds: ~1350-2350 m, median ~1750).
+const SIM_REAL_VILLAGE_M = 1600;
+function simClimate(map) {
+  if (!map.dem) { setSnowClimate(map); return; }
+  setSnowClimate({ climate: { altBase: SIM_REAL_VILLAGE_M, scale: map.displayScale || 1, ref: 0 } });
+}
 const snowAlt = (map) => { const r = (map.terrain && map.terrain.relief) || 300; return { low: Math.round(r * 0.05), high: Math.round(r * 0.6) }; };
 function resetSnow(S) {
   const a = snowAlt(S.map);
@@ -623,6 +631,7 @@ function simDay(S, plan, st) {
 
 function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
   const rng = mulberry32(seed);
+  simClimate(map);
   const S = newGame(map, rng);
   S.evRng = mulberry32((Math.imul(seed, 2654435761) ^ 0x5bd1e995) >>> 0); // own stream: the main rng sequence is unchanged
   S.starter = starter;

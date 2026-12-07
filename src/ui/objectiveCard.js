@@ -11,6 +11,7 @@ import { bar } from './kit.js';
 import { icon, starIcon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { HintSystem, hintSpec } from '../entities/hints.js';
+import { dispLen } from '../world/altitude.js';
 
 const COLLAPSE_KEY = 'peakside.objCard.collapsed';
 const REFRESH = 0.25;            // s between data refreshes
@@ -295,7 +296,7 @@ export class ObjectiveCard {
       if (!gv) continue;
       x.b.set(Math.max(0.03, gv.ratio), gv.ok ? 'var(--good)' : '#7fa3ff');
       x.root.classList.toggle('ok', gv.ok);
-      const fmtV = x.id === 'km' ? (v) => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') : (v) => fmtNumber(Math.floor(v));
+      const fmtV = x.id === 'km' ? (v) => (Math.round(dispLen(v) * 10) / 10).toFixed(1).replace('.', ',') : (v) => fmtNumber(Math.floor(v)); // km: real km
       x.val.textContent = `${fmtV(gv.value)} / ${x.id === 'km' ? `${fmtV(gv.target)} km` : fmtNumber(gv.target)}`;
     }
   }

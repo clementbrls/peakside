@@ -7,6 +7,7 @@ import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
 import { naturalDepthAt } from '../sim/snow.js';
 import { snowOverlayColor } from '../world/terrain.js';
+import { dispM } from '../world/altitude.js';
 
 const FADE_TIME = 0.6; // F2 juice: new ribbons fade in
 
@@ -436,7 +437,7 @@ export class PisteSystem {
       else if (home.length && this._inHome(home, x, z)) reason = 'piste.invalid.home';
     }
     if (!reason && offLand) reason = 'piste.invalid.land';
-    if (!reason && an.length < PISTE.MIN_LENGTH) { reason = 'piste.invalid.tooShort'; params = { min: PISTE.MIN_LENGTH }; }
+    if (!reason && an.length < PISTE.MIN_LENGTH) { reason = 'piste.invalid.tooShort'; params = { min: dispM(PISTE.MIN_LENGTH) }; }
     if (!reason && an.minSlope < PISTE.MIN_DESCENT && an.maxClimb >= CLIMB_TOLERANCE) { reason = 'piste.invalid.uphill'; params = { pct: Math.round(-PISTE.MIN_DESCENT * 100) }; }
     if (!reason && rockHit) reason = 'piste.reason.rock';
     if (!reason && an.maxSlope > PISTE.MAX_SLOPE) { reason = 'piste.invalid.tooSteep'; params = { pct: Math.round(PISTE.MAX_SLOPE * 100) }; }
@@ -549,7 +550,7 @@ export class PisteSystem {
     if (c.ok) {
       return { text: t('piste.created.ok', { name: p.name, start: strip(c.start?.text), end: strip(c.end?.text) }), kind: 'good' };
     }
-    const fix = t(c.fixKey || 'piste.fix.start', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS });
+    const fix = t(c.fixKey || 'piste.fix.start', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
     if (!c.reachable) return { text: t('piste.created.noStart', { name: p.name, fix }), kind: 'info' };
     return { text: t('piste.created.deadEnd', { name: p.name, fix }), kind: 'bad' };
   }

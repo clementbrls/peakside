@@ -6,6 +6,7 @@ import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
+import { dispM } from '../world/altitude.js';
 
 const REFRESH = 0.25;
 const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller']);
@@ -200,7 +201,7 @@ function pisteView(g, id) {
   let wDrag = false;
   const wPreview = () => {
     const w = Number(wSlider.value);
-    wLabel.textContent = `${t('panel.piste.widthSet')} : ${w} m`;
+    wLabel.textContent = `${t('panel.piste.widthSet')} : ${dispM(w)} m`;
     if (w === Math.round(p.width || 0)) { wInfo.textContent = ''; return null; }
     const res = g.pistes?.previewEdit?.(id, p.points, w);
     if (!res) return null;
@@ -257,7 +258,7 @@ function pisteView(g, id) {
       if (P && P.length >= 6) {
         let lo = Infinity, hi = -Infinity;
         for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
-        kAlt.set(`${fmtAltRange(hi, lo)} (−${Math.round(hi - lo)} m)`);
+        kAlt.set(`${fmtAltRange(hi, lo)} (−${dispM(hi - lo)} m)`);
       } else kAlt.set('—');
       kWidth.set(`${Math.round(p.width || 0)} m`);
       if (!wDrag && document.activeElement !== wSlider) { wSlider.value = String(Math.round(p.width || PISTE.WIDTH_DEFAULT)); wPreview(); }
@@ -302,7 +303,7 @@ function pisteView(g, id) {
       const problem = !c.reachable ? 'panel.piste.unreachable' : !c.returns ? 'panel.piste.deadEnd' : null;
       warn.hidden = key !== 'autoClosed' && !problem;
       if (!warn.hidden) {
-        const fix = c.fixKey ? ` ${t(c.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS })}` : '';
+        const fix = c.fixKey ? ` ${t(c.fixKey, { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) })}` : '';
         warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
       }
 
@@ -494,7 +495,7 @@ function liftView(g, id) {
         if ((val.vSki?.[i] || 0) > best) { best = val.vSki[i]; bestN = val.nVar?.[i] || 0; }
       }
       perRide.hidden = best <= 0;
-      perRideSet(t('panel.lift.perRide', { m: Math.round(best), n: bestN }));
+      perRideSet(t('panel.lift.perRide', { m: dispM(best), n: bestN }));
     }
     // hourly waits (8h..16h), coloured by the label thresholds
     const hw = rt?.hourWait, hn = rt?.hourN;
@@ -580,7 +581,7 @@ function liftView(g, id) {
       if (ck !== lcKey) { lcKey = ck; lcInfo = liftConnection(g, id); }
       const setL = (node, st) => { const txt = st ? st.text : ''; if (node.textContent !== txt) node.textContent = txt; node.className = `pc-line pc-${st ? st.level : 'ok'}`; node.hidden = !st; };
       setL(lcBottom, lcInfo.bottom); setL(lcTop, lcInfo.top);
-      const fix = lcInfo.fixKey ? t(lcInfo.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS }) : '';
+      const fix = lcInfo.fixKey ? t(lcInfo.fixKey, { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) }) : '';
       if (lcFix.textContent !== fix) lcFix.textContent = fix;
       lcFix.hidden = !fix;
       sOpen.sync();
@@ -703,7 +704,7 @@ function buildingView(g, id) {
         const txt = connected === false && bcInfo.ok && bcInfo.level === 'ok' ? `⚠ ${t('panel.building.notConnectedHint')}` : bcInfo.text;
         if (bcLine.textContent !== txt) bcLine.textContent = txt;
         bcLine.className = `pc-line pc-${level}`;
-        const fix = connected === false ? t('building.net.fix', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS }) : '';
+        const fix = connected === false ? t('building.net.fix', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) }) : '';
         if (bcFix.textContent !== fix) bcFix.textContent = fix;
         bcFix.hidden = !fix;
       }

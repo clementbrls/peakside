@@ -7,7 +7,8 @@ import { VILLAGE_FLAT } from '../src/world/heightgen.js';
 import { PISTE } from '../src/config/balance.js';
 import { getHomes } from '../src/config/maps.js';
 import { resolveMap, isRealTerrain, demSource } from '../src/world/procgen.js';
-import { setSnowDatum } from '../src/sim/snow.js';
+import { setSnowClimate } from '../src/sim/snow.js';
+import { setDisplay } from '../src/world/altitude.js';
 import { loadDemSync } from './dem/node.mjs';
 
 /**
@@ -23,7 +24,8 @@ export function resolveForTools(map, sel = {}) {
 /** Headless terrain + trees for a map definition (real-terrain maps are resolved first: resolveForTools). */
 export function buildWorld(map0, sel = {}) {
   const map = resolveForTools(map0, sel);
-  setSnowDatum(map.snowDatum || 0);
+  setSnowClimate(map);
+  setDisplay(map);
   const game = { map, state: { terrainEdits: [], removedTrees: [] }, quality: { treeDensity: 1 } };
   const terrain = new Terrain(game);
   game.terrain = terrain;

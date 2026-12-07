@@ -64,7 +64,7 @@ const AREAS = {
 
 // Land purchase of the real-terrain maps (Cities: Skylines style), see src/sim/zones.js and docs/GDD.md "Terrains à acheter".
 const REAL_ZONES = {
-  grid: 16,                        // 16 x 16 tiles of 300 m
+  grid: 20,                        // 20 x 20 tiles of 320 m (480 m real)
   start: { left: 1, right: 1, up: 2, down: 1 }, // owned at start: 3 x 4 tiles around the start village (resolveMap
                                    // turns the long side uphill)
   basePrice: 18000,                // price = basePrice x (1 + growth x tiles already bought) x interest, rounded to 1 k
@@ -239,8 +239,9 @@ export const MAPS = [
   },
   {
     // Vallée inconnue: REAL alpine relief (Copernicus DEM GLO-30, src/world/dem.js + procgen.js). The seed picks one of
-    // the pre-selected 4.8 km zones of the Alps (src/config/demZones.js, built by tools/dem/build.mjs: playable crops
-    // with a valley entering from one edge and gentle base sites) and one of 8 orientations. The valley road enters
+    // the pre-selected 9.6 km windows of the Alps (src/config/demZones.js, built by tools/dem/build.mjs: playable
+    // windows with a valley entering from one edge and gentle base sites) and one of 8 orientations, played as a 2/3
+    // scale model (6.4 km map, displayScale 1.5: the UI shows real metres, src/world/altitude.js). The valley road enters
     // from the lowest edge; 2-3 bases are placed on the gentlest real shelves / valley floors (ridges or valleys
     // between them) and an access road climbs in hairpins to the start one. The player starts owning the land around
     // the start village and buys the rest tile by tile (src/sim/zones.js); a parking on the valley road + an access
@@ -250,15 +251,17 @@ export const MAPS = [
     difficulty: 2,
     procedural: true,              // the seed (state.mapSeed) picks the zone + orientation: resolveMap(map, {seed})
     dem: 'zones',                  // real terrain: one of DEM_ZONES
-    size: 4800, cell: 12,          // 401^2 = 161k vertices (the 24 m assets upsampled x2)
-    terrainVersion: 6,             // bump when the generator changes: an old seed would give another terrain
+    size: 6400, cell: 16,          // 401^2 = 161k vertices: one per 24 m sample of the 9.6 km window (2/3 scale)
+    displayScale: 1.5,             // real metres per game metre (displayed units; resolveMap sets it from the window)
+    terrainVersion: 7,             // bump when the generator changes: an old seed would give another terrain
                                    // 2: massif with several valleys / bases, gentle low valley side, road, glaciers
                                    // 3: eroded landscape (uplift + stream power + glacial + droplets), 4.8 km
                                    // 4: broad skiable relief (apron + step, small edge valley), relief detail,
                                    //    least-cost road with tunnels, rock outcrop props
                                    // 5: stepped relief (benches + risers / rock bars, combes, bosses)
-                                   // 6: real relief (Copernicus DEM zones, 8 orientations); bump again whenever
-                                   //    tools/dem/build.mjs is re-run with other zones
+                                   // 6: real relief (Copernicus DEM zones, 8 orientations)
+                                   // 7: 9.6 km windows at 2/3 scale, start village low, real-altitude climate; bump
+                                   //    again whenever tools/dem/build.mjs is re-run with other zones
     seed: 2026,                    // default seed (dev tools); every game stores its own in state.mapSeed
     terrain: {
       // informative only (dev tools, camera pitch): the relief comes from the DEM
@@ -268,9 +271,9 @@ export const MAPS = [
       cliffs: 0.3,
       valleyFloor: 0.12,
     },
-    home: { x: 2400, z: 4500, rot: 0 }, // placeholder: the datum / villages of a seed are computed by resolveMap()
+    home: { x: 3200, z: 6000, rot: 0 }, // placeholder: the datum / villages of a seed are computed by resolveMap()
     treeDensity: 0.5,
-    treeSpacing: 16,               // big map: coarser candidate grid (~11-18k firs, mean ~14k: the 3600 m map budget)
+    treeSpacing: 21,               // big map: coarser candidate grid (~same fir count as the 3600 m map budget)
     treeline: 0.66,                // placeholder: resolveMap derives it from the REAL altitude (tree limit ~2200 m)
     forestCover: 0.22,             // budget ~14k firs
     treeScale: 1.25,
@@ -293,22 +296,23 @@ export const MAPS = [
     zones: REAL_ZONES,
   },
   {
-    // Stations des Alpes: the bare real terrain (Copernicus DEM, north up) of a famous ski area picked in the menu
+    // Stations réelles: the bare real terrain (Copernicus DEM, north up) of a famous ski area picked in the menu
     // (state.mapSite: Tignes, Val Thorens, Méribel, Courchevel, Val d'Isère, Les Arcs, La Plagne, Alpe d'Huez, Verbier,
-    // Zermatt; src/config/demZones.js DEM_RESORTS). The start village sits at the resort's real main base, 1-2 other
+    // Zermatt, Ax 3 Domaines, Grandvalira; src/config/demZones.js DEM_RESORTS). The start village sits at the resort's real main base, 1-2 other
     // bases are placed like on "Vallée inconnue"; the player builds the whole resort. Same economy as "Vallée inconnue".
     id: 'stations',
     nameKey: 'map.stations.name', descKey: 'map.stations.desc',
     difficulty: 2,
     dem: 'resorts',                // real terrain: one of DEM_RESORTS, picked by state.mapSite
     site: 'tignes',                // default resort (dev tools); every game stores its own in state.mapSite
-    size: 4800, cell: 12,
-    terrainVersion: 1,             // bump whenever tools/dem/build.mjs changes the resort crops
+    size: 6400, cell: 16,          // 9.6 km of real terrain at 2/3 scale (see procedural)
+    displayScale: 1.5,
+    terrainVersion: 3,             // bump whenever tools/dem/build.mjs or roads.mjs changes a resort (2: 9.6 km windows, 3: OSM roads)
     seed: 1,                       // replaced per resort by resolveMap
     terrain: { relief: 1400, shape: 'real', roughness: 0.6, cliffs: 0.3, valleyFloor: 0.12 },
-    home: { x: 2400, z: 4500, rot: 0 }, // placeholder (resolveMap)
+    home: { x: 3200, z: 6000, rot: 0 }, // placeholder (resolveMap)
     treeDensity: 0.5,
-    treeSpacing: 16,
+    treeSpacing: 21,
     treeline: 0.66,                // placeholder (resolveMap: real tree limit)
     forestCover: 0.22,
     treeScale: 1.25,

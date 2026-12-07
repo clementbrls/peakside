@@ -632,7 +632,7 @@ export class DevTools {
   resortList() { return RESORT_IDS.slice(); }
 
   /** fresh game on a map (main.js handles 'game:new': same path as the menu's start). Keeps the sandbox flag.
-   *  seed: "Vallée inconnue"; site: "Stations des Alpes" (default: the current game's resort) */
+   *  seed: "Vallée inconnue"; site: "Stations réelles" (default: the current game's resort) */
   newGame(mapId, seed, site) {
     const opts = { sandbox: !!this.s.sandbox };
     const m = getMap(mapId);

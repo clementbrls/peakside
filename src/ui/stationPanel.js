@@ -6,6 +6,7 @@ import { DomainView } from './domainStats.js';
 import { t } from '../core/i18n.js';
 import { LIFTS, BUILDINGS } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
+import { dispLen } from '../world/altitude.js';
 
 const REFRESH = 1;
 
@@ -179,7 +180,7 @@ export class StationPanel {
       this.pRep.lab.textContent = t('panel.station.req.rep');
       this.pRep.set(t('mission.stars.reputation', { value: Math.round(gRep.value), target: gRep.target }), gRep.ratio, gRep.ok ? ok : todo);
       this.pKm.lab.textContent = t('panel.station.req.km');
-      this.pKm.set(t('mission.stars.km', { value: gKm.value.toFixed(1).replace('.', ','), target: String(gKm.target).replace('.', ',') }), gKm.ratio, gKm.ok ? ok : todo);
+      this.pKm.set(t('mission.stars.km', { value: dispLen(gKm.value).toFixed(1).replace('.', ','), target: String(Math.round(dispLen(gKm.target) * 10) / 10).replace('.', ',') }), gKm.ratio, gKm.ok ? ok : todo);
       this.pVis.lab.textContent = t('panel.station.req.visitors');
       this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? ok : todo);
     }

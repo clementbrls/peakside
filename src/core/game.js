@@ -40,13 +40,13 @@ import { ObjectivesSystem } from '../sim/objectives.js';
 import { AudioSystem } from '../audio/audio.js';
 import { UISystem } from '../ui/ui.js';
 import { liftReport, flowReport } from '../sim/liftReport.js';
-import { setSnowDatum } from '../sim/snow.js';
-import { setAltBase, mapAltBase } from '../world/altitude.js';
+import { setSnowClimate } from '../sim/snow.js';
+import { setDisplay } from '../world/altitude.js';
 
 /**
  * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
  * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, site?: string, uiRoot?: HTMLElement}} opts
- *   seed: "Vallée inconnue" seed of a new game; site: resort of a new "Stations des Alpes" game (src/world/procgen.js).
+ *   seed: "Vallée inconnue" seed of a new game; site: resort of a new "Stations réelles" game (src/world/procgen.js).
  *   Real-terrain maps: the terrain asset must be preloaded (procgen.preloadMapTerrain, see main.js).
  */
 export function createGame(mapIdOrState, opts = {}) {
@@ -56,8 +56,8 @@ export function createGame(mapIdOrState, opts = {}) {
   if (!base) throw new Error(`Unknown map "${state.mapId}"`);
   // real-terrain maps are resolved with the game's seed / resort (state.mapSeed / state.mapSite): zone, villages, road
   const map = resolveMap(base, { seed: state.mapSeed, site: state.mapSite });
-  setSnowDatum(map.snowDatum || 0); // low valley below the climate reference (real-terrain maps); 0 elsewhere
-  setAltBase(mapAltBase(map));      // displayed altitudes (real ones on the real-terrain maps)
+  setSnowClimate(map);  // climate on the real altitude (real-terrain maps: map.climate); relative to the village elsewhere
+  setDisplay(map);      // displayed units: real altitudes and real metres (x map.displayScale on the real-terrain maps)
   const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';
   const quality = { id: qid, ...QUALITY_PRESETS[qid] };
   const renderer = opts.renderer;

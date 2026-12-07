@@ -4,7 +4,7 @@
 // highlighted with a tooltip (price, vertical drop available, altitude, stars); click a buyable tile -> confirm ->
 // pay. Right click / Esc leaves. Touch: first tap shows the tile, a second tap on the same tile buys.
 import * as THREE from 'three';
-import { realAlt } from '../../world/altitude.js';
+import { realAlt, dispM } from '../../world/altitude.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney, fmtMoneyShort } from '../../ui/dom.js';
 import { confirmModal, modalCount } from '../../ui/kit.js';
@@ -105,7 +105,7 @@ export class ZonesTool {
     for (const [i, L] of this._labels) {
       const inf = z.info(i);
       L.price.textContent = fmtMoneyShort(inf.price);
-      L.sub.textContent = inf.stars > (s.stars | 0) ? `${inf.stars}★` : `↕ ${Math.round(inf.vert)} m`;
+      L.sub.textContent = inf.stars > (s.stars | 0) ? `${inf.stars}★` : `↕ ${dispM(inf.vert)} m`;
       L.root.classList.toggle('locked', inf.reason === 'stars');
       L.root.classList.toggle('poor', inf.reason === 'money');
       L.root.classList.toggle('hover', i === this._tile);
@@ -128,7 +128,7 @@ export class ZonesTool {
         el('div', { class: `zn-status${inf.owned ? ' owned' : ''}`, text: status }),
       ];
       if (!inf.owned) rows.push(row(t('zones.row.price'), fmtMoney(inf.price), inf.reason === 'money'));
-      rows.push(row(t('zones.row.vert'), `${Math.round(inf.vert)} m`));
+      rows.push(row(t('zones.row.vert'), `${dispM(inf.vert)} m`));
       rows.push(row(t('zones.row.alt'), `${alt(inf.minH)} – ${alt(inf.maxH)} m`));
       if (!inf.owned && inf.stars > 0) rows.push(row(t('zones.row.stars'), `${inf.stars}★`, inf.stars > (s.stars | 0)));
       if (!inf.owned) {
@@ -171,7 +171,7 @@ export class ZonesTool {
     g.events.emit('sfx', { name: 'click' });
     confirmModal(g.uiRoot || document.body, {
       title: t('zones.confirm.title', { name: inf.name }),
-      text: t('zones.confirm.text', { price: fmtMoney(inf.price), vert: Math.round(inf.vert) }),
+      text: t('zones.confirm.text', { price: fmtMoney(inf.price), vert: dispM(inf.vert) }),
       okText: t('zones.confirm.ok'),
       game: g,
       onOk: () => { z.buy(i); },

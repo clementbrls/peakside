@@ -3,7 +3,7 @@
 import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
 import { waitMinutes } from '../config/balance.js';
-import { realAlt } from '../world/altitude.js';
+import { realAlt, dispLen, dispScale } from '../world/altitude.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
@@ -177,11 +177,14 @@ export function fmtAltRange(from, to) {
   return `${fmtAlt(from).replace(/ m$/, '')} → ${fmtAlt(to)}`;
 }
 
+/** a game length (m) as displayed: real metres on the real-terrain maps (src/world/altitude.js), "850 m" / "1,25 km" */
 export function fmtMeters(m) {
-  if (m >= 1000) return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
-  return `${Math.round(m)} m`;
+  const r = dispLen(m);
+  if (r >= 1000) return `${(r / 1000).toFixed(2).replace('.', ',')} km`;
+  return `${Math.round(r)} m`;
 }
-export function fmtKm(km) { return `${(Math.round(km * 100) / 100).toFixed(2).replace('.', ',')} km`; }
+/** a game length in km as displayed (real km on the real-terrain maps) */
+export function fmtKm(km) { const r = km * dispScale(); return `${(Math.round(r * 100) / 100).toFixed(2).replace('.', ',')} km`; }
 export function clamp01(v) { return Math.max(0, Math.min(1, v || 0)); }
 
 // ------------------------------------------------------------------ mood faces (SVG, no emoji)

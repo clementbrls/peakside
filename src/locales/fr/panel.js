@@ -145,7 +145,8 @@ export default {
   'panel.credits.text1': 'Peakside est un jeu de gestion de station de ski, tout en douceur et en polygones pastel. Tracez vos pistes, installez vos remontées et accueillez des skieurs heureux.',
   'panel.credits.text2': 'Musique, bruitages et ambiances sont générés en direct dans votre navigateur. Fabriqué avec three.js, Vite et beaucoup de neige.',
   'panel.credits.text3': 'Merci d’avoir joué !',
-  'panel.credits.dem': 'Relief réel (Vallée inconnue, Stations des Alpes) : produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Les organismes chargés du programme Copernicus, par la loi ou par délégation, n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.',
+  'panel.credits.dem': 'Relief réel (Vallée inconnue, Stations réelles) : produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Les organismes chargés du programme Copernicus, par la loi ou par délégation, n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.',
+  'panel.credits.osm': 'Routes des Stations réelles : © les contributeurs d’OpenStreetMap, données sous licence ODbL (openstreetmap.org/copyright).',
 
   // réglages
   'panel.settings.title': 'Paramètres', 'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique',
