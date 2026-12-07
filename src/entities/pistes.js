@@ -25,6 +25,9 @@ const MAX_NAME = 28;
 const STATION_R = 10;            // a piste may not come closer than this to a lift station (centre to centre)
 const CONNECT_R = 14;           // a piste end this close to a station is an intentional connection (exempt)
 const TINT_PERIOD = 2.0;        // seconds between cheap tint checks
+const COVER_CELL = 16;          // spatial grid cell (m) of centerline segments, for border masking
+const COVER_SELF_TOL = 0.4;     // a border point closer than (its lateral offset - this) to its own centerline is folded over the piste
+const COVER_OTHER_TOL = 0.1;    // a border point this far inside another ribbon is hidden
 
 // ------------------------------------------------------------------ pure helpers (Node friendly)
 
@@ -164,6 +167,14 @@ export function analyzePolyline(poly, n) {
   return { cum, hcum, windowSlope: win, p85, minSlope: min, maxSlope: max, maxClimb, length: cum[last] };
 }
 
+/** lateral offsets of the ribbon vertex columns (border, 4 snow, border) */
+function ribbonLat(hw) {
+  const b = Math.min(0.7, hw * 0.12);
+  const inner = hw - b;
+  return [-hw, -inner, -inner / 2, 0, inner / 2, inner, hw];
+}
+const MASK_K = [0, 1, NCOL - 1, NCOL]; // ribbon columns of the border vertices (mask slots 0..3)
+
 function smooth01(x) { const t = x < 0 ? 0 : x > 1 ? 1 : x; return t * t * (3 - 2 * t); }
 
 function hash2(a, b) {
@@ -181,9 +192,16 @@ const _C = {
   mud: new THREE.Color('#9c8670'),       // bare piste: warm brown earth (same family as the bare terrain)
   closed: new THREE.Color(CLOSED_GREY),
   white: new THREE.Color('#ffffff'),
+  border: new THREE.Color(), snowL: new THREE.Color(), snowR: new THREE.Color(),
   tmp: new THREE.Color(),
   tmp2: new THREE.Color(),
 };
+function sameMask(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 const _dc = DIFF_COLORS.map((c) => new THREE.Color(c));
 
 // ------------------------------------------------------------------ system
@@ -268,6 +286,7 @@ export class PisteSystem {
 
   tick(dt, simDt) {
     if (this._fades && this._fades.length) this._tickFades(dt);
+    if (this._coverDirty) this._refreshCover();
     this._acc += dt;
     if (this._acc >= TINT_PERIOD) { this._acc = 0; this._refreshTints(false); }
     if (this._polesDirty) this._rebuildPoles();
@@ -786,7 +805,9 @@ export class PisteSystem {
     if (p.snowDepth == null) p.snowDepth = this.game.state.weather ? this.game.state.weather.villageDepthCm : 45;
     if (!p.width) p.width = PISTE.WIDTH_DEFAULT;
     const rt = this._computeRuntime(p);
-    const it = { rt, mesh: null, sign: oldSign, sig: '' };
+    const it = { rt, mesh: null, sign: oldSign, sig: '', mask: old ? old.mask : null };
+    if (it.mask && it.mask.length !== rt.n * 4) it.mask = null;
+    this._coverDirty = true;
     it.mesh = this._buildRibbon(rt, p);
     it.mesh.name = `piste-${p.id}`;
     this.group.add(it.mesh);
@@ -809,6 +830,92 @@ export class PisteSystem {
     it.mesh.removeFromParent(); it.mesh.geometry.dispose();
     this._disposeSign(it);
     this.items.delete(id);
+    this._coverDirty = true;
+  }
+
+  // ------------------------------------------------------------------ overlaps (junctions, crossings, hairpins)
+  /**
+   * Where ribbons overlap (two pistes meeting or crossing, or one piste folding over itself in a tight hairpin), the
+   * coloured borders must not be drawn across the snow. Every border vertex inside another part of the network gets
+   * a mask bit; _paint draws it as snow and _rebuildPoles skips the poles there.
+   */
+  _refreshCover() {
+    this._coverDirty = false;
+    this._rebuildCoverGrid();
+    for (const p of this.game.state.pistes) {
+      const it = this.items.get(p.id);
+      if (!it) continue;
+      const old = it.mask;
+      this._computeMask(it);
+      if (!sameMask(old, it.mask)) this._paint(it, p);
+    }
+    this._polesDirty = true;
+  }
+
+  /** grid cell -> flat list [item, segIndex, ...] of centerline segments whose ribbon may reach the cell */
+  _rebuildCoverGrid() {
+    const G = new Map();
+    for (const it of this.items.values()) {
+      const rt = it.rt, P = rt.polyline, r = rt.width / 2 + 1;
+      for (let i = 0; i < rt.n - 1; i++) {
+        const ax = P[i * 3], az = P[i * 3 + 2], bx = P[i * 3 + 3], bz = P[i * 3 + 5];
+        const cx0 = Math.floor((Math.min(ax, bx) - r) / COVER_CELL), cx1 = Math.floor((Math.max(ax, bx) + r) / COVER_CELL);
+        const cz0 = Math.floor((Math.min(az, bz) - r) / COVER_CELL), cz1 = Math.floor((Math.max(az, bz) + r) / COVER_CELL);
+        for (let cx = cx0; cx <= cx1; cx++) {
+          for (let cz = cz0; cz <= cz1; cz++) {
+            const key = (cx + 32768) * 65536 + (cz + 32768);
+            let L = G.get(key);
+            if (!L) G.set(key, L = []);
+            L.push(it, i);
+          }
+        }
+      }
+    }
+    this._coverGrid = G;
+  }
+
+  /**
+   * Is (x,z) covered by a ribbon? Another piste covers it within its half-width; the piste `self` covers it when the
+   * point is closer than `selfLat` (its own lateral offset) to some other part of its centerline (a fold).
+   * The square ends of a ribbon are respected (no round cap beyond the first / last sample).
+   */
+  _covered(x, z, self, selfLat) {
+    const G = this._coverGrid;
+    if (!G) return false;
+    const L = G.get((Math.floor(x / COVER_CELL) + 32768) * 65536 + (Math.floor(z / COVER_CELL) + 32768));
+    if (!L) return false;
+    for (let j = 0; j < L.length; j += 2) {
+      const it = L[j], i = L[j + 1], rt = it.rt, P = rt.polyline;
+      const lim = it === self ? selfLat - COVER_SELF_TOL : rt.width / 2 - COVER_OTHER_TOL;
+      if (lim <= 0) continue;
+      const ax = P[i * 3], az = P[i * 3 + 2], dx = P[i * 3 + 3] - ax, dz = P[i * 3 + 5] - az;
+      const l2 = dx * dx + dz * dz;
+      let tt = l2 > 1e-9 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+      if ((i === 0 && tt < 0) || (i === rt.n - 2 && tt > 1)) continue;
+      tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+      const ex = x - ax - dx * tt, ez = z - az - dz * tt;
+      if (ex * ex + ez * ez < lim * lim) return true;
+    }
+    return false;
+  }
+
+  /** it.mask: Uint8Array(n * 4), 1 = border vertex (columns MASK_K) inside a ribbon; null when nothing is covered */
+  _computeMask(it) {
+    const rt = it.rt, n = rt.n, P = rt.polyline;
+    const lat = ribbonLat(rt.width / 2);
+    const m = new Uint8Array(n * 4);
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
+      let tx = P[i1 * 3] - P[i0 * 3], tz = P[i1 * 3 + 2] - P[i0 * 3 + 2];
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l; tz /= l;
+      for (let s = 0; s < 4; s++) {
+        const d = lat[MASK_K[s]];
+        if (this._covered(P[i * 3] + tz * d, P[i * 3 + 2] - tx * d, it, Math.abs(d))) { m[i * 4 + s] = 1; any = true; }
+      }
+    }
+    it.mask = any ? m : null;
   }
 
   /** bottom / top snow of a piste follow its altitudes (weather owns the numbers), then repaint */
@@ -828,10 +935,7 @@ export class PisteSystem {
   _buildRibbon(rt, p) {
     const g = this.game, T = g.terrain;
     const n = rt.n, P = rt.polyline;
-    const hw = rt.width / 2;
-    const b = Math.min(0.7, hw * 0.12);
-    const inner = hw - b;
-    const lat = [-hw, -inner, -inner / 2, 0, inner / 2, inner, hw];
+    const lat = ribbonLat(rt.width / 2);
     const ring = new Float32Array(n * NVERT * 3);
     for (let i = 0; i < n; i++) {
       const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
@@ -899,6 +1003,9 @@ export class PisteSystem {
     const POOR = PISTE.POOR_BELOW_CM, CLOSE = PISTE.CLOSE_BELOW_CM;
     const dcol = _dc[rt.difficulty] || _dc[0];
     const c = _C.tmp;
+    const mask = it.mask, bcol = _C.border, s1 = _C.snowL, s4 = _C.snowR;
+    bcol.copy(dcol).lerp(_C.white, 0.12);
+    if (!open) bcol.lerp(_C.closed, 0.65);
     let qd = 0;
     for (let i = 0; i < n - 1; i++) {
       const y = SY ? (SY[i] + SY[i + 1]) * 0.5 : (P[i * 3 + 1] + P[i * 3 + 4]) * 0.5; // altitude + exposure
@@ -910,31 +1017,38 @@ export class PisteSystem {
       let patch = 0;
       if (depth < POOR) patch = depth < CLOSE ? 0.62 + 0.33 * (CLOSE - depth) / CLOSE : 0.12 + 0.45 * (POOR - depth) / (POOR - CLOSE);
       if (overlay) snowOverlayColor(depth, _C.tmp2);
-      for (let k = 0; k < NCOL; k++, qd++) {
-        if (k === 0 || k === NCOL - 1) {
-          c.copy(dcol).lerp(_C.white, 0.12);
-          if (!open) c.lerp(_C.closed, 0.65);
-        } else {
-          const stripe = groom ? ((k & 1) ? 0.965 : 1) : 0.94;
-          c.copy(_C.snow);
-          if (machine > 0) c.lerp(_C.machine, machine * 0.9);
-          c.multiplyScalar(stripe);
-          // faint cross bands (corduroy rows) on groomed snow
-          if (groom && ((i >> 1) & 1)) c.multiplyScalar(0.99);
-          if (q < 1) c.lerp(_C.grey, (1 - q) * 0.55);
-          if (patch > 0) {
-            const h = hash2(i >> 1, k * 7 + (i >> 4));
-            // very thin snow keeps a few strips (packed lines) in the inner columns
-            const strip = depth < CLOSE && (k === 2 || k === 3) && ((i >> 3) & 1) === 0;
-            if (h < patch && !strip) c.lerp(depth < CLOSE ? _C.mud : (h < patch * 0.5 ? _C.earth : _C.slush), depth < CLOSE ? 0.85 : 0.7);
-            else if (depth < POOR) c.lerp(_C.slush, 0.25 * patch);
-          }
-          if (overlay) c.lerp(_C.tmp2, 0.72);
-          if (!open) c.lerp(_C.closed, 0.5);
+      for (let k = 1; k < NCOL - 1; k++) {
+        const stripe = groom ? ((k & 1) ? 0.965 : 1) : 0.94;
+        c.copy(_C.snow);
+        if (machine > 0) c.lerp(_C.machine, machine * 0.9);
+        c.multiplyScalar(stripe);
+        // faint cross bands (corduroy rows) on groomed snow
+        if (groom && ((i >> 1) & 1)) c.multiplyScalar(0.99);
+        if (q < 1) c.lerp(_C.grey, (1 - q) * 0.55);
+        if (patch > 0) {
+          const h = hash2(i >> 1, k * 7 + (i >> 4));
+          // very thin snow keeps a few strips (packed lines) in the inner columns
+          const strip = depth < CLOSE && (k === 2 || k === 3) && ((i >> 3) & 1) === 0;
+          if (h < patch && !strip) c.lerp(depth < CLOSE ? _C.mud : (h < patch * 0.5 ? _C.earth : _C.slush), depth < CLOSE ? 0.85 : 0.7);
+          else if (depth < POOR) c.lerp(_C.slush, 0.25 * patch);
         }
-        const o = qd * 12;
+        if (overlay) c.lerp(_C.tmp2, 0.72);
+        if (!open) c.lerp(_C.closed, 0.5);
+        if (k === 1) s1.copy(c); else if (k === NCOL - 2) s4.copy(c);
+        const o = (qd + k) * 12;
         for (let v = 0; v < 4; v++) { arr[o + v * 3] = c.r; arr[o + v * 3 + 1] = c.g; arr[o + v * 3 + 2] = c.b; }
       }
+      // borders: a vertex inside another ribbon (junction, crossing, hairpin fold) takes the snow colour instead
+      // quad vertices: (i, k), (i, k+1), (i+1, k+1), (i+1, k)
+      for (let side = 0; side < 2; side++) {
+        const sc = side ? s4 : s1, slot = side * 2, o = (qd + (side ? NCOL - 1 : 0)) * 12;
+        for (let v = 0; v < 4; v++) {
+          const ri = v < 2 ? i : i + 1, sk = slot + (v === 1 || v === 2 ? 1 : 0);
+          const src = mask && mask[ri * 4 + sk] ? sc : bcol;
+          arr[o + v * 3] = src.r; arr[o + v * 3 + 1] = src.g; arr[o + v * 3 + 2] = src.b;
+        }
+      }
+      qd += NCOL;
     }
     col.needsUpdate = true;
   }
@@ -1005,6 +1119,9 @@ export class PisteSystem {
     const S = this._scratch, T = this.game.terrain, mesh = this.poles;
     const pos = { x: 0, y: 0, z: 0 }, dir = { x: 0, y: 0, z: 1 };
     let c = 0;
+    const putBorder = (it, x, z, lat, color) => {
+      if (!this._covered(x, z, it, lat)) put(x, z, S.q, 1, color);
+    };
     const put = (x, z, q, sy, color) => {
       S.p.set(x, T.heightAt(x, z) - 0.05, z);
       S.s.set(1, sy, 1);
@@ -1026,8 +1143,8 @@ export class PisteSystem {
         this._sampleRt(rt, s, pos, dir);
         const l = Math.hypot(dir.x, dir.z) || 1;
         const nx = dir.z / l, nz = -dir.x / l;
-        put(pos.x + nx * hw, pos.z + nz * hw, S.q, 1, color);
-        put(pos.x - nx * hw, pos.z - nz * hw, S.q, 1, color);
+        putBorder(it, pos.x + nx * hw, pos.z + nz * hw, hw, color);
+        putBorder(it, pos.x - nx * hw, pos.z - nz * hw, hw, color);
       }
       if (!open) {
         // crossed poles at the start and half-way
