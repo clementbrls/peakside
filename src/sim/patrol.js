@@ -188,6 +188,23 @@ export class PatrolSystem {
         L.push({ from: e.from, to: e.to, s0: e.s0, s1: e.s1 });
       } else if (e.kind === 'walk') add(e.from, e.to, e.len / vf, 0, 0, 0);
     }
+    // patrol-only snowmobile links: any two live network points closer than PATROL.LINK_R (reach pistes, posts and
+    // care buildings the skiers' walk links do not join). Sweep on x, both ways.
+    const R = PATROL.LINK_R, ids = [];
+    for (let i = 0; i < N; i++) if (!gr.nodes[i].dead) ids.push(i);
+    ids.sort((a, b) => gr.nodes[a].x - gr.nodes[b].x);
+    for (let i = 0; i < ids.length; i++) {
+      const A = gr.nodes[ids[i]];
+      for (let j = i + 1; j < ids.length; j++) {
+        const B = gr.nodes[ids[j]];
+        const dx = B.x - A.x;
+        if (dx > R) break;
+        const d = Math.hypot(dx, B.z - A.z);
+        if (d > R || d < 0.5) continue;
+        add(ids[i], ids[j], d / vf, 0, 0, 0);
+        add(ids[j], ids[i], d / vf, 0, 0, 0);
+      }
+    }
     this._net = net;
   }
 
@@ -547,6 +564,7 @@ export class PatrolSystem {
     // snowmobile on the uphill stretches of a piste, skis downhill; walk links keep the current one
     const cur = legs[Math.min(p.li, legs.length - 1)];
     if (cur && cur.pid) p.motor = !!cur.up;
+    else if (cur && cur.len > 30) p.motor = true;   // long patrol link across the snow
     const mx = p.x - px, mz = p.z - pz;
     if (mx * mx + mz * mz > 1e-4) p.yaw = Math.atan2(mx, mz);
     return p.li >= legs.length;
