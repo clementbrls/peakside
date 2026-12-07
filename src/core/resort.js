@@ -1,4 +1,4 @@
-// Resort name: shown on the resort signs (BUILDINGS.sign, src/entities/buildings.js). The player may rename the
+// Resort name: shown on the resort signs (DECORATIONS.sign, src/entities/decorations.js). The player may rename the
 // resort (state.resortName, saved); until then it is the map's name, or the real resort's name on the
 // "Stations des Alpes" map (state.mapSite), translated in the current language.
 import { t, hasKey } from './i18n.js';

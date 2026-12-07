@@ -4,12 +4,12 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
 
 const REFRESH = 0.25;
-const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller']);
+const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller', 'decoration']);
 
 export class InfoPanel {
   constructor(game, parent) {
@@ -27,6 +27,7 @@ export class InfoPanel {
       ev.on('pistes:changed', () => this._changed('piste')),
       ev.on('lifts:changed', () => this._changed('lift')),
       ev.on('buildings:changed', () => this._changed('building')),
+      ev.on('decorations:changed', () => this._changed('decoration')),
       onLangChange(() => { if (this.sel) this.show(this.sel, true); }),
     ];
   }
@@ -59,7 +60,7 @@ export class InfoPanel {
     this.view?.dispose?.();
     clear(this.p.body);
     const g = this.game;
-    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView, patroller: patrollerView }[sel.kind];
+    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView, patroller: patrollerView, decoration: decorationView }[sel.kind];
     let v = null;
     try { v = builder(g, sel.id, this); } catch (e) { console.error('[infoPanel]', e); }
     if (!v) { this.sel = null; this.p.root.hidden = true; return; }
@@ -595,7 +596,6 @@ function buildingView(g, id) {
   const b = findIn(g, 'buildings', id);
   if (!b) return null;
   const def = BUILDINGS[b.type] || {};
-  if (def.sign) return signView(g, id);
   const isHome = b.type === 'home';
   const lodging = !!def.beds;
   const investor = b.owner === 'investor';
@@ -715,17 +715,19 @@ function buildingView(g, id) {
   };
 }
 
-/** resort sign: renames the whole resort (every sign shows state.resortName, src/core/resort.js) */
-function signView(g, id) {
-  const b = findIn(g, 'buildings', id);
+// ------------------------------------------------------------------ decoration
+/** only the resort sign has a panel (it renames the resort: every sign shows state.resortName, src/core/resort.js) */
+function decorationView(g, id) {
+  const d = findIn(g, 'decorations', id);
+  if (!d || !DECORATIONS[d.type]?.sign) return null;
   const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: RESORT_NAME_MAX, value: resortName(g.state), 'aria-label': t('panel.sign.name') });
   nameInput.addEventListener('change', () => { nameInput.value = setResortName(g, nameInput.value); });
   nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
   const kAlt = kv(t('building.tip.altitude'));
-  kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
-  const del = deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
+  kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(d.x, d.z)) : '—');
+  const del = deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.decorations, id));
   return {
-    title: itemName(b.type),
+    title: itemName(d.type),
     nodes: [
       el('div', { class: 'field' }, [el('span', { class: 'kv-lab', text: t('panel.sign.name') }), nameInput]),
       el('div', { class: 'info-note', text: t('panel.sign.note') }),
@@ -734,7 +736,7 @@ function signView(g, id) {
     ],
     dispose() { del.dispose(); },
     update() {
-      if (!findIn(g, 'buildings', id)) return false;
+      if (!findIn(g, 'decorations', id)) return false;
       // renamed elsewhere (another sign's panel, language change for the default name)
       const n = resortName(g.state);
       if (document.activeElement !== nameInput && nameInput.value !== n) nameInput.value = n;

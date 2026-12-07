@@ -179,12 +179,28 @@ export function doorLocal(type) {
 }
 
 /**
- * Resort sign (BUILDINGS.sign): where the name panels go (src/entities/buildings.js draws the name on a canvas
+ * Resort sign (DECORATIONS.sign): where the name panels go (src/entities/decorations.js draws the name on a canvas
  * texture, one plane on each face of the board). Local metres: w x h, centred at (0, y), at z = ±z.
  */
 export const SIGN_FACE = { w: 8.2, h: 2.4, y: 2.8, z: 0.13 };
 /** board colour (the name texture uses the same red) */
 export const SIGN_RED = '#c8343a';
+
+/** both name panels of a resort sign in one geometry (front facing +z, back facing -z; uv 0..1 on each) */
+export function signFaceGeometry() {
+  const F = SIGN_FACE, x = F.w / 2, y0 = F.y - F.h / 2, y1 = F.y + F.h / 2, z = F.z;
+  // front: left -> right along +x; back: left -> right along -x (read from behind)
+  const pos = [-x, y0, z, x, y0, z, x, y1, z, -x, y1, z, x, y0, -z, -x, y0, -z, -x, y1, -z, x, y1, -z];
+  const nrm = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1];
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  g.computeBoundingSphere();
+  return g;
+}
 
 const MODELS = {
   home(b, w) {
@@ -352,20 +368,6 @@ const MODELS = {
     return { height: 5 };
   },
 
-  sign(b) {
-    const F = SIGN_FACE, x1 = F.w / 2 + 0.05, y0 = F.y - F.h / 2 - 0.05, y1 = F.y + F.h / 2 + 0.05;
-    // two posts on stone footings beside the red board, a small snowy roof on top (its eaves stay above the board)
-    const px = x1 + 0.18;
-    for (const x of [-px, px]) {
-      b.box(x - 0.32, 0, -0.32, x + 0.32, 0.35, 0.32, P.stone);
-      b.box(x - 0.18, 0.35, -0.18, x + 0.18, y1 + 0.3, 0.18, P.woodDark);
-    }
-    b.box(-x1, y0, -F.z + 0.01, x1, y1, F.z - 0.01, SIGN_RED);
-    b.box(-px - 0.2, y1, -0.2, px + 0.2, y1 + 0.3, 0.2, P.woodDark);
-    b.gable(-px - 0.2, px + 0.2, -0.2, 0.2, y1 + 0.3, 0.35, P.roofDark, { ou: 0.1, ov: 0.12, endCol: P.woodDark });
-    return { height: y1 + 0.7 };
-  },
-
   patrolCenter(b, w) {
     const x0 = -6.5, x1 = 6.5, z0 = -5.5, z1 = 1.5;
     b.box(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.4, z1 + 0.1, P.stone);
@@ -472,6 +474,20 @@ const MODELS = {
 
 // ---------------------------------------------------------------------------------------------- decorations
 const DECOS = {
+  sign(b) {
+    const F = SIGN_FACE, x1 = F.w / 2 + 0.05, y0 = F.y - F.h / 2 - 0.05, y1 = F.y + F.h / 2 + 0.05;
+    // two posts on stone footings beside the red board, a small snowy roof on top (its eaves stay above the board)
+    const px = x1 + 0.18;
+    for (const x of [-px, px]) {
+      b.box(x - 0.32, 0, -0.32, x + 0.32, 0.35, 0.32, P.stone);
+      b.box(x - 0.18, 0.35, -0.18, x + 0.18, y1 + 0.3, 0.18, P.woodDark);
+    }
+    b.box(-x1, y0, -F.z + 0.01, x1, y1, F.z - 0.01, SIGN_RED);
+    b.box(-px - 0.2, y1, -0.2, px + 0.2, y1 + 0.3, 0.2, P.woodDark);
+    b.gable(-px - 0.2, px + 0.2, -0.2, 0.2, y1 + 0.3, 0.35, P.roofDark, { ou: 0.1, ov: 0.12, endCol: P.woodDark });
+    return { height: y1 + 0.7, radius: 8 };
+  },
+
   fir(b) {
     b.cyl(0, 0, 0, 0.3, 1.3, P.trunk, 5);
     const lo = new THREE.Color(P.firDark), tip = new THREE.Color(P.firTip);

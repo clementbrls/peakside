@@ -213,10 +213,11 @@ export class BuildTool {
       rows.push(this._altRow);
       if (this._isDeco) {
         rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${def.radius} m`));
+        if (def.sign) rows.push(this._row(t('panel.sign.name'), resortName(s)));
+        if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));
-        if (def.sign) rows.push(this._row(t('panel.sign.name'), resortName(s)));
         if (def.patrollers) {
           rows.push(this._row(t('patrol.card.patrollers'), String(def.patrollers)));
           const pct = Math.round((PATROL.LIFT_TOP_SPEED - 1) * 100);
@@ -260,7 +261,7 @@ export class BuildTool {
     const pv = this._sys.preview(this.type, x, z, this.rot);
     // same walking rule as pistes / lifts: live status + would-be footpath (not for decorations or the village)
     let link = null;
-    if (!this._isDeco && this.type !== 'home' && !BUILDINGS[this.type]?.sign) {   // a resort sign needs no link
+    if (!this._isDeco && this.type !== 'home') {
       link = buildingLinkStatus(this.game, this.type, x, z, this.rot);
       this.game.networkMarkers?.setPreviewLinks(link.path ? [link.path] : null);
     }

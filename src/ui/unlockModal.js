@@ -6,7 +6,7 @@ import { icon, starIcon } from './icons.js';
 import { openModal } from './kit.js';
 import { domConfetti } from './fx.js';
 import { t } from '../core/i18n.js';
-import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
 
 export class UnlockModal {
   constructor(game, parent) {
@@ -41,6 +41,9 @@ export class UnlockModal {
       const d = BUILDINGS[id];
       if (!d || id === 'home' || !(d.stars > from && d.stars <= to)) continue;
       out.push({ ico: d.investor ? 'lodging' : 'building', name: t(`building.name.${id}`), tag: d.investor ? t('fx.unlock.investor') : '' });
+    }
+    for (const [id, d] of Object.entries(DECORATIONS)) {   // decorations with a star requirement (the resort sign)
+      if (d.stars > from && d.stars <= to) out.push({ ico: 'decor', name: t(`deco.name.${id}`) });
     }
     return out;
   }

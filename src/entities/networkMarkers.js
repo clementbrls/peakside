@@ -716,7 +716,7 @@ export class NetworkMarkers {
       if (!s.returns) want.set(`liftTop:${l.id}`, { kind: 'liftTop', x: rt.bx, z: rt.bz });
     }
     for (const b of g.state.buildings) {
-      if (b.type === 'home' || !BUILDINGS[b.type] || BUILDINGS[b.type].sign) continue;
+      if (b.type === 'home' || !BUILDINGS[b.type]) continue;
       if (gr.isConnected('building', b.id) === false) want.set(`building:${b.id}`, { kind: 'building', x: b.x, z: b.z, yOff: 6 + (BUILDINGS[b.type].d || 8) * 0.5 });
     }
     for (const [k, w] of [...this.warnings]) {

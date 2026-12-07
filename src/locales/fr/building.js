@@ -7,7 +7,6 @@ export default {
   'building.name.rental': 'Location de ski',
   'building.name.school': 'École de ski',
   'building.name.parking': 'Parking',
-  'building.name.sign': 'Panneau de la station',
   'building.name.patrolPost': 'Poste de secours',
   'building.name.patrolCenter': 'Centre de secours',
   'building.name.chalet': 'Chalet',
@@ -20,7 +19,6 @@ export default {
   'building.desc.summitRestaurant': 'Panorama grandiose en altitude. Plats haut de gamme.',
   'building.desc.rental': 'Skis et chaussures pour ceux qui n’ont pas de matériel.',
   'building.desc.school': 'Cours pour débutants, fait monter la réputation.',
-  'building.desc.sign': 'Un grand panneau rouge au nom de votre station, comme dans toute bonne station. Renommez la station depuis son panneau.',
   'building.desc.parking': 'Parking au bord de la route de la vallée : une nouvelle entrée pour les skieurs (reliez-le au domaine par une remontée).',
   'building.desc.patrolPost': 'Les pisteurs-secouristes rejoignent les blessés par les pistes. À placer près des pistes à risque.',
   'building.desc.patrolCenter': 'Centre médical avec ses propres pisteurs : soigne les blessés plus vite que l’accueil.',
@@ -71,6 +69,7 @@ export default {
   'deco.name.snowman': 'Bonhomme de neige',
   'deco.name.igloo': 'Igloo',
   'deco.name.flags': 'Fanions',
+  'deco.name.sign': 'Panneau de la station',
 
   'deco.desc.fir': 'Un petit sapin pour verdir la station.',
   'deco.desc.bench': 'Pour souffler un instant.',
@@ -78,6 +77,7 @@ export default {
   'deco.desc.snowman': 'Toujours souriant (ou presque).',
   'deco.desc.igloo': 'Les enfants adorent.',
   'deco.desc.flags': 'Guirlande de fanions colorés.',
+  'deco.desc.sign': 'Un grand panneau rouge au nom de votre station, comme dans toute bonne station. Renommez la station depuis son panneau.',
 
   'deco.tip.mood': 'Humeur',
   'deco.tip.radius': 'Rayon',

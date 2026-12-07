@@ -4,10 +4,9 @@
 import * as THREE from 'three';
 import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL } from '../config/balance.js';
 import { realAlt } from '../world/altitude.js';
-import { t, onLangChange } from '../core/i18n.js';
+import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
-import { resortName } from '../core/resort.js';
-import { getBuildingModel, bodyMaterial, windowMaterial, updateGlow, doorLocal, disposeMeshes, SIGN_FACE, SIGN_RED } from './meshes.js';
+import { getBuildingModel, bodyMaterial, windowMaterial, updateGlow, doorLocal, disposeMeshes } from './meshes.js';
 import { easeOutBack, POP_TIME } from './celebrations.js'; // F2 juice
 
 const EDGE_MARGIN = 6;        // keep buildings this far from the map border
@@ -20,8 +19,6 @@ const FLATTEN_PAD = 1;        // flattened rect = footprint + pad on each side
 const TREE_PAD = 2;           // trees removed within footprint + this
 const REFUND = 0.5;
 const SMOKE_MAX = 40;
-const SIGN_TEX_W = 1024;      // resort sign name texture (aspect of SIGN_FACE)
-const SIGN_FONT = 'Nunito, "Segoe UI", sans-serif';
 
 const _m4 = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -78,7 +75,6 @@ export class BuildingSystem {
     this._smoke = null;
     this._puffs = null;
     this._offs = [];
-    this._sign = null;    // resort signs: {canvas, tex, mat, geo}, shared by every sign (they all show the resort name)
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -87,11 +83,7 @@ export class BuildingSystem {
     g.scene.add(this.group);
     ensureUndo(g);
     this._initSmoke();
-    this._offs.push(
-      g.events.on('day:start', () => this._resetDay()),
-      g.events.on('resort:renamed', () => this._drawSign()),
-      onLangChange(() => this._drawSign()),   // the default name is translated
-    );
+    this._offs.push(g.events.on('day:start', () => this._resetDay()));
     this.rebuildFromState();
   }
 
@@ -107,7 +99,6 @@ export class BuildingSystem {
     this._popping.length = 0;
     for (const b of this.game.state.buildings) this._add(b);
     this._clearSmoke();
-    this._drawSign();   // a loaded game may have another resort name
   }
 
   dispose() {
@@ -117,7 +108,6 @@ export class BuildingSystem {
     this._list.length = 0;
     this._recs.clear();
     if (this._smoke) { this._smoke.geometry.dispose(); this._smoke.material.dispose(); this._smoke.removeFromParent(); this._smoke = null; }
-    if (this._sign) { this._sign.geo.dispose(); this._sign.mat.dispose(); this._sign.tex.dispose(); this._sign = null; }
     this.group.removeFromParent();
     disposeMeshes();
   }
@@ -141,7 +131,6 @@ export class BuildingSystem {
     mesh.castShadow = g.quality.shadows > 0;
     mesh.receiveShadow = true;
     mesh.userData.buildingId = b.id;
-    if (def.sign) this._addSignFaces(mesh);
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
@@ -157,62 +146,6 @@ export class BuildingSystem {
     this._recs.set(b.id, rec);
     this._list.push(rec);
     return rec;
-  }
-
-  /** the resort name on both faces of a sign board (planes using the shared name texture) */
-  _addSignFaces(mesh) {
-    const s = this._signRes();
-    for (const side of [1, -1]) {
-      const face = new THREE.Mesh(s.geo, s.mat);
-      face.position.set(0, SIGN_FACE.y, SIGN_FACE.z * side);
-      if (side < 0) face.rotation.y = Math.PI;
-      face.receiveShadow = true;
-      face.updateMatrix();
-      face.matrixAutoUpdate = false;
-      mesh.add(face);
-    }
-  }
-
-  /** shared sign resources, created on first use */
-  _signRes() {
-    if (this._sign) return this._sign;
-    const canvas = document.createElement('canvas');
-    canvas.width = SIGN_TEX_W;
-    canvas.height = Math.round(SIGN_TEX_W * SIGN_FACE.h / SIGN_FACE.w);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = new THREE.MeshLambertMaterial({ map: tex });
-    const geo = new THREE.PlaneGeometry(SIGN_FACE.w, SIGN_FACE.h);
-    this._sign = { canvas, tex, mat, geo };
-    this._drawSign();
-    // the web font may not be ready for the first drawing: draw again once it is
-    document.fonts?.load?.(`900 100px ${SIGN_FONT}`).then(() => this._drawSign(), () => {});
-    return this._sign;
-  }
-
-  /** (re)draw the resort name: white letters and a white frame on the red board */
-  _drawSign() {
-    const s = this._sign;
-    if (!s) return;
-    const c = s.canvas, ctx = c.getContext('2d'), W = c.width, H = c.height;
-    ctx.fillStyle = SIGN_RED;
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(24, 24, W - 48, H - 48, 26); else ctx.rect(24, 24, W - 48, H - 48);
-    ctx.stroke();
-    const name = resortName(this.game.state);
-    let size = Math.round(H * 0.5);
-    ctx.font = `900 ${size}px ${SIGN_FONT}`;
-    const maxW = W - 130, w0 = ctx.measureText(name).width;
-    if (w0 > maxW) { size = Math.max(24, Math.floor(size * maxW / w0)); ctx.font = `900 ${size}px ${SIGN_FONT}`; }
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(name, W / 2, H / 2 + size * 0.05);
-    s.tex.needsUpdate = true;
   }
 
   _disposeRec(r) {
