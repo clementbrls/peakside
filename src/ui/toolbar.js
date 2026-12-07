@@ -5,7 +5,8 @@ import { icon, itemArt } from './icons.js';
 import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
-import { fmtAlt } from './kit.js';
+import * as THREE from 'three';
+import { fmtAlt, fmtAltRange } from './kit.js';
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
@@ -39,12 +40,12 @@ const TOOLS = [
   { id: 'select', icon: 'select', tool: 'select' },
   { id: 'piste', icon: 'piste', tool: 'piste' },
   { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map(liftItem) },
-  { id: 'building', icon: 'building', menu: () => BUILDING_ORDER.map(buildingItem) },
+  { id: 'building', icon: 'building', menu: (g) => BUILDING_ORDER.filter((id) => id !== 'parking' || g?.road?.enabled).map(buildingItem) }, // parking: maps with a road only
   { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map(decoItem) },
   { id: 'zones', icon: 'zones', tool: 'zones', optional: true },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
 ];
-const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }];
+const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }];
 const SVG_ATTR = 'class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
@@ -278,7 +279,7 @@ export class Toolbar {
     const def = TOOLS.find((d) => d.id === id);
     const menu = this.menuEl;
     const keep = this.cardsEl?.scrollLeft || 0;
-    this.cardsEl = el('div', { class: 'tb-cards' }, def.menu().map((it, i) => this._card(def, it, i)));
+    this.cardsEl = el('div', { class: 'tb-cards' }, def.menu(this.game).map((it, i) => this._card(def, it, i)));
     this.detailEl = el('div', { class: 'tb-detail' });
     this.detailEl.textContent = t('ui.card.hover');
     const head = el('div', { class: 'tb-drawer-head' }, [
@@ -320,7 +321,40 @@ export class Toolbar {
 
   _setOverlay(mode) {
     for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].classList.toggle('active', mode === def.id);
-    this._showLegend(mode === 'snow' || mode === 'slope' ? mode : null);
+    this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' ? mode : null);
+    this._altProbe(mode === 'alt');
+  }
+
+  /** 'alt' overlay: a chip that follows the cursor with the altitude of the ground under it (+ the legend row) */
+  _altProbe(on) {
+    const dom = this.game.renderer?.domElement;
+    if (!on) {
+      if (this._altMove) { window.removeEventListener('pointermove', this._altMove); this._altMove = null; }
+      this._altChip?.remove(); this._altChip = null;
+      return;
+    }
+    if (this._altMove || !dom) return;
+    const rc = new THREE.Raycaster(), ndc = new THREE.Vector2(), out = { x: 0, y: 0, z: 0 };
+    this._altChip = el('div', { class: 'alt-chip', style: { display: 'none' } });
+    this.root.parentElement?.append(this._altChip);
+    let raf = 0, ev = null;
+    const run = () => {
+      raf = 0;
+      const chip = this._altChip, g = this.game;
+      if (!chip || !ev) return;
+      const r = dom.getBoundingClientRect();
+      const hit = ev.target === dom && r.width > 0 && (ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), rc.setFromCamera(ndc, g.camera), g.terrain.raycast(rc, out));
+      if (!hit) { chip.style.display = 'none'; if (this._altLive) this._altLive.textContent = '—'; return; }
+      const txt = fmtAlt(hit.y);
+      chip.textContent = txt;
+      chip.style.display = '';
+      const pr = this.root.parentElement.getBoundingClientRect();
+      chip.style.left = `${ev.clientX - pr.left + 14}px`;
+      chip.style.top = `${ev.clientY - pr.top + 14}px`;
+      if (this._altLive) this._altLive.textContent = txt;
+    };
+    this._altMove = (e) => { ev = e; if (!raf) raf = requestAnimationFrame(run); };
+    window.addEventListener('pointermove', this._altMove, { passive: true });
   }
 
   _showLegend(mode) {
@@ -340,7 +374,16 @@ export class Toolbar {
       el('button', { class: 'icon-btn legend-x', 'aria-label': t('ui.legend.close'), title: t('ui.legend.close'), html: '&times;', onclick: () => this.game.terrain.setOverlay('none') }),
     ]);
     const kids = [head, el('div', { class: 'legend-desc', text: k('desc') })];
-    if (mode === 'snow') {
+    if (mode === 'alt') {
+      const H = this.game.terrain.heights;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < H.length; i++) { const h = H[i]; if (h < lo) lo = h; if (h > hi) hi = h; }
+      this._altLive = el('b', { text: '—' });
+      kids.push(el('div', { class: 'kvs' }, [
+        el('div', { class: 'kv' }, [el('span', { class: 'kv-lab', text: k('cursor') }), this._altLive]),
+        el('div', { class: 'kv' }, [el('span', { class: 'kv-lab', text: k('range') }), el('b', { text: fmtAltRange(lo, hi) })]),
+      ]));
+    } else if (mode === 'snow') {
       kids.push(el('div', { class: 'legend-scale' }));
       kids.push(el('div', { class: 'legend-ticks' }, ['bad', 'mid', 'good', 'great'].map((x) => el('span', { text: k(x) }))));
     } else {
@@ -357,6 +400,7 @@ export class Toolbar {
     window.removeEventListener('keydown', this._esc, true);
     clearInterval(this._undoTimer);
     this.legendEl?.remove();
+    this._altProbe(false);
     this.root.parentElement?.classList.remove('flyout-open');
     this.root.remove();
   }

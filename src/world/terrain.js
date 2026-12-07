@@ -6,7 +6,8 @@ import { generateHeights, gridFor, VILLAGE_FLAT, ROCK_HOME_CLEAR } from './heigh
 import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
-import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
+import { addContours, setContours } from './contours.js';
+import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
@@ -56,6 +57,7 @@ export function snowOverlayColor(depth, out) {
 const SUN_DIR = new THREE.Vector3(0.28, 0.72, 0.64).normalize(); // baked "shade" light direction
 
 const _c = new THREE.Color();
+const C_ALT_PAPER = new THREE.Color(0xf4f1ea); // the "alt" overlay lightens the ground toward map paper
 
 export class Terrain {
   constructor(game) {
@@ -70,6 +72,7 @@ export class Terrain {
     this.heights = new Float32Array(this.V * this.V);
     this.maxHeight = 0;
     this.overlay = 'none';
+    setContours(false); // the contour uniform is shared: a new game starts without the 'alt' overlay
     this.tint = null;   // optional per-vertex colour hook (x, z, THREE.Color) set by src/sim/zones.js
     this.version = 0; // increments whenever heights change
     this.group = new THREE.Group();
@@ -421,6 +424,7 @@ export class Terrain {
     this.vcol = new Float32Array(V * V * 3);
     this.vcov = new Float32Array(V * V); // snow cover 0..1 per vertex (facet shading: cool tint on snow only)
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    addContours(mat); // 'alt' overlay: contour lines in the shader (src/world/contours.js)
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.name = 'terrain-mesh';
     this.mesh.receiveShadow = true;
@@ -588,6 +592,8 @@ export class Terrain {
         if (mode === 'slope') {
           const t = rk > 0.5 ? C.rock : s <= PISTE.DIFFICULTY_THRESHOLDS[0] ? C.green : s <= PISTE.DIFFICULTY_THRESHOLDS[1] ? C.blue : s <= PISTE.DIFFICULTY_THRESHOLDS[2] ? C.red : s <= PISTE.MAX_SLOPE ? C.black : C.rock;
           _c.lerp(t, 0.68);
+        } else if (mode === 'alt') {
+          _c.lerp(C_ALT_PAPER, 0.3); // lighter, map-like ground so the contour lines read
         } else if (mode === 'snow') {
           // the real band model: natural depth at this altitude (pistes show their own depth, machine snow included)
           _c.lerp(snowOverlayColor(depth, _tmpD), 0.6);
@@ -598,11 +604,12 @@ export class Terrain {
     }
   }
 
-  /** 'none' | 'slope' | 'snow' */
+  /** 'none' | 'slope' | 'snow' | 'alt' (contour lines + lighter ground) */
   setOverlay(mode) {
-    if (mode !== 'slope' && mode !== 'snow') mode = 'none';
+    if (mode !== 'slope' && mode !== 'snow' && mode !== 'alt') mode = 'none';
     if (mode === this.overlay) return;
     this.overlay = mode;
+    setContours(mode === 'alt');
     this._recolor(0, this.n, 0, this.n);
     this.game.events.emit('overlay:changed', { mode });
   }
