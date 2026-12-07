@@ -83,4 +83,10 @@ export default {
   'patrol.task.handOver': 'Confie {name} à : {care}',
   'patrol.task.back': 'Rentre à la base (~{min} min)',
   'patrol.ride.ski': 'Skis', 'patrol.ride.motor': 'Motoneige', 'patrol.ride.lift': 'Remontée', 'patrol.ride.foot': 'À pied',
+  // blessés en direct (panneau station)
+  'patrol.station.casualties': 'Blessés en ce moment',
+  'patrol.station.noCasualty': 'Aucun blessé pour l’instant.',
+  'patrol.station.moreCasualties': '+{n} autres',
+  'patrol.cas.waiting': '{min} min, personne ne vient', 'patrol.cas.coming': 'Pisteur ~{min} min', 'patrol.cas.firstAid': 'Premiers soins',
+  'patrol.cas.towing': 'En barquette', 'patrol.cas.limping': 'Redescend seul en boitant',
 };

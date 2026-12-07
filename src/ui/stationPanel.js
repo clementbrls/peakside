@@ -87,7 +87,14 @@ export class StationPanel {
     this.kResp = kv(t('patrol.station.response'));
     this.kLimped = kv(t('patrol.station.limped'));
     this.kHealed = kv(t('patrol.station.healed'));
-    this.patrolSec = section(t('patrol.station.title'), el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root]));
+    // live casualties (click -> camera + skier panel)
+    this.casList = el('ul', { class: 'cas-list' });
+    this._casSig = '';
+    this.patrolSec = section(t('patrol.station.title'), [
+      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root]),
+      el('div', { class: 'sec-title', text: t('patrol.station.casualties') }),
+      this.casList,
+    ]);
     this.body.append(this.patrolSec);
 
     // --- advice
@@ -232,6 +239,7 @@ export class StationPanel {
     this.kLimped.set(fmtNumber(ps.limped || 0));
     this.kLimped.val.style.color = ps.limped > 0 ? 'var(--bad)' : '';
     this.kHealed.set(fmtNumber(ps.healed || 0));
+    if (!this.patrolSec.hidden) this._casualties(g);
 
     // advice (from today's complaints + network state)
     const adv = computeAdvice(g, { limit: 4 });
@@ -258,6 +266,33 @@ export class StationPanel {
     const good = topFeedback(g, 'compliment', td.compliments, 3);
     const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
     if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
+  }
+
+  /** live list of injured skiers (sim/skiers.js casualties), rebuilt only when it changes */
+  _casualties(g) {
+    const MAX = 6;
+    const list = g.skiers?.casualties?.() || [];
+    const shown = list.slice(0, MAX);
+    const sig = shown.map((c) => `${c.id}:${c.status}:${c.min}`).join('|') + `#${list.length}`;
+    if (sig === this._casSig) return;
+    this._casSig = sig;
+    this.casList.replaceChildren();
+    if (!list.length) { this.casList.append(el('li', { class: 'cas-empty', text: t('patrol.station.noCasualty') })); return; }
+    for (const c of shown) {
+      const go = () => {
+        const a = g.skiers?.byId?.get(c.id);
+        const x = a ? a.x : c.x, z = a ? a.z : c.z;
+        g.cameraCtl?.focus?.(x, z, Math.min(g.cameraCtl.tDistance || 170, 140));
+        g.events.emit('select', { kind: 'skier', id: c.id });
+        g.events.emit('sfx', { name: 'click' });
+      };
+      this.casList.append(el('li', null, el('button', { class: `cas-item cas-${c.status}`, type: 'button', onclick: go }, [
+        el('span', { class: 'cas-dot' }),
+        el('span', { class: 'cas-who', text: c.piste ? `${c.name} · ${c.piste}` : c.name }),
+        el('span', { class: 'cas-st', text: t(`patrol.cas.${c.status}`, { min: c.min }) }),
+      ])));
+    }
+    if (list.length > MAX) this.casList.append(el('li', { class: 'cas-empty', text: t('patrol.station.moreCasualties', { n: list.length - MAX }) }));
   }
 
   dispose() {}

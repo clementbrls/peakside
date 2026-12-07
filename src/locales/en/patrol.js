@@ -83,4 +83,10 @@ export default {
   'patrol.task.handOver': 'Handing {name} over at {care}',
   'patrol.task.back': 'Heading back to base (~{min} min)',
   'patrol.ride.ski': 'Skis', 'patrol.ride.motor': 'Snowmobile', 'patrol.ride.lift': 'Lift', 'patrol.ride.foot': 'Foot',
+  // live casualties (station panel)
+  'patrol.station.casualties': 'Injured skiers now',
+  'patrol.station.noCasualty': 'Nobody is injured right now.',
+  'patrol.station.moreCasualties': '+{n} more',
+  'patrol.cas.waiting': '{min} min, nobody coming', 'patrol.cas.coming': 'Patroller ~{min} min', 'patrol.cas.firstAid': 'First aid',
+  'patrol.cas.towing': 'On the sled', 'patrol.cas.limping': 'Limping down alone',
 };

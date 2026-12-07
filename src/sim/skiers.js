@@ -1535,6 +1535,34 @@ export class SkierSystem {
 
   // ------------------------------------------------------------------ ski patrol (injuries; rescue by src/sim/patrol.js)
   /** the ski patrol is unlocked (PATROL.UNLOCK_STARS, or sandbox): skiers can get injured from then on */
+  /**
+   * Live casualties for the station panel, most urgent first: injured with nobody coming (longest wait first), then
+   * with a patroller (coming / first aid), on the sled, limping down alone.
+   * @returns {Array<{id:number, name:string, piste:string, status:'waiting'|'coming'|'firstAid'|'towing'|'limping', min:number, x:number, z:number}>}
+   */
+  casualties() {
+    const out = [];
+    const pat = this.game.patrol;
+    for (const a of this.agents) {
+      if (!a.active) continue;
+      let status = '', min = 0;
+      if (a.state === ST_INJURED) {
+        if (a.rescuer < 0) { status = 'waiting'; min = waitMinutes(a.injT); }
+        else {
+          const pi = pat?.patrollerInfo?.(a.rescuer);
+          if (pi && pi.task === 'firstAid') status = 'firstAid';
+          else { status = 'coming'; min = Math.max(1, waitMinutes(pi ? pi.etaS : 0)); }
+        }
+      } else if (a.state === ST_CARRIED) status = 'towing';
+      else if (a.state === ST_LIMPING) status = 'limping';
+      else continue;
+      out.push({ id: a.id, name: a.name, piste: this._pisteName(a.injPiste), status, min, x: a.x, z: a.z, w: a.injT });
+    }
+    const rank = { waiting: 0, coming: 1, firstAid: 2, towing: 3, limping: 4 };
+    out.sort((p, q) => rank[p.status] - rank[q.status] || q.w - p.w);
+    return out;
+  }
+
   patrolUnlocked() {
     const s = this.game.state;
     return !!s.sandbox || (s.stars | 0) >= PATROL.UNLOCK_STARS;
