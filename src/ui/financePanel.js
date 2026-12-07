@@ -7,7 +7,7 @@ import { t } from '../core/i18n.js';
 import * as balance from '../config/balance.js';
 import { priceFactor } from '../sim/demand.js';
 
-const { PRICES, LIFTS, BUILDINGS, PISTE } = balance;
+const { PRICES, LIFTS, BUILDINGS, PISTE, PATROL, buildingUpkeep } = balance;
 const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging'];
 const CAP_KEYS = [['exp', 'build'], ['exp', 'loan'], ['rev', 'grant']]; // capital lines, kept apart from the running account
 const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'interest'];
@@ -153,10 +153,11 @@ export class FinancePanel {
     const g = this.game, s = g.state;
     let lifts = 0, blds = 0, groom = 0, snow = 0, loans = 0;
     for (const l of s.lifts) { const d = LIFTS[l.type]; if (d) lifts += d.upkeep * (l.open === false ? 0.4 : 1); }
-    for (const b of s.buildings) { const d = BUILDINGS[b.type]; if (d) blds += d.upkeep * (b.open === false ? 0.5 : 1); }
+    for (const b of s.buildings) { const d = BUILDINGS[b.type]; if (d && b.owner !== 'investor') blds += buildingUpkeep(b) * (b.open === false ? 0.5 : 1); }
     for (const p of s.pistes) {
-      if (p.open === false) continue;
       const rt = g.pistes?.getRuntime?.(p.id);
+      if (p.safetyNets) groom += (rt?.length || 0) * PATROL.NETS_UPKEEP_PER_M; // safety nets: charged even when closed (economy.js)
+      if (p.open === false) continue;
       const area = rt?.area > 0 ? rt.area : (rt?.length || 0) * (p.width || PISTE.WIDTH_DEFAULT);
       if (p.groom !== false) groom += area * PISTE.GROOM_COST_PER_M2;
       if (p.snowmaking) snow += area * PISTE.SNOWMAKING_RUN_COST_PER_M2;

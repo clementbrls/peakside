@@ -44,9 +44,10 @@ export class StationPanel {
     this.pRep = progressRow('');
     this.pKm = progressRow('');
     this.pVis = progressRow('');
+    this.pPatrol = progressRow(''); // ski patrol: main patrol station required from PATROL.CENTER_FROM_STARS
     this.maxNote = el('div', { class: 'hint', text: t('panel.station.maxStars') });
     this.maxNote.hidden = true;
-    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.maxNote);
+    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.pPatrol.root, this.maxNote);
     this.body.append(el('div', { class: 'stars-card' }, [this.starsRow, this.repLine]), this.starTarget);
 
     // --- key stats
@@ -79,6 +80,23 @@ export class StationPanel {
     this.kMissed = kv(t('panel.station.missed'));
     this.kCap = kv(t('panel.station.capacity'));
     this.body.append(section(t('panel.station.queues'), el('div', { class: 'kvs' }, [this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
+
+    // --- ski patrol (src/sim/patrol.js): patrollers on duty, today's injuries, response time, limped down, healed
+    this.kPatrol = kv(t('patrol.station.patrollers'));
+    this.kInj = kv(t('patrol.station.injuries'));
+    this.kResp = kv(t('patrol.station.response'));
+    this.kLimped = kv(t('patrol.station.limped'));
+    this.kHealed = kv(t('patrol.station.healed'));
+    this.kLost = kv(t('patrol.station.lost'));
+    // live casualties (click -> camera + skier panel)
+    this.casList = el('ul', { class: 'cas-list' });
+    this._casSig = '';
+    this.patrolSec = section(t('patrol.station.title'), [
+      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kLost.root]),
+      el('div', { class: 'sec-title', text: t('patrol.station.casualties') }),
+      this.casList,
+    ]);
+    this.body.append(this.patrolSec);
 
     // --- advice
     this.adviceBox = el('ul', { class: 'advice-list' });
@@ -165,6 +183,12 @@ export class StationPanel {
       this.pVis.lab.textContent = t('panel.station.req.visitors');
       this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? ok : todo);
     }
+    const gPat = next && sg.gauges.find((x) => x.id === 'patrol');
+    this.pPatrol.root.hidden = !gPat;
+    if (gPat) {
+      this.pPatrol.lab.textContent = t('patrol.star.req');
+      this.pPatrol.set(t(gPat.ok ? 'patrol.star.ok' : 'patrol.star.todo'), gPat.ratio, gPat.ok ? '#7cc9a0' : '#7fa3ff');
+    }
 
     // stats
     const km = this._kmArr();
@@ -207,6 +231,19 @@ export class StationPanel {
       this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
     }
 
+    // ski patrol (hidden until it is unlocked)
+    this.patrolSec.hidden = g.skiers?.patrolUnlocked?.() === false;
+    const ps = td.patrol || {}, sum = g.patrol?.summary?.();
+    this.kPatrol.set(sum ? t('patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
+    this.kInj.set(t('patrol.station.injuriesVal', { n: fmtNumber(ps.injuries || 0), now: sum ? sum.injured : 0 }));
+    this.kResp.set(ps.rescued > 0 ? fmtWait(ps.respSum / ps.rescued) : '—');
+    this.kLimped.set(fmtNumber(ps.limped || 0));
+    this.kLimped.val.style.color = ps.limped > 0 ? 'var(--bad)' : '';
+    this.kHealed.set(fmtNumber(ps.healed || 0));
+    this.kLost.root.hidden = !(ps.lost > 0);
+    if (ps.lost > 0) this.kLost.set(t('patrol.station.lostVal', { found: ps.found || 0, n: ps.lost }));
+    if (!this.patrolSec.hidden) this._casualties(g);
+
     // advice (from today's complaints + network state)
     const adv = computeAdvice(g, { limit: 4 });
     const asig = adv.map((x) => x.id + JSON.stringify(x.params)).join('|') + t('panel.station.advice');
@@ -232,6 +269,33 @@ export class StationPanel {
     const good = topFeedback(g, 'compliment', td.compliments, 3);
     const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
     if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
+  }
+
+  /** live list of injured skiers (sim/skiers.js casualties), rebuilt only when it changes */
+  _casualties(g) {
+    const MAX = 6;
+    const list = g.skiers?.casualties?.() || [];
+    const shown = list.slice(0, MAX);
+    const sig = shown.map((c) => `${c.id}:${c.status}:${c.min}`).join('|') + `#${list.length}`;
+    if (sig === this._casSig) return;
+    this._casSig = sig;
+    this.casList.replaceChildren();
+    if (!list.length) { this.casList.append(el('li', { class: 'cas-empty', text: t('patrol.station.noCasualty') })); return; }
+    for (const c of shown) {
+      const go = () => {
+        const a = g.skiers?.byId?.get(c.id);
+        const x = a ? a.x : c.x, z = a ? a.z : c.z;
+        g.cameraCtl?.focus?.(x, z, Math.min(g.cameraCtl.tDistance || 170, 140));
+        g.events.emit('select', { kind: 'skier', id: c.id });
+        g.events.emit('sfx', { name: 'click' });
+      };
+      this.casList.append(el('li', null, el('button', { class: `cas-item cas-${c.status}`, type: 'button', onclick: go }, [
+        el('span', { class: 'cas-dot' }),
+        el('span', { class: 'cas-who', text: c.piste ? `${c.name} · ${c.piste}` : c.name }),
+        el('span', { class: 'cas-st', text: t(`patrol.cas.${c.status}`, { min: c.min }) }),
+      ])));
+    }
+    if (list.length > MAX) this.casList.append(el('li', { class: 'cas-empty', text: t('patrol.station.moreCasualties', { n: list.length - MAX }) }));
   }
 
   dispose() {}

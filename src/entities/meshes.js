@@ -328,6 +328,42 @@ const MODELS = {
     return { height: 4.5 };
   },
 
+  patrolPost(b, w) {
+    const x0 = -3.2, x1 = 3.2, z0 = -3.5, z1 = 0.5;
+    b.box(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.4, z1 + 0.1, P.stone);
+    b.box(x0, 0.4, z0, x1, 2.8, z1, P.red);
+    b.gable(x0, x1, z0, z1, 2.8, 1.5, P.roofGrey, { ou: 0.6, ov: 0.8, endCol: P.red });
+    // white cross on the front
+    b.box(-0.25, 1.1, z1, 0.25, 2.5, z1 + 0.06, P.white); b.box(-0.7, 1.55, z1, 0.7, 2.05, z1 + 0.06, P.white);
+    b.quad([1.4, 0.4, z1 + 0.04], [2.5, 0.4, z1 + 0.04], [2.5, 2.3, z1 + 0.04], [1.4, 2.3, z1 + 0.04], P.door);
+    w.winZ(-2.1, 1.7, z1 + 0.05, 1.1, 1.0); w.winX(x1 + 0.05, 1.7, -1.5, 1.4, 1.0); w.winX(x0 - 0.05, 1.7, -1.5, 1.4, 1.0, -1);
+    // rescue sleds (akja) leaning on the wall + flag
+    for (const x of [-2.6, -1.6]) b.box(x, 0.4, z1 + 0.1, x + 0.7, 1.9, z1 + 0.35, P.orange);
+    b.flagPole(3.4, 2.2, 5, P.red);
+    b.box(3.4, 4.5, 2.15, 4.4, 5.0, 2.25, P.white);
+    return { height: 5 };
+  },
+
+  patrolCenter(b, w) {
+    const x0 = -6.5, x1 = 6.5, z0 = -5.5, z1 = 1.5;
+    b.box(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.4, z1 + 0.1, P.stone);
+    b.box(x0, 0.4, z0, x1, 3.4, z1, P.white);
+    b.box(x0 - 0.05, 3.4, z0 - 0.05, x1 + 0.05, 3.7, z1 + 0.05, P.red);
+    b.gable(x0, x1, z0, z1, 3.7, 1.8, P.roof, { ou: 0.7, ov: 0.9, endCol: P.white });
+    // red cross panel above the door
+    b.box(-0.35, 2.3, z1, 0.35, 3.3, z1 + 0.08, P.red); b.box(-0.9, 2.45, z1, 0.9, 3.15, z1 + 0.08, P.red);
+    b.quad([-1.0, 0.4, z1 + 0.04], [1.0, 0.4, z1 + 0.04], [1.0, 2.2, z1 + 0.04], [-1.0, 2.2, z1 + 0.04], P.door);
+    b.box(-1.6, 2.2, z1, 1.6, 2.35, z1 + 1.6, P.stoneDark);
+    w.winZ(-4, 1.8, z1 + 0.05, 2.2, 1.2); w.winZ(4, 1.8, z1 + 0.05, 2.2, 1.2);
+    w.winX(x1 + 0.05, 1.8, -2, 2.4, 1.2); w.winX(x0 - 0.05, 1.8, -2, 2.4, 1.2, -1);
+    // helipad-like H pad + snowmobile
+    b.box(3, 0, 2.6, 6.6, 0.12, 5.6, P.asphalt);
+    b.box(3.9, 0.12, 3.2, 4.3, 0.15, 5.0, P.white); b.box(5.3, 0.12, 3.2, 5.7, 0.15, 5.0, P.white); b.box(4.3, 0.12, 3.9, 5.3, 0.15, 4.3, P.white);
+    b.box(-5.6, 0, 3.2, -3.6, 0.7, 4.2, P.red); b.box(-5.3, 0.7, 3.4, -4.6, 1.2, 4.0, P.dark);
+    b.flagPole(-6.2, -0.4, 6, P.red);
+    return { height: 6.5 };
+  },
+
   chalet(b, w) {
     const x0 = -4, x1 = 4, z0 = -4, z1 = 2.5;
     b.box(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.5, z1 + 0.1, P.stone);

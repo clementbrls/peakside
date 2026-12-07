@@ -1,5 +1,5 @@
 // Peakside — missions, stars & unlock progress (GDD §7). Owned by the economy agent.
-import { MISSIONS, BUILDINGS, TIME } from '../config/balance.js';
+import { MISSIONS, BUILDINGS, TIME, PATROL } from '../config/balance.js';
 import { computeStars } from './demand.js';
 import { t } from '../core/i18n.js';
 
@@ -57,7 +57,8 @@ export class ObjectivesSystem {
     this._timer = 0;
     this._done = [];            // ids completed since the last drainDone()
     this._offs = [];
-    this._ctx = { conn: [0, 0, 0, 0], working: 0, pistes: 0, lifts: 0, food: 0, rental: 0, school: 0, lodging: 0, chair: 0, snowmaking: 0, colors: 0, bestDay: 0, bestMood: 0, seasonDays: 0 };
+    this._ctx = { conn: [0, 0, 0, 0], working: 0, pistes: 0, lifts: 0, food: 0, rental: 0, school: 0, lodging: 0, chair: 0, snowmaking: 0, colors: 0, bestDay: 0, bestMood: 0, seasonDays: 0,
+      patrolPost: 0, patrolCenter: false, healed: 0, noLimpDays: 0 };
   }
 
   init() {
@@ -99,6 +100,21 @@ export class ObjectivesSystem {
     }
     c.chair = 0;
     for (let i = 0; i < s.lifts.length; i++) if (CHAIRS[s.lifts[i].type]) c.chair++;
+    // ski patrol: linked posts, an open + linked main patrol station, all-time healed, days in a row without limping
+    const gr0 = g.graph;
+    const linked = (b) => b.open !== false && (!gr0 || typeof gr0.isConnected !== 'function' || gr0.isConnected('building', b.id) !== false);
+    c.patrolPost = 0; c.patrolCenter = false;
+    for (const b of s.buildings) {
+      if (b.type === 'patrolPost' && linked(b)) c.patrolPost++;
+      else if (b.type === 'patrolCenter' && linked(b)) c.patrolCenter = true;
+    }
+    c.healed = (s.stats.patrolHealed || 0) + ((s.stats.today.patrol && s.stats.today.patrol.healed) || 0);
+    c.noLimpDays = 0;
+    for (let i = s.stats.history.length - 1; i >= 0; i--) {
+      const h = s.stats.history[i];
+      if (h.injuries === undefined || h.limped > 0) break;
+      if (h.injuries > 0) c.noLimpDays++;
+    }
     c.snowmaking = 0;
     for (let i = 0; i < s.pistes.length; i++) if (s.pistes[i].snowmaking) c.snowmaking++;
 
@@ -166,6 +182,9 @@ export class ObjectivesSystem {
       case 'firstInvestor': return one(c.lodging);
       case 'visitors2': return Math.min(1, c.bestDay / map.missionVisitors[1]);
       case 'repayLoan': return s.missions.flag_loanRepaid ? 1 : 0;
+      case 'patrolPost': return one(c.patrolPost);
+      case 'healed20': return Math.min(1, c.healed / 20);
+      case 'noLimp5': return Math.min(1, c.noLimpDays / 5);
       case 'stars2': return Math.min(1, s.stars / 2);
       case 'stars3': return Math.min(1, s.stars / 3);
       case 'stars4': return Math.min(1, s.stars / 4);
@@ -213,7 +232,7 @@ export class ObjectivesSystem {
     const conn = this._connected();
     for (let d = 0; d < 4; d++) km += conn[d];
     km /= 1000;
-    const stars = computeStars({ reputation: s.reputation, km, bestDayVisitors: c.bestDay }, g.map);
+    const stars = computeStars({ reputation: s.reputation, km, bestDayVisitors: c.bestDay, patrolCenter: c.patrolCenter, centerFromStars: PATROL.CENTER_FROM_STARS }, g.map);
     // stars are never taken away once earned (demolishing a piste must not lock the buildings you own)
     if (stars > s.stars) {
       s.stars = stars;
@@ -233,7 +252,7 @@ export class ObjectivesSystem {
     const c = this._gather();
     const conn = this._connected();
     const km = (conn[0] + conn[1] + conn[2] + conn[3]) / 1000;
-    return Math.max(s.stars, computeStars({ reputation: s.reputation, km, bestDayVisitors: c.bestDay }, g.map));
+    return Math.max(s.stars, computeStars({ reputation: s.reputation, km, bestDayVisitors: c.bestDay, patrolCenter: c.patrolCenter, centerFromStars: PATROL.CENTER_FROM_STARS }, g.map));
   }
 
   /**
@@ -245,7 +264,7 @@ export class ObjectivesSystem {
     const c = this._gather();
     const conn = this._connected();
     const km = (conn[0] + conn[1] + conn[2] + conn[3]) / 1000;
-    return { stars: s.stars, next: g.map.stars[s.stars] || null, reputation: s.reputation, km, bestDay: c.bestDay };
+    return { stars: s.stars, next: g.map.stars[s.stars] || null, reputation: s.reputation, km, bestDay: c.bestDay, patrolCenter: c.patrolCenter };
   }
 
   /**
@@ -258,7 +277,9 @@ export class ObjectivesSystem {
     const gauge = (id, value, target) => ({ id, value, target, ratio: target > 0 ? Math.max(0, Math.min(1, value / target)) : 1, ok: value >= target });
     return {
       stars: tgt.stars, next,
-      gauges: next ? [gauge('rep', tgt.reputation, next.rep), gauge('km', tgt.km, next.km), gauge('visitors', tgt.bestDay, next.visitors)] : [],
+      gauges: next ? [gauge('rep', tgt.reputation, next.rep), gauge('km', tgt.km, next.km), gauge('visitors', tgt.bestDay, next.visitors),
+        // ski patrol: from PATROL.CENTER_FROM_STARS on, a main patrol station is required (0/1 gauge)
+        ...(tgt.stars + 1 >= PATROL.CENTER_FROM_STARS ? [gauge('patrol', tgt.patrolCenter ? 1 : 0, 1)] : [])] : [],
     };
   }
 

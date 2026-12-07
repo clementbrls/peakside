@@ -4,11 +4,11 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
-const KINDS = new Set(['piste', 'lift', 'building', 'skier']);
+const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller']);
 
 export class InfoPanel {
   constructor(game, parent) {
@@ -58,7 +58,7 @@ export class InfoPanel {
     this.view?.dispose?.();
     clear(this.p.body);
     const g = this.game;
-    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView }[sel.kind];
+    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView, patroller: patrollerView }[sel.kind];
     let v = null;
     try { v = builder(g, sel.id, this); } catch (e) { console.error('[infoPanel]', e); }
     if (!v) { this.sel = null; this.p.root.hidden = true; return; }
@@ -188,6 +188,10 @@ function pisteView(g, id) {
   const sGroom = switchRow(t('panel.piste.groom'), () => p.groom !== false, (v) => { g.pistes?.update?.(id, { groom: v }); if ((p.groom !== false) !== v) p.groom = v; }, true);
   const installed = () => !!p.snowmaking || !!p.snowmakingPaid || !!p.snowmakingInstalled;
   const sSnow = switchRow(t('panel.piste.snowmaking'), () => !!p.snowmaking, (v) => { g.pistes?.update?.(id, { snowmaking: v }); }, true);
+  // ski patrol prevention: safety line (risk now + main cause, injuries today) and safety nets
+  const sNets = switchRow(t('patrol.piste.nets'), () => !!p.safetyNets, (v) => { g.pistes?.update?.(id, { safetyNets: v }); }, true);
+  const kSafety = kv(t('patrol.piste.safety')), kInjured = kv(t('patrol.piste.injuredToday'));
+  const safetyHint = el('div', { class: 'hint' });
 
   // width: slider shows the extra cost live and applies on release (pistes.update with the cost delta; no refund if narrower)
   const wLabel = el('div', { class: 'kv-lab' });
@@ -230,8 +234,8 @@ function pisteView(g, id) {
     widthRow,
     quality,
     kvs([kSnow]), snowBar.root, snowHint,
-    kvs([kPass]),
-    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root]),
+    kvs([kPass, kSafety, kInjured]), safetyHint,
+    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
   ];
 
@@ -302,7 +306,23 @@ function pisteView(g, id) {
         warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
       }
 
-      sOpen.sync(); sGroom.sync(); sSnow.sync();
+      sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
+      {
+        const unlocked = g.skiers?.patrolUnlocked?.() !== false;
+        kSafety.root.hidden = kInjured.root.hidden = sNets.root.hidden = !unlocked;
+        if (!unlocked) safetyHint.hidden = true;
+        const sf = pisteSafety(g, p);
+        kSafety.set(t(`patrol.piste.level.${sf.level}`));
+        kSafety.val.style.color = sf.level === 'risky' ? 'var(--bad)' : sf.level === 'average' ? 'var(--warn)' : 'var(--good)';
+        const inj = g.state.stats.today.patrol?.byPiste?.[id] || 0;
+        kInjured.set(fmtNumber(inj));
+        const hint = sf.cause ? t(`patrol.piste.cause.${sf.cause}`) : '';
+        if (safetyHint.textContent !== hint) safetyHint.textContent = hint;
+        safetyHint.hidden = !hint || !unlocked;
+        sNets.setSub(p.safetyNetsPaid
+          ? t('panel.piste.perNight', { cost: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) })
+          : t('patrol.piste.netsCost', { cost: fmtMoney(PATROL.NETS_COST_PER_M * length), run: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) }));
+      }
       const groomCost = area * PISTE.GROOM_COST_PER_M2;
       sGroom.setSub(t('panel.piste.perNight', { cost: fmtMoney(groomCost) }));
       const run = area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
@@ -314,6 +334,31 @@ function pisteView(g, id) {
       return true;
     },
   };
+}
+
+/**
+ * Safety of a piste for the info panel: risk factor of the piste (snow, grooming, nets, storm, crowding: skiers.js)
+ * times the share of skiers it is too hard for (beginners on a red...). level good / average / risky, main cause.
+ */
+function pisteSafety(g, p) {
+  const rt = g.pistes?.getRuntime?.(p.id);
+  const risk = g.skiers?.pisteRisk?.(p.id) ?? 1;
+  const d = rt ? rt.difficulty | 0 : 0;
+  // levels for whom this difficulty is too hard (FIT < 0): beginners on blue+, etc.
+  let tooHard = 0;
+  for (let l = 0; l < 4; l++) if (FIT[l] && FIT[l][d] < 0) tooHard++;
+  const total = risk * (1 + (PATROL.RISK_MISMATCH - 1) * tooHard * 0.15);
+  const level = total < 1.3 ? 'good' : total < 2.2 ? 'average' : 'risky';
+  let cause = null;
+  if (level !== 'good') {
+    const q = p.quality == null ? 1 : p.quality;
+    if (q < 0.6) cause = 'snow';
+    else if (p.groom === false) cause = 'groom';
+    else if (tooHard >= 2) cause = 'hard';
+    else if (g.weather?.isStorm?.()) cause = 'storm';
+    else cause = 'crowd';
+  }
+  return { level, cause, risk: total };
 }
 
 // ------------------------------------------------------------------ lift
@@ -560,6 +605,19 @@ function buildingView(g, id) {
   kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
   const kBeds = kv(t('panel.building.beds')), kNight = kv(t('panel.building.lastNight')), kNightRev = kv(t('panel.building.nightRevenue'));
   const occBar = bar({ className: 'occ' });
+  // ski patrol buildings: patrol post (patrollers, missions) / care (main patrol station, welcome center)
+  const patrolPost = !!def.patrollers, care = !!def.careBeds;
+  const kPat = kv(t('patrol.card.patrollers')), kMis = kv(t('patrol.panel.missions'));
+  const kBedsUsed = kv(t('patrol.card.beds')), kQueue = kv(t('patrol.panel.queue')), kHealed = kv(t('patrol.panel.healed'));
+  const careBar = bar({ className: 'occ' });
+  const liftTopNote = patrolPost ? notice('good') : null;   // base next to a lift top: faster patrollers
+  // staffing: 1..PATROL.STAFF_MAX patrollers, upkeep +/- PATROL.UPKEEP_PER_PATROLLER each (config/balance.js staffOf)
+  const setStaff = (d) => { const bb = findIn(g, 'buildings', id); if (bb) g.buildings?.update?.(id, { patrollers: staffOf(bb) + d }); };
+  const staffVal = el('b', { class: 'staff-val' });
+  const staffMinus = el('button', { class: 'btn btn-small staff-btn', type: 'button', text: '−', 'aria-label': t('patrol.staff.less'), onclick: () => setStaff(-1) });
+  const staffPlus = el('button', { class: 'btn btn-small staff-btn', type: 'button', text: '+', 'aria-label': t('patrol.staff.more'), onclick: () => setStaff(1) });
+  const staffRow = patrolPost ? el('div', { class: 'staff-row' }, [el('span', { class: 'kv-lab', text: t('patrol.staff.label') }), staffMinus, staffVal, staffPlus]) : null;
+  const staffHint = patrolPost ? el('div', { class: 'hint', text: t('patrol.staff.hint', { cost: fmtMoney(PATROL.UPKEEP_PER_PATROLLER) }) }) : null;
   const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
   const del = isHome || investor ? null : deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
   const setStatus = cached(statusBadge);
@@ -573,8 +631,14 @@ function buildingView(g, id) {
     bconn,
     isHome ? el('div', { class: 'info-note', text: t('panel.building.homeNote') }) : null,
     investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
-    lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
-    lodging ? null : occBar.root,
+    patrolPost ? kvs([kPat, kMis]) : null,
+    staffRow, staffHint,
+    patrolPost ? el('div', { class: 'info-note', text: t('patrol.panel.postNote') }) : null,
+    liftTopNote,
+    care ? kvs([kBedsUsed, kQueue, kHealed]) : null,
+    care ? careBar.root : null,
+    patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
+    lodging || patrolPost || b.type === 'patrolCenter' ? null : occBar.root,
     kvs(investor ? [kAlt] : [kAlt, kUp]),
     isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
     del ? el('div', { class: 'btn-col' }, del) : null,
@@ -593,7 +657,30 @@ function buildingView(g, id) {
       const inN = typeof inside === 'number' ? inside : Array.isArray(inside) ? inside.length : undefined;
       if (def.capacity && inN !== undefined) { kOcc.set(`${inN} / ${def.capacity}`); occBar.set(inN / def.capacity, inN / def.capacity > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
       else { kOcc.set(def.capacity ? `— / ${def.capacity}` : '—'); occBar.set(0); }
-      kUp.set(`${fmtMoney((def.upkeep || 0) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      kUp.set(`${fmtMoney(buildingUpkeep(b) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      if (patrolPost) {
+        const n = staffOf(b);
+        staffVal.textContent = String(n);
+        staffMinus.disabled = n <= PATROL.STAFF_MIN; staffPlus.disabled = n >= PATROL.STAFF_MAX;
+      }
+      if (patrolPost || care) {
+        const pi = g.patrol?.buildingInfo?.(id);
+        if (liftTopNote) {
+          liftTopNote.hidden = !pi?.post?.liftTop;
+          if (pi?.post?.liftTop) liftTopNote.setText(t('patrol.liftTop.on', { pct: Math.round((PATROL.LIFT_TOP_SPEED - 1) * 100) }));
+        }
+        if (pi?.post) {
+          kPat.set(t('patrol.panel.patrollersVal', { n: pi.post.patrollers, busy: pi.post.busy }));
+          kMis.set(fmtNumber(pi.post.missions));
+        } else if (patrolPost) { kPat.set(b.open === false ? '—' : String(staffOf(b))); kMis.set('—'); }
+        if (pi?.care) {
+          const pc = pi.care;
+          kBedsUsed.set(`${pc.used} / ${pc.beds}`);
+          careBar.set(pc.used / pc.beds, pc.used >= pc.beds ? '#ee8c8a' : '#7cc9a0');
+          kQueue.set(fmtNumber(pc.queue));
+          kHealed.set(fmtNumber(pc.healed));
+        } else if (care) { kBedsUsed.set(`— / ${def.careBeds}`); careBar.set(0); kQueue.set('—'); kHealed.set('—'); }
+      }
       if (lodging) {
         const occ = g.economy?._demand?.occupancy;
         kBeds.set(String(def.beds));
@@ -647,6 +734,55 @@ function thoughtText(x) {
   const base = s.split(':')[0];
   for (const k of [`econ.complaint.${base}`, `econ.compliment.${base}`]) if (hasKey(k)) return t(k, { name: '' }).replace(/\s*:\s*$/, '');
   return s;
+}
+
+/** a ski patroller (runtime only, sim/patrol.js patrollerInfo): base, current task with ETA, ride, missions today */
+function patrollerView(g, id) {
+  const p0 = g.patrol?.patrollerInfo?.(id);
+  if (!p0) return null;
+  const kBase = kv(t('patrol.pv.base')), kTask = kv(t('patrol.pv.task')), kRide = kv(t('patrol.pv.ride')), kMis = kv(t('patrol.pv.missions'));
+  const bName = (bid) => {
+    const b = findIn(g, 'buildings', bid);
+    if (!b) return '—';
+    return b.type === 'home' && b.nameKey && hasKey(b.nameKey) ? t(b.nameKey) : b.name || itemName(b.type);
+  };
+  const baseBtn = el('button', { class: 'btn wide', type: 'button', text: t('patrol.pv.showBase'), onclick: () => {
+    const p = g.patrol?.patrollerInfo?.(id);
+    if (p) g.events.emit('select', { kind: 'building', id: p.post });
+  } });
+  const injBtn = el('button', { class: 'btn wide', type: 'button', text: t('patrol.pv.showInjured'), onclick: () => {
+    const p = g.patrol?.patrollerInfo?.(id);
+    if (p && p.casualtyId >= 0) g.events.emit('select', { kind: 'skier', id: p.casualtyId });
+  } });
+  const followBtn = el('button', { class: 'btn wide', type: 'button', text: t('panel.skier.follow') });
+  const followState = cached(followBtn);
+  const posFn = () => { const p = g.patrol?.patrollerInfo?.(id); return p ? { x: p.x, y: p.y, z: p.z } : null; };
+  followBtn.onclick = () => {
+    const cam = g.cameraCtl;
+    if (cam?.following) { cam.stopFollow?.(); return; }
+    if (posFn() && cam?.follow) cam.follow(posFn);
+  };
+  return {
+    title: p0.name ? t('patrol.pv.titleNamed', { name: p0.name }) : t('patrol.pv.title'),
+    nodes: [
+      el('div', { class: 'info-note', text: t('patrol.pv.note') }),
+      kvs([kBase, kTask, kRide, kMis]),
+      el('div', { class: 'btn-col' }, [injBtn, baseBtn, followBtn]),
+    ],
+    dispose() { if (g.cameraCtl?.following) g.cameraCtl.stopFollow?.(); },
+    update() {
+      const p = g.patrol?.patrollerInfo?.(id);
+      if (!p) return false;
+      kBase.set(bName(p.post));
+      const min = Math.max(1, waitMinutes(p.etaS));
+      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), min }));
+      kRide.set(t(`patrol.ride.${p.ride}`));
+      kMis.set(fmtNumber(p.missions));
+      injBtn.hidden = p.casualtyId < 0;
+      followState(g.cameraCtl?.following ? t('panel.skier.unfollow') : t('panel.skier.follow'));
+      return true;
+    },
+  };
 }
 
 function skierView(g, id) {

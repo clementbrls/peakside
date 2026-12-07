@@ -5,10 +5,10 @@
 // Movement follows the navigation graph (src/sim/graph.js). Rendering = two InstancedMeshes (upright / seated).
 import * as THREE from 'three';
 import {
-  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, TRAVEL, waitMinutes,
+  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, TRAVEL, PATROL, waitMinutes,
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
-import { dayLiftStats } from '../core/state.js';
+import { dayLiftStats, dayPatrolStats } from '../core/state.js';
 import { INF } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
@@ -18,8 +18,14 @@ const TAU = Math.PI * 2;
 
 // states
 const ST_ARRIVING = 0, ST_TICKET = 1, ST_RENTAL = 2, ST_LESSON = 3, ST_CHOOSE = 4, ST_WALK = 5, ST_QUEUE = 6,
-  ST_RIDE = 7, ST_SKI = 8, ST_EAT = 9, ST_LEAVING = 10, ST_GONE = 11, ST_STUCK = 12;
-const STATE_NAMES = ['arriving', 'ticket', 'rental', 'lesson', 'choose', 'walk', 'queue', 'ride', 'ski', 'eat', 'leaving', 'gone', 'stuck'];
+  ST_RIDE = 7, ST_SKI = 8, ST_EAT = 9, ST_LEAVING = 10, ST_GONE = 11, ST_STUCK = 12,
+  // ski patrol: lying on the piste / towed on a patroller's sled / limping down alone / in care (main station, welcome center)
+  ST_INJURED = 13, ST_CARRIED = 14, ST_LIMPING = 15, ST_CARE = 16,
+  // ski patrol: a lost skier on the patroller's snowmobile, driven back to the village
+  ST_ESCORT = 17;
+const STATE_NAMES = ['arriving', 'ticket', 'rental', 'lesson', 'choose', 'walk', 'queue', 'ride', 'ski', 'eat', 'leaving', 'gone', 'stuck',
+  'injured', 'carried', 'limping', 'care', 'escort'];
+export const SKIER_STATE = { INJURED: ST_INJURED, CARRIED: ST_CARRIED, LIMPING: ST_LIMPING, CARE: ST_CARE, STUCK: ST_STUCK, ESCORT: ST_ESCORT };
 // goals
 const G_NONE = 0, G_HOME = 1, G_FOOD = 2, G_CAFE = 3, G_RENTAL = 4, G_SCHOOL = 5;
 const GOAL_KIND = ['', 'home', 'food', 'cafe', 'rental', 'school'];
@@ -31,6 +37,7 @@ const SCALE = 2.0;                        // skiers are drawn ~1.8x oversized to
 const SEAT_DY = 0;                        // seated model origin = seat point returned by lifts.positionAt
 const QUEUE_SPEED = 3;                    // queue shuffle speed (m/s); patience & thresholds: QUEUE (config/balance.js)
 const MAX_STEP = 0.5;
+const RISK_PERIOD = 2;                     // s-sim between two refreshes of the per-piste injury risk
 
 // bright, saturated-pastel jackets: they must pop against white snow and dark firs
 const PALETTE = [
@@ -44,7 +51,7 @@ const EM_LOVE = 0, EM_HAPPY = 1, EM_ANGRY = 2, EM_COLD = 3, EM_HUNGRY = 4, EM_TI
 const EMOTE_NAMES = { love: EM_LOVE, happy: EM_HAPPY, angry: EM_ANGRY, cold: EM_COLD, hungry: EM_HUNGRY, tired: EM_TIRED, wow: EM_WOW };
 /** thought key -> emote */
 const EMOTE_FOR = {
-  greatView: EM_WOW, powder: EM_WOW,
+  greatView: EM_WOW, powder: EM_WOW, foundByPatrol: EM_HAPPY, lostAlone: EM_ANGRY,
   cheapTicket: EM_HAPPY, greatRun: EM_HAPPY, goodFood: EM_HAPPY, lessonDone: EM_HAPPY, sunny: EM_HAPPY, fun: EM_HAPPY,
   goodCafe: EM_LOVE, cozy: EM_LOVE, comfyLift: EM_LOVE, leavingHappy: EM_LOVE,
   longQueue: EM_ANGRY, tooHard: EM_ANGRY, noRental: EM_ANGRY, noSchool: EM_ANGRY, expensiveTicket: EM_ANGRY, expensiveFood: EM_ANGRY,
@@ -54,6 +61,8 @@ const EMOTE_FOR = {
   // lift model (LIFT_MODEL §5 step 7); wentElsewhere / switchedQueue: no bubble (neutral)
   newSector: EM_WOW, fastQueue: EM_WOW, lapping: EM_HAPPY, carpetPractice: EM_HAPPY,
   trapTop: EM_ANGRY, missedReturn: EM_ANGRY, homeRush: EM_TIRED,
+  // ski patrol
+  noPatrol: EM_ANGRY, limpedDown: EM_ANGRY, rescued: EM_HAPPY, patrolFast: EM_HAPPY, healed: EM_HAPPY,
   // riding a lift down: no bubble (neutral, positive line in the feed)
 };
 const NOISE_SPAN = CHOICE.NOISE[1] - CHOICE.NOISE[0];
@@ -118,6 +127,9 @@ class Agent {
     this.returning = false; this.missed = false; this.recentPistes.fill(0); this.rpI = 0;
     this.patience = 0; this.switchT = 0; this.perceived = 0; this.lapMood0 = 0; this.runLift = 0; this.rides = 0;
     this.qDown = false; this.downloads = 0; // in the line / on the ride DOWN of eLift (graph 'down' edge)
+    // ski patrol: piste + position of the injury, time waited, patroller on the way (-1), reachability by a post
+    // (0 unknown / 1 yes / -1 no, set by PatrolSystem), care building, bystander scan timer
+    this.injPiste = 0; this.injS = 0; this.injT = 0; this.rescuer = -1; this.lostT = 0; this.reach = 0; this.careBid = 0; this.scanT = 0;
   }
 }
 
@@ -150,6 +162,11 @@ export class SkierSystem {
     this._waitOf = (id, down) => { const r = this.game.lifts.getRuntime(id); return r ? (down ? r.downEma : r.waitEma) : 0; };
     this._hungerK = 1;
     this._plan = 1; this._noWay = false; this._tooFar = false; // plan factor of the last scored candidate (_scorePiste / _scoreLift), no way back
+    // ski patrol: skiers lying on a piste, waiting for a patroller (read by PatrolSystem); per-piste risk cache
+    this.injured = [];
+    this.injuryMul = 1;      // dev panel multiplier
+    this._risk = new Map();  // pisteId -> risk factor (snow, grooming, nets, storm, crowding), refreshed every RISK_PERIOD
+    this._riskT = 0;
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -203,7 +220,8 @@ export class SkierSystem {
     v.id = a.id; v.name = a.name; v.level = a.level; v.levelName = t(`skier.level.${a.level}`);
     v.mood = a.mood; v.hunger = clamp(a.hunger, 0, 1); v.cold = clamp(a.cold, 0, 1); v.fatigue = clamp(a.fatigue, 0, 1);
     v.budget = Math.max(0, Math.round(a.budget));
-    v.activity = t(`skier.activity.${this._activityKey(a)}`);
+    v.activity = t(`skier.activity.${this._activityKey(a)}`, { min: waitMinutes(a.injT) });
+    v.injured = a.state === ST_INJURED; v.waitMin = a.state === ST_INJURED ? waitMinutes(a.injT) : 0;
     v.x = a.x; v.y = a.y; v.z = a.z; v.pos.x = a.x; v.pos.y = a.y; v.pos.z = a.z;
     const out = [];
     for (const th of a.thoughts) out.push({ key: th.key, params: th.params, positive: th.positive, text: t(`skier.thought.${th.key}`, th.params) });
@@ -444,6 +462,8 @@ export class SkierSystem {
       // virtual visitors going home
       const vl = this.virtualLeave;
       for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
+      this._riskT -= simDt;
+      if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); }
       for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
     } else if (simDt > 0) {
       this.simClock += simDt;
@@ -481,6 +501,12 @@ export class SkierSystem {
       case ST_RIDE: this._stepRide(a, dt); break;
       case ST_SKI: this._stepSki(a, dt); break;
       case ST_STUCK: this._stepStuck(a, dt); break;
+      case ST_INJURED: this._stepInjured(a, dt); break;
+      case ST_LIMPING: this._stepLimping(a, dt); break;
+      case ST_CARE:
+        a.timer -= dt;
+        if (a.timer <= 0) this._healed(a);
+        break;
       case ST_RENTAL: case ST_LESSON: case ST_EAT:
         a.timer -= dt;
         if (a.timer <= 0) {
@@ -514,6 +540,18 @@ export class SkierSystem {
   }
 
   _stepStuck(a, dt) {
+    if (a.stuckMode === 4) {   // lost off-piste (or a patroller is coming): waits on the spot, "?" bubble
+      a.lostT += dt;
+      a.anim += dt * 2; a.pitch = 0; a.roll = Math.sin(a.anim) * 0.05;
+      if (a.rescuer < 0 && a.lostT >= PATROL.LOST_WAIT) {   // nobody came: walks back to the village alone
+        const gr = this.game.graph, hn = gr.nodes[gr.nearestHome(a.x, a.z)];
+        a.tx = hn ? hn.x : a.x; a.tz = hn ? hn.z : a.z;
+        a.stuckMode = 3;
+        this._think(a, 'lostAlone', false);
+        this._note(a, 'complaints', 'lostAlone');
+      }
+      return;
+    }
     const dx = a.tx - a.x, dz = a.tz - a.z;
     const d = Math.hypot(dx, dz);
     const step = (a.stuckMode === 2 ? SKIER.WALK_SPEED : SKIER.STUCK_WALK_SPEED) * TRAVEL.WALK_SPEED_SCALE * dt;
@@ -751,6 +789,12 @@ export class SkierSystem {
     a.v += (vt - a.v) * Math.min(1, dt * 1.4);
     const ds = a.v * dt;
     a.s += ds;
+    const risk = this._risk.get(a.ePiste);
+    if (risk !== undefined && g.rng() < this._injuryChance(a, risk) * dt) {
+      a.s = Math.min(a.s, a.es1 - 0.5);
+      this.injure(a);
+      return;
+    }
     a.phase += TAU * ds / a.wl;
     if (a.s >= a.es1) { this._finishRun(a); return; }
     pistes.sampleAt(a.ePiste, a.s, _tmp, _dir);
@@ -1306,10 +1350,10 @@ export class SkierSystem {
       this._think(a, 'stuck', false);
       this._note(a, 'complaints', 'stuck');
     }
-    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false;
+    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.injPiste = 0;
     a.stuckTries++;
     let rn = a.stuckTries <= 2 ? this._recoveryNode(a) : -1;
-    a.stuckMode = 1; a.stuckNode = rn;
+    a.stuckMode = 1; a.stuckNode = rn; a.rescuer = -1;
     if (rn >= 0) { const n = gr.nodes[rn]; a.tx = n.x; a.tz = n.z; }
     else {
       const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
@@ -1502,12 +1546,278 @@ export class SkierSystem {
     this._resolveArrival(a);
   }
 
+  // ------------------------------------------------------------------ ski patrol (injuries; rescue by src/sim/patrol.js)
+  /** the ski patrol is unlocked (PATROL.UNLOCK_STARS, or sandbox): skiers can get injured from then on */
+  /**
+   * Live casualties for the station panel, most urgent first: injured with nobody coming (longest wait first), then
+   * with a patroller (coming / first aid), on the sled, limping down alone.
+   * @returns {Array<{id:number, name:string, piste:string, status:'waiting'|'coming'|'firstAid'|'towing'|'limping', min:number, x:number, z:number}>}
+   */
+  casualties() {
+    const out = [];
+    const pat = this.game.patrol;
+    for (const a of this.agents) {
+      if (!a.active) continue;
+      let status = '', min = 0;
+      if (a.state === ST_INJURED) {
+        if (a.rescuer < 0) { status = 'waiting'; min = waitMinutes(a.injT); }
+        else {
+          const pi = pat?.patrollerInfo?.(a.rescuer);
+          if (pi && pi.task === 'firstAid') status = 'firstAid';
+          else { status = 'coming'; min = Math.max(1, waitMinutes(pi ? pi.etaS : 0)); }
+        }
+      } else if (a.state === ST_STUCK && (a.stuckMode === 4 || a.rescuer >= 0)) {
+        if (a.rescuer < 0) { status = 'lost'; min = waitMinutes(a.lostT); }
+        else { const pi = pat?.patrollerInfo?.(a.rescuer); status = 'lostComing'; min = Math.max(1, waitMinutes(pi ? pi.etaS : 0)); }
+      } else if (a.state === ST_ESCORT) status = 'escort';
+      else if (a.state === ST_CARRIED) status = 'towing';
+      else if (a.state === ST_LIMPING) status = 'limping';
+      else continue;
+      out.push({ id: a.id, name: a.name, piste: this._pisteName(a.injPiste), status, min, x: a.x, z: a.z, w: a.state === ST_STUCK ? a.lostT : a.injT });
+    }
+    const rank = { waiting: 0, lost: 1, coming: 2, lostComing: 3, firstAid: 4, towing: 5, escort: 6, limping: 7 };
+    out.sort((p, q) => rank[p.status] - rank[q.status] || q.w - p.w);
+    return out;
+  }
+
+  /**
+   * Ski patrol event: a skiing skier gets lost off-piste (30-45 m to the side of where he is), waits there with a "?"
+   * for a patroller (stuckMode 4); after PATROL.LOST_WAIT with nobody coming he walks back alone (stuckMode 3).
+   * Picks a random skier on a piste when `a` is not given. @returns {number} the skier id, or 0
+   */
+  loseSkier(a) {
+    const g = this.game;
+    if (!a) {
+      const pool = [];
+      for (const b of this.agents) if (b.active && b.state === ST_SKI && b.vis) pool.push(b);
+      if (!pool.length) return 0;
+      a = pool[(g.rng() * pool.length) | 0];
+    }
+    if (!a.active || a.state !== ST_SKI) return 0;
+    const side = g.rng() < 0.5 ? -1 : 1, d = 30 + g.rng() * 15;
+    let x = a.x + Math.cos(a.yaw) * d * side, z = a.z - Math.sin(a.yaw) * d * side;
+    if (!g.terrain.isInside(x, z, 20)) { x = a.x - Math.cos(a.yaw) * d * side; z = a.z + Math.sin(a.yaw) * d * side; }
+    if (!g.terrain.isInside(x, z, 20)) return 0;
+    a.injS = a.s;   // where on the piste he left it (the patrol comes along this piste)
+    a.x = x; a.z = z; a.y = g.terrain.heightAt(x, z);
+    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.v = 0;
+    a.state = ST_STUCK; a.stuckMode = 4; a.lostT = 0; a.rescuer = -1; a.injPiste = a.ePiste;
+    a.mood = clamp(a.mood + PATROL.MOOD_LOST, 0, 100);
+    const st = dayPatrolStats(g.state);
+    st.lost = (st.lost || 0) + 1;
+    this._think(a, 'lostOffPiste', false, { name: this._pisteName(a.injPiste) });
+    g.events.emit('patrol:lost', { id: a.id, x, z });
+    return a.id;
+  }
+
+  /** PatrolSystem: the patroller reached a lost skier: onto the snowmobile (hidden, drawn by the patrol) */
+  escortPickUp(a) {
+    if (!a.active || a.state !== ST_STUCK) return false;
+    a.state = ST_ESCORT; a.vis = false;
+    return true;
+  }
+
+  /** PatrolSystem: the lost skier is back at the village: relieved, then goes home */
+  escortDone(a) {
+    if (!a.active || a.state !== ST_ESCORT) return;
+    const st = dayPatrolStats(this.game.state);
+    st.found = (st.found || 0) + 1;
+    a.mood = clamp(a.mood + PATROL.MOOD_FOUND, 0, 100);
+    a.vis = true;
+    this._think(a, 'foundByPatrol', true);
+    this._note(a, 'compliments', 'foundByPatrol');
+    a.state = ST_LEAVING;   // _despawn must not call the patrol back
+    this._despawn(a, true);
+  }
+
+  patrolUnlocked() {
+    const s = this.game.state;
+    return !!s.sandbox || (s.stars | 0) >= PATROL.UNLOCK_STARS;
+  }
+
+  /** jacket colour of a skier (THREE.Color, shared: do not modify) */
+  colorOf(a) { return PALETTE[a.color] || PALETTE[0]; }
+
+  /** per-piste risk factor (snow quality, grooming, safety nets, storm, crowding), refreshed every RISK_PERIOD */
+  _refreshRisk() {
+    const g = this.game, P = PATROL, R = this._risk;
+    R.clear();
+    if (!this.patrolUnlocked()) return; // no injuries before the ski patrol is unlocked (empty map = no roll in _stepSki)
+    const storm = g.weather?.isStorm?.() ? P.RISK_STORM : 1;
+    const crowd = this._crowd || (this._crowd = new Map());
+    crowd.clear();
+    for (const a of this.agents) if (a.active && a.state === ST_SKI) crowd.set(a.ePiste, (crowd.get(a.ePiste) || 0) + 1);
+    for (const p of g.state.pistes) {
+      const q = p.quality == null ? 1 : p.quality;
+      let r = storm;
+      if (q < 1) r *= 1 + (P.RISK_POOR_SNOW - 1) * clamp((1 - q) / 0.5, 0, 1);
+      if (p.groom === false) r *= P.RISK_UNGROOMED;
+      if (p.safetyNets) r *= P.NETS_FACTOR;
+      const rt = g.pistes.getRuntime(p.id);
+      const n = crowd.get(p.id) || 0;
+      if (rt && n > 1) r *= 1 + Math.min(1, P.RISK_CROWD * n / Math.max(1, rt.length / 100));
+      R.set(p.id, r);
+    }
+  }
+
+  /** injury chance per second for a skier on its current piste (`pisteRisk` from _refreshRisk) */
+  _injuryChance(a, pisteRisk) {
+    const P = PATROL;
+    let r = P.INJURY_RATE * this.injuryMul * pisteRisk;
+    if (FIT[a.level][a.eDiff] < 0) r *= P.RISK_MISMATCH;
+    if (a.fatigue > 0.5) r *= 1 + (P.RISK_TIRED - 1) * clamp((a.fatigue - 0.5) / 0.5, 0, 1);
+    return r;
+  }
+
+  /** current risk factor of a piste (1 = baseline), for the info panel's safety line */
+  pisteRisk(id) { return this._risk.get(id) ?? 1; }
+
+  /** a skier falls and stays on the piste: waits for the patrol (or limps down alone) */
+  injure(a) {
+    const g = this.game;
+    if (!a.active || a.state !== ST_SKI) return false;
+    a.state = ST_INJURED;
+    a.injPiste = a.ePiste; a.injS = a.s; a.injT = 0; a.rescuer = -1; a.reach = 0; a.scanT = 0;
+    a.v = 0; a.vis = true; a.sit = false;
+    a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25;
+    a.mood = clamp(a.mood + PATROL.MOOD_INJURED, 0, 100);
+    this.injured.push(a);
+    const st = dayPatrolStats(g.state);
+    st.injuries++;
+    st.byPiste[a.injPiste] = (st.byPiste[a.injPiste] || 0) + 1;
+    this._think(a, 'injured', false, { name: this._pisteName(a.injPiste) });
+    g.events.emit('patrol:injury', { id: a.id, pisteId: a.injPiste, x: a.x, z: a.z });
+    return true;
+  }
+
+  _unlistInjured(a) {
+    const L = this.injured, i = L.indexOf(a);
+    if (i >= 0) { L[i] = L[L.length - 1]; L.pop(); }
+  }
+
+  _stepInjured(a, dt) {
+    a.injT += dt;
+    a.scanT -= dt;
+    if (a.scanT > 0) return;
+    a.scanT = 1;
+    const g = this.game;
+    if (!g.pistes.getRuntime(a.injPiste)) { if (a.rescuer < 0) this.limpDown(a); return; }
+    if (a.rescuer < 0) {
+      const noPatrol = !g.patrol || a.reach < 0;
+      if (a.injT >= PATROL.MAX_WAIT || (noPatrol && a.injT >= PATROL.UNREACHABLE_WAIT)) { this.limpDown(a); return; }
+    }
+    if (a.injT >= PATROL.SLOW_WAIT) this._bystanders(a);
+  }
+
+  /** skiers passing by a casualty left waiting (or limping down) complain about the lack of ski patrol */
+  _bystanders(a) {
+    const R2 = PATROL.BYSTANDER_R * PATROL.BYSTANDER_R;
+    for (const b of this.agents) {
+      if (!b.active || !b.vis || b === a || b.state >= ST_INJURED || b.said.has('noPatrolSeen')) continue;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      if (dx * dx + dz * dz > R2) continue;
+      b.mood = clamp(b.mood + PATROL.MOOD_NO_PATROL, 0, 100);
+      b.said.add('noPatrolSeen'); // once per skier and day
+      this._think(b, 'noPatrol', false, { name: this._pisteName(a.injPiste) });
+      this._note(b, 'complaints', 'noPatrol:' + a.injPiste);
+    }
+  }
+
+  /** nobody came (or nobody can come): the skier limps down to the nearest village and leaves */
+  limpDown(a) {
+    const g = this.game, gr = g.graph;
+    if (a.state === ST_INJURED) this._unlistInjured(a);
+    if (a.rescuer >= 0) g.patrol?.onCasualtyGone?.(a);
+    a.rescuer = -1;
+    a.state = ST_LIMPING; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
+    a.pitch = 0.15; a.roll = 0;
+    const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
+    a.tx = hn ? hn.x : a.x; a.tz = hn ? hn.z : a.z;
+    a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);
+    const st = dayPatrolStats(g.state);
+    st.limped++;
+    st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
+    this._think(a, 'limpedDown', false, { name: this._pisteName(a.injPiste) });
+    this._note(a, 'complaints', 'injuryWait:' + a.injPiste);
+    this._bystanders(a);
+    g.events.emit('patrol:limp', { id: a.id, pisteId: a.injPiste });
+  }
+
+  _stepLimping(a, dt) {
+    const dx = a.tx - a.x, dz = a.tz - a.z;
+    const d = Math.hypot(dx, dz);
+    const step = PATROL.LIMP_SPEED * TRAVEL.WALK_SPEED_SCALE * dt;
+    a.anim += dt * 4;
+    if (d <= Math.max(step, 4)) { this._despawn(a, true); return; }
+    a.x += dx / d * step; a.z += dz / d * step;
+    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.08;
+    a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 4));
+    a.roll = Math.sin(a.anim) * 0.16; a.pitch = 0.15;
+    a.scanT -= dt;
+    if (a.scanT <= 0) { a.scanT = 2; this._bystanders(a); }
+  }
+
+  /** PatrolSystem: a patroller is on the way (pid) or gave up (-1) */
+  assignRescuer(a, pid) { if (a.active && a.state === ST_INJURED) a.rescuer = pid; }
+
+  /** PatrolSystem: first aid done, the skier goes onto the sled (hidden; the patrol draws it) */
+  pickUp(a) {
+    const g = this.game;
+    if (!a.active || a.state !== ST_INJURED) return false;
+    this._unlistInjured(a);
+    const st = dayPatrolStats(g.state);
+    st.rescued++; st.respSum += a.injT;
+    if (a.injT >= PATROL.SLOW_WAIT) st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
+    a.state = ST_CARRIED; a.vis = false;
+    if (a.injT < PATROL.SLOW_WAIT * 0.5) {
+      a.mood = clamp(a.mood + PATROL.MOOD_FAST, 0, 100);
+      this._think(a, 'patrolFast', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
+      this._note(a, 'compliments', 'patrolFast');
+    } else this._think(a, 'rescued', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
+    return true;
+  }
+
+  /** PatrolSystem: the casualty is handed over to a care building (bid) for `healMin` game minutes */
+  deliver(a, bid, healMin) {
+    if (!a.active || a.state !== ST_CARRIED) return false;
+    a.state = ST_CARE; a.careBid = bid; a.vis = false; a.inside = false;
+    a.timer = healMin / MIN_PER_S;
+    return true;
+  }
+
+  /** care done: some go back skiing (light injury), most go home */
+  _healed(a) {
+    const g = this.game, gr = g.graph;
+    const bid = a.careBid;
+    g.patrol?.onHealed?.(a, bid);
+    a.state = ST_LEAVING; // out of care: the bed is already freed (despawn must not free it again)
+    dayPatrolStats(g.state).healed++;
+    const main = g.buildings.get(bid)?.type !== 'home';
+    if (main && g.rng() < PATROL.BACK_TO_SKI && !a.leaving) {
+      let n = gr.buildingNode(bid);
+      if (n < 0) n = gr.nearestNode(a.x, a.z, 200);
+      if (n >= 0) {
+        const nd = gr.nodes[n];
+        a.node = n; a.x = nd.x; a.z = nd.z; a.y = g.terrain.heightAt(nd.x, nd.z);
+        a.state = ST_CHOOSE; a.timer = 0.5; a.goal = G_NONE; a.vis = true; a.pitch = 0; a.roll = 0;
+        a.fatigue = Math.max(a.fatigue, 0.6);
+        a.mood = clamp(a.mood + PATROL.MOOD_HEALED, 0, 100);
+        this._think(a, 'healed', true);
+        return;
+      }
+    }
+    a.mood = clamp(a.mood + (main ? PATROL.MOOD_HEALED : PATROL.MOOD_HEALED_HOME), 0, 100);
+    this._despawn(a, true);
+  }
+
   // ------------------------------------------------------------------ misc
   _despawn(a, count) {
     const g = this.game;
     if (!a.active) return;
     if (a.state === ST_QUEUE && a.eLift) { if (a.qDown) g.lifts.dequeueDown(a.eLift, a); else g.lifts.dequeue(a.eLift, a); }
     if (a.inside) { g.buildings.leave(a.bid); a.inside = false; }
+    if (a.state === ST_INJURED) this._unlistInjured(a);
+    if (a.state === ST_CARRIED || a.state === ST_CARE || a.state === ST_ESCORT || ((a.state === ST_INJURED || a.state === ST_STUCK) && a.rescuer >= 0)) g.patrol?.onCasualtyGone?.(a);
     if (count) {
       const today = g.state.stats.today;
       today.moodSum += a.mood; today.moodCount++;
@@ -1570,6 +1880,8 @@ export class SkierSystem {
     for (const a of this.agents) {
       if (!a.active) continue;
       a.leaving = true;
+      if (a.state === ST_INJURED && a.rescuer < 0) { this.limpDown(a); continue; }
+      if (a.state === ST_STUCK && a.stuckMode === 4 && a.rescuer < 0) a.lostT = PATROL.LOST_WAIT;   // walks back at closing
       if (a.state === ST_QUEUE && !a.qDown) { // the line for riding down keeps boarding (last descent)
         lifts.dequeue(a.eLift, a);
         this._backToNode(a);
@@ -1596,7 +1908,8 @@ export class SkierSystem {
   }
 
   _activityKey(a) {
-    if (a.state === ST_STUCK) return a.stuckMode === 2 ? 'leaving' : 'stuck';
+    if (a.state >= ST_INJURED) return STATE_NAMES[a.state];
+    if (a.state === ST_STUCK) return a.stuckMode === 2 ? 'leaving' : a.stuckMode === 4 ? (a.rescuer >= 0 ? 'lostComing' : 'lostWaiting') : 'stuck';
     if (a.state === ST_RENTAL) return 'rental';
     if (a.state === ST_LESSON) return 'lesson';
     if (a.state === ST_EAT) return 'eat';
@@ -1682,6 +1995,8 @@ export class SkierSystem {
       if (a.state === ST_STUCK && a.stuckMode !== 2) {
         e = EM_LOST;
         bob = Math.sin(now * 4 + a.id) * 0.25 * size0 * 0.3;
+      } else if (a.state === ST_INJURED || a.state === ST_LIMPING) {
+        continue;   // marked by the red-cross problem icon (entities/problemIcons.js) instead
       } else if (a.emote >= 0) {
         const left = a.emoteUntil - now;
         if (left <= 0) { a.emote = -1; continue; }
@@ -1885,7 +2200,7 @@ function rgb(hex) {
 
 /** chunky flat-colored low-poly skier (~110 tris). aMask = 1 for the parts tinted by the per-instance jacket color.
  *  Dark trousers/helmet/gloves contrast with the bright jacket so the figure reads against the snow. */
-function buildSkierGeometry(seated) {
+export function buildSkierGeometry(seated) {
   const pos = [], col = [], mask = [];
   const tri = (a, b, c, color, m) => {
     const k = rgb(color);

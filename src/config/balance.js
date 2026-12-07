@@ -89,7 +89,8 @@ export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost 
 
 // Buildings. capacity = simultaneous customers; service = seconds inside.
 export const BUILDINGS = {
-  home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true },
+  // the welcome centre is also a basic medical centre (ski patrol, see PATROL): few beds, slow care
+  home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true, careBeds: 2, healMin: 120 },
   cafe:       { cost: 10000,  upkeep: 100,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
   restaurant: { cost: 40000,  upkeep: 350,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
   summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
@@ -99,13 +100,58 @@ export const BUILDINGS = {
   // a home node for the sim like a village (arrivals, ways home); `arrivals` = arrival weight vs a village (1);
   // `spaces` = parking bays (shown in the info).
   parking:    { cost: 25000,  upkeep: 150,  w: 24, d: 16, stars: 0, base: true, arrivals: 0.8, spaces: 120, road: 45 },
+  // Ski patrol (see PATROL): posts send patrollers along the pistes to injured skiers; the main station heals them.
+  // Posts unlock at PATROL.UNLOCK_STARS (skiers only get injured from then on: src/sim/skiers.js patrolUnlocked); the
+  // main station one star later (the welcome center heals until then). PATROL.CENTER_FROM_STARS must stay above it.
+  patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 2, patrollers: 2 },
+  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
   hotel:      { cost: 0, upkeep: 0, w: 20, d: 16, stars: 2, beds: 80,  investor: true, guestMood: 4 },
   palace:     { cost: 0, upkeep: 0, w: 26, d: 20, stars: 4, beds: 140, investor: true, guestMood: 8 },
 };
-export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'parking']; // parking: maps with a road only
+export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'patrolPost', 'patrolCenter', 'parking']; // parking: maps with a road only
+// Ski patrol (src/sim/patrol.js + injuries in src/sim/skiers.js). Times in sim seconds unless named *_MIN (game minutes).
+export const PATROL = {
+  UNLOCK_STARS: 2,          // the ski patrol unlocks (buildings) and skiers start getting injured at this star count
+  INJURY_RATE: 6e-5,        // injury chance per second of skiing, before risk factors (~1 injury per 400 runs)
+  RISK_MISMATCH: 4,         // piste too hard for the skier's level (FIT < 0)
+  RISK_POOR_SNOW: 2,        // snow quality below 0.5 (scaled in between)
+  RISK_UNGROOMED: 1.3,
+  RISK_STORM: 1.5,
+  RISK_TIRED: 1.6,          // at full fatigue (scaled from half fatigue)
+  RISK_CROWD: 0.08,         // + per skier within CROWD_R (capped at x2)
+  CROWD_R: 15,
+  NETS_FACTOR: 0.5,         // safety nets on a piste: injury rate x this
+  NETS_COST_PER_M: 25,      // one-time install (per metre of piste)
+  NETS_UPKEEP_PER_M: 0.15,  // per night (booked with grooming: piste maintenance)
+  NETS_MIN_SLOPE: 0.3,      // nets are drawn where the piste is at least this steep (else on its steepest third)
+  SPEED_DOWN: 14,           // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
+  SPEED_UP: 6,              // ... going up it (snowmobile)
+  SPEED_FLAT: 9,            // ... on walk links / patrol links
+  LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
+  LIFT_TOP_R: 40, LIFT_TOP_SPEED: 1.25,   // a patrol base within this of a lift top station: its patrollers are 25 % faster
+  // lost skiers (patrol missions): some afternoons a skier gets lost off-piste and waits for a patroller to drive him back
+  LOST_CHANCE: 0.5,                         // chance of a lost skier on a given day (a second one: half of it again)
+  LOST_FROM_MIN: 13 * 60, LOST_TO_MIN: 16 * 60 + 30,   // when (clock minutes)
+  LOST_WAIT: 60,                            // s waiting before walking back alone (complaint)
+  MOOD_LOST: -10, MOOD_FOUND: 14,           // getting lost / found and driven back by the patrol (net positive)
+  STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
+  UPKEEP_PER_PATROLLER: 100,     // per day, for each patroller above or below the building's default team
+  LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
+  FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
+  HANDOVER: 2,              // s at the door of the care building
+  MAX_WAIT: 120,            // s an injured skier waits for a patroller before limping down alone (~5 game hours)
+  UNREACHABLE_WAIT: 20,      // s before limping down when no post can reach the piste at all
+  SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
+  BYSTANDER_R: 25,          // m
+  LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
+  BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
+  MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
+  CENTER_FROM_STARS: 4,     // (> the station's own unlock, 3★) from this star on, the resort needs an open, connected main patrol station
+  COVER_BANDS_MIN: [5, 10, 17], // coverage overlay bands in displayed minutes (waitMinutes): green / yellow / orange / red beyond
+};
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
 // Connection rule (see docs/ARCHITECTURE.md "Amendment: connection rule"): skiers walk between any two network points
@@ -184,6 +230,21 @@ export const CHOICE = {
   LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
 };
 /** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
+/** patrollers of a patrol building: the player's choice (b.patrollers) or the type's default team */
+export function staffOf(b) {
+  const def = BUILDINGS[b.type];
+  if (!def || !def.patrollers) return 0;
+  const n = b.patrollers ?? def.patrollers;
+  return Math.max(PATROL.STAFF_MIN, Math.min(PATROL.STAFF_MAX, n | 0));
+}
+
+/** daily upkeep of a building when open (patrol buildings: + / - PATROL.UPKEEP_PER_PATROLLER per patroller vs the default) */
+export function buildingUpkeep(b) {
+  const def = BUILDINGS[b.type];
+  if (!def) return 0;
+  return (def.upkeep || 0) + (def.patrollers ? (staffOf(b) - def.patrollers) * PATROL.UPKEEP_PER_PATROLLER : 0);
+}
+
 export function waitMinutes(s) { return Math.max(0, Math.round((s || 0) * QUEUE.DISPLAY_MIN_PER_S)); }
 
 // Fit of a piste difficulty (0 green..3 black) for a skier level (0..3). Used for choice weights and mood.
@@ -323,6 +384,10 @@ export const MISSIONS = [
   { id: 'visitors2', reward: 40000 },   // map.missionVisitors[1]
   { id: 'repayLoan', reward: 10000 },
   { id: 'stars2', reward: 30000 },
+  // ski patrol (unlocked at PATROL.UNLOCK_STARS = 2 stars)
+  { id: 'patrolPost', reward: 8000 },   // a patrol post linked to the network
+  { id: 'healed20', reward: 15000 },    // 20 injured skiers healed (all-time)
+  { id: 'noLimp5', reward: 20000 },     // 5 days in a row with injuries but nobody limping down alone
   { id: 'stars3', reward: 60000 },
   { id: 'stars4', reward: 120000 },
   { id: 'stars5', reward: 0 },

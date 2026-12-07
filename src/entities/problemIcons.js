@@ -1,17 +1,20 @@
 // Problem icons: small pastel billboard icons floating above lifts with a long queue (red clock), pistes with poor
 // or no snow (snowflake with a slash) and buildings that are full (people). They are clickable in the select tool
-// (selects the entity -> info panel). Pistes / lifts that are not connected are handled by networkMarkers.js.
+// (selects the entity -> info panel). Injured skiers who need attention get a red cross (gone as soon as a patroller
+// is on the way); skiers limping down alone get the cross too. Care buildings (welcome center, main patrol station)
+// with every bed taken and casualties queuing get a bed icon. Pistes / lifts that are not connected are handled by networkMarkers.js.
 // Created by ui/thoughtFeed.js: `new ProblemIcons(game)`, `update()` a few times per second, `dispose()`.
 // Icons keep a constant size on screen (sizeAttenuation = false); the pool is reused, no per-frame work at all.
 import * as THREE from 'three';
 import { PISTE, QUEUE, CHOICE } from '../config/balance.js';
+import { SKIER_STATE } from '../sim/skiers.js';
 
 const QUEUE_ON = QUEUE.ICON_ON;     // estimated wait (sim seconds) from which a lift gets the clock
 const QUEUE_OFF = QUEUE.ICON_OFF;   // ... and below which it goes away again (hysteresis)
 const SHUTTLE_FROM = 900;          // 15:00: the shuttle icon may appear over the lift that caused missed returns
 const FULL_ON = 0.85, FULL_OFF = 0.6;   // smoothed occupancy ratio of a building
 const ICON_SCALE = 0.05;      // ~5% of the screen height
-const LIFT_UP = 16, PISTE_UP = 12, BUILDING_UP = 15;   // m above the ground
+const LIFT_UP = 16, PISTE_UP = 12, BUILDING_UP = 15, SKIER_UP = 5;   // m above the ground
 
 const _v = new THREE.Vector3();
 
@@ -48,7 +51,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -63,6 +66,20 @@ function drawIcon(kind) {
       c.fillStyle = '#fff'; c.font = '900 30px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('!', C + 40, C - 39);
     }
+  } else if (kind === 'lost') {   // a question mark: skier lost off-piste, nobody coming yet
+    c.font = '900 72px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('?', C, C + 4);
+  } else if (kind === 'careFull') {   // a bed with a small cross: no free care bed, casualties waiting
+    c.lineWidth = 7;
+    c.beginPath(); c.moveTo(C - 34, C - 18); c.lineTo(C - 34, C + 26); c.stroke();              // headboard
+    c.beginPath(); c.moveTo(C - 34, C + 12); c.lineTo(C + 34, C + 12); c.lineTo(C + 34, C + 26); c.stroke(); // frame
+    c.beginPath(); c.roundRect(C - 26, C - 4, 60, 12, 4); c.fill();                               // mattress
+    c.beginPath(); c.arc(C - 18, C - 12, 7, 0, Math.PI * 2); c.fill();                           // pillow / head
+    c.beginPath(); c.roundRect(C + 4, C - 34, 8, 22, 2); c.fill();                               // cross
+    c.beginPath(); c.roundRect(C - 3, C - 27, 22, 8, 2); c.fill();
+  } else if (kind === 'hurt') {   // red cross: injured skier nobody is helping
+    c.beginPath(); c.roundRect(C - 11, C - 32, 22, 64, 4); c.fill();
+    c.beginPath(); c.roundRect(C - 32, C - 11, 64, 22, 4); c.fill();
   } else if (kind === 'shuttle') {   // little bus: skiers who missed the last lift home
     c.lineWidth = 7;
     c.beginPath(); c.roundRect(C - 34, C - 22, 68, 36, 9); c.stroke();
@@ -96,7 +113,7 @@ export class ProblemIcons {
     this.group.name = 'problemIcons';
     game.scene.add(this.group);
     this.mats = {};
-    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full']) {
+    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull', 'lost']) {
       const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
       this.mats[k] = m;
     }
@@ -180,6 +197,26 @@ export class ProblemIcons {
       f.ema += (rt.occupancy / rt.capacity - f.ema) * 0.35;
       if (f.on ? f.ema < FULL_OFF : f.ema >= FULL_ON) f.on = !f.on;
       if (f.on) this._put('full', 'building', b.id, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
+    }
+    // care buildings: every bed taken and casualties queuing
+    if (g.patrol?.cares) {
+      for (const c of g.patrol.cares.values()) {
+        if (c.used < c.beds || !c.queue.length) continue;
+        const b = g.buildings?.get?.(c.bid);
+        if (b) this._put('careFull', 'building', c.bid, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
+      }
+    }
+    // skiers: injured on a piste with no patroller assigned yet, or limping down alone
+    const sk = g.skiers;
+    if (sk?.injured) {
+      for (const a of sk.injured) {
+        if (!a.active || a.state !== SKIER_STATE.INJURED || a.rescuer >= 0) continue;
+        this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
+      }
+      for (const a of sk.agents) {
+        if (a.active && a.state === SKIER_STATE.STUCK && a.stuckMode === 4 && a.rescuer < 0) this._put('lost', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
+        if (a.active && a.state === SKIER_STATE.LIMPING) this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
+      }
     }
     for (let i = this.active; i < this.pool.length; i++) this.pool[i].visible = false;
   }
