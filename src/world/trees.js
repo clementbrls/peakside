@@ -16,10 +16,14 @@ const TREE_RADIUS = 1.5;   // collision margin used by removal tests
 // generation gets its clearings rebuilt from its pistes / lifts / buildings (state.removedTrees is index-based).
 // 2: treeline relative to the relief (dense low, none on summits / crests).
 // 3: dense forest cores low on the mountain (extra candidates inside the forest masses).
-const TREE_GEN = 3;
+// 4: real-terrain maps: forest by REAL altitude (map.treeAlt), denser, cores in most of the low forest.
+const TREE_GEN = 4;
 const DENSE_SPACING = 5;   // target spacing (m) of the firs inside a low forest core
 const DENSE_EXTRA = 6;     // max extra candidates per grid cell in a core (big maps have a coarse grid)
 const DENSE_FILL = 0.85;   // acceptance of an extra candidate (x forest density x core strength)
+// instance budget (high quality): past it a random share of the firs is not drawn (the forest floor tint still counts
+// them all, so a thinned forest keeps its dark mass); low / medium quality draw their usual share of the budget
+const MAX_DRAWN = 50000;
 
 const COL = {
   trunk: new THREE.Color('#7a5a48'),
@@ -115,6 +119,7 @@ export class Trees {
     }
     st.treeGen = TREE_GEN;
     this._refresh();
+    this._forestMask();
   }
 
   rebuildFromState() {
@@ -146,6 +151,10 @@ export class Trees {
     const treeline = map.treeline ?? 0.58;
     const spacing = map.treeSpacing ?? SPACING; // bigger maps use a coarser grid (instance budget)
     const cover = map.forestCover ?? 0; // raises the forest-mass threshold: fewer, still dense forests
+    const TA = map.treeAlt || null;     // real-terrain maps: forest limits in game y (src/world/procgen.js)
+    const coreShare = map.forestCores ?? 0.5; // share of the low forest that gets a dense core
+    // forest-mass noise: frequency of the masses, weight of the small clearings (real maps: km-wide masses)
+    const FN = { f: 0.0045, w: 0.4, ...(map.forestNoise || {}) };
     const xs = [], zs = [], ys = [], scl = [], rot = [], variant = [], rank = [];
     const homes = getHomes(map); // every base area gets a tree-free village and open meadows around it
     const out = { d: 0, a: 0, h: 0 };
@@ -164,12 +173,17 @@ export class Trees {
       if (terrain.onRoad && terrain.onRoad(x, z, true)) return out; // road corridor (procedural map) is cleared
       if (terrain.glacierAt && terrain.glacierAt(x, z) > 0.15) return out; // nor on glaciers
       // forest masses (large scale) broken by clearings; partial density at the edges makes glades
-      const f = fbm(noise, x * 0.0045, z * 0.0045, 3) + 0.4 * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
+      const f = fbm(noise, x * FN.f, z * FN.f, 3) + FN.w * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
       const a = (h - minH) / (maxH - minH); // 0 = valley floor, 1 = highest summit
-      const low = 1 - sm(0.12, 0.45, a);      // the lower third: near-continuous forest, few clearings
+      // near-continuous forest low down, few clearings: the lower third of the relief, or (real-terrain maps) up to
+      // ~400 m under the real tree limit
+      const low = TA ? 1 - sm(TA.dense, TA.full, h) : 1 - sm(0.12, 0.45, a);
       const thr = cover - 0.2 * low;
       let d = sm(-0.08 + thr, 0.28 + thr, f);
-      d *= 1 - sm(treeline - 0.3, treeline, a); // thins out above ~1/3 of the relief, none above the treeline
+      // thins out above ~1/3 of the relief, none above the treeline (real maps: open forest up to the real tree limit,
+      // scattered firs ~100 m above, out.a = 0 below the dense limit for the forest cores)
+      if (TA) d *= 1 - 0.85 * sm(TA.full, TA.top - (TA.top - TA.full) * 0.25, h) - 0.15 * sm(TA.full, TA.top, h);
+      else d *= 1 - sm(treeline - 0.3, treeline, a);
       if (d > 0) {
         // crests and secondary summits stay bare too: height above the mean of the surroundings (~90 m away)
         const R = 90;
@@ -179,7 +193,7 @@ export class Trees {
       d *= sm(9, 30, edge);
       d *= 1 - sm(0.5, 0.85, slope) * 0.9;
       d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
-      out.d = d; out.a = a; out.h = h;
+      out.d = d; out.a = TA ? sm(TA.dense, TA.full, h) * 0.5 : a; out.h = h;
       return out;
     };
     const push = (x, z, h, sR, vR, rR, qR) => {
@@ -208,7 +222,8 @@ export class Trees {
         if (!extraN || d0 < 0.7) continue;
         // only some forests become this dense: a broad noise picks the zones (about half of the low forest)
         const zone = fbm(noise, x * 0.0022 + 57, z * 0.0022 - 31, 2);
-        const core = sm(0.7, 0.95, d0) * (1 - sm(0.25, 0.42, a0)) * sm(-0.02, 0.18, zone);
+        const zc = 0.08 - 0.5 * (coreShare - 0.5); // zone noise threshold: 0.5 = about half of the low forest
+        const core = sm(0.7, 0.95, d0) * (1 - sm(0.25, 0.42, a0)) * sm(zc - 0.1, zc + 0.1, zone);
         if (core <= 0) continue;
         for (let k = 0; k < extraN; k++) {
           const x2 = (i - 0.5 + rnd2()) * spacing, z2 = (j - 0.5 + rnd2()) * spacing;
@@ -229,6 +244,7 @@ export class Trees {
     this.rot = Float32Array.from(rot);
     this.variant = Uint8Array.from(variant);
     this.rank = Float32Array.from(rank);
+    this._budget = Math.min(1, MAX_DRAWN / Math.max(1, this.count));
     this._removed = new Uint8Array(this.count);
     this._stamp = new Uint32Array(this.count);
     this._buildGrid();
@@ -276,10 +292,48 @@ export class Trees {
   _applyState() {
     for (const idx of this.game.state.removedTrees) if (idx >= 0 && idx < this.count) this._removed[idx] = 1;
     this._refresh();
+    this._forestMask();
+  }
+
+  /**
+   * Forest mask 0..1 per terrain vertex (terrain.forest: darker forest floor under the firs, src/world/terrain.js):
+   * standing firs (all of them, whatever the quality setting) splatted on the vertex grid, blurred twice. Recoloured
+   * in [x0, x1] x [z0, z1] (default: everywhere).
+   */
+  _forestMask(rect = null) {
+    const ter = this.game.terrain;
+    if (!ter || !ter.heights) return;
+    const V = ter.V, n = ter.n, cell = ter.cell, inv = 1 / cell;
+    let a = new Float32Array(V * V);
+    for (let i = 0; i < this.count; i++) {
+      if (this._removed[i]) continue;
+      const ix = Math.round(this.x[i] * inv), iz = Math.round(this.z[i] * inv);
+      if (ix >= 0 && iz >= 0 && ix <= n && iz <= n) a[iz * V + ix] += 1;
+    }
+    // trees per (16 m) cell -> scale-independent density: firs per 100 m2
+    const per = 100 / (cell * cell);
+    for (let pass = 0; pass < 2; pass++) {
+      const b = new Float32Array(V * V);
+      for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
+        let s = 0, c = 0;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, zz = z + dz;
+          if (xx < 0 || zz < 0 || xx > n || zz > n) continue;
+          s += a[zz * V + xx] * (dx || dz ? (dx && dz ? 0.5 : 0.75) : 1); c += dx || dz ? (dx && dz ? 0.5 : 0.75) : 1;
+        }
+        b[z * V + x] = s / c;
+      }
+      a = b;
+    }
+    // ~1 fir / 100 m2 (a 10 m spacing) = full forest; a few scattered firs barely tint the ground
+    for (let i = 0; i < a.length; i++) { const d = a[i] * per; a[i] = d <= 0.15 ? 0 : sm(0.15, 1.0, d); }
+    ter.forest = a;
+    if (rect) ter.recolorArea(rect[0], rect[1], rect[2], rect[3]);
+    else ter.recolorSnow();
   }
 
   _visible(i) {
-    return this.rank[i] < this.game.quality.treeDensity;
+    return this.rank[i] < this.game.quality.treeDensity * (this._budget ?? 1);
   }
 
   /** rewrite instance matrices (compacting removed / quality-hidden trees) */
@@ -396,12 +450,16 @@ export class Trees {
     if (!ids.length) return 0;
     let visible = 0;
     const rec = this.game.state.removedTrees;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const i of ids) {
       this._removed[i] = 1;
       rec.push(i);
       if (this._visible(i)) visible++;
+      x0 = Math.min(x0, this.x[i]); x1 = Math.max(x1, this.x[i]); z0 = Math.min(z0, this.z[i]); z1 = Math.max(z1, this.z[i]);
     }
     this._refresh();
+    const m = 4 * (this.game.terrain?.cell || 16); // the blur reaches 2 cells
+    this._forestMask([x0 - m, z0 - m, x1 + m, z1 + m]);
     this.game.events.emit('trees:changed', { removed: visible });
     return visible;
   }
