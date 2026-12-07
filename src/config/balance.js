@@ -123,13 +123,14 @@ export const PATROL = {
   NETS_COST_PER_M: 25,      // one-time install (per metre of piste)
   NETS_UPKEEP_PER_M: 0.15,  // per night (booked with grooming: piste maintenance)
   NETS_MIN_SLOPE: 0.3,      // nets are drawn where the piste is at least this steep (else on its steepest third)
-  SPEED_DOWN: 9,            // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
-  SPEED_UP: 3.5,            // ... going up it (snowmobile)
-  SPEED_FLAT: 6,            // ... on walk links / nearly flat parts
-  FIRST_AID: 8,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
+  SPEED_DOWN: 14,           // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
+  SPEED_UP: 6,              // ... going up it (snowmobile)
+  SPEED_FLAT: 9,            // ... on walk links / patrol links
+  LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
+  FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
   HANDOVER: 2,              // s at the door of the care building
-  MAX_WAIT: 70,             // s an injured skier waits for a patroller before limping down alone (~3 game hours)
-  UNREACHABLE_WAIT: 8,      // s before limping down when no post can reach the piste at all
+  MAX_WAIT: 120,            // s an injured skier waits for a patroller before limping down alone (~5 game hours)
+  UNREACHABLE_WAIT: 20,      // s before limping down when no post can reach the piste at all
   SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
