@@ -559,6 +559,10 @@ function visitorsSection(c) {
       const id = tools.injureSkier();
       if (id) { game.events.emit('select', { kind: 'skier', id }); say(T('vis.injured')); } else say(T('vis.noSkier'));
     })),
+    group(btn(T('vis.avalanche'), () => {
+      const n = game.patrol?.triggerAvalanche?.() || 0;
+      say(T('vis.avalancheDone', { n }));
+    })),
     sliderRow(T('vis.injuryMul'), { min: 0, max: 50, step: 1, value: tools.injuryMul(), fmt: (v) => `x${v}`, onChange: (v) => tools.setInjuryMul(v) }).root,
   ]);
   return {

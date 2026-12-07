@@ -51,7 +51,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], avalanche: ['#fff1d6', '#e08a1e'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -66,6 +66,11 @@ function drawIcon(kind) {
       c.fillStyle = '#fff'; c.font = '900 30px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('!', C + 40, C - 39);
     }
+  } else if (kind === 'avalanche') {   // warning triangle over a snow slope: closed for avalanche control
+    c.lineWidth = 7;
+    c.beginPath(); c.moveTo(C, C - 34); c.lineTo(C + 34, C + 26); c.lineTo(C - 34, C + 26); c.closePath(); c.stroke();
+    c.beginPath(); c.moveTo(C - 22, C + 20); c.lineTo(C + 4, C - 6); c.lineTo(C + 22, C + 20); c.fill();   // slope
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(C - 2, C + 4, 5, 0, Math.PI * 2); c.arc(C + 10, C + 12, 4, 0, Math.PI * 2); c.fill();
   } else if (kind === 'careFull') {   // a bed with a small cross: no free care bed, casualties waiting
     c.lineWidth = 7;
     c.beginPath(); c.moveTo(C - 34, C - 18); c.lineTo(C - 34, C + 26); c.stroke();              // headboard
@@ -110,7 +115,7 @@ export class ProblemIcons {
     this.group.name = 'problemIcons';
     game.scene.add(this.group);
     this.mats = {};
-    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull']) {
+    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull', 'avalanche']) {
       const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
       this.mats[k] = m;
     }
@@ -178,8 +183,13 @@ export class ProblemIcons {
         this._put('shuttle', 'lift', bid, x, terrain.heightAt(x, z) + LIFT_UP + 8, z);
       }
     }
-    // pistes: closed for lack of snow, or poor snow
+    // pistes: closed for avalanche control (at the top, where the patroller goes), lack of snow, or poor snow
     for (const p of st.pistes) {
+      if (p.avaClosed) {
+        const rt = g.pistes?.getRuntime?.(p.id);
+        if (rt && rt.polyline) { const x = rt.polyline[0], z = rt.polyline[2]; this._put('avalanche', 'piste', p.id, x, terrain.heightAt(x, z) + PISTE_UP, z); }
+        continue;
+      }
       const depth = p.snowDepth == null ? 99 : p.snowDepth;
       if (!(p.autoClosed || depth < PISTE.POOR_BELOW_CM)) continue;
       if (!entityPos(g, 'piste', p.id, this._pos)) continue;
