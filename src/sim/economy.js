@@ -367,6 +367,7 @@ export class EconomySystem {
         injuries: ps.injuries || 0, rescued: ps.rescued || 0, limped: ps.limped || 0, healed: ps.healed || 0,
         resp: ps.rescued ? Math.round((ps.respSum || 0) / ps.rescued * 10) / 10 : 0,
       };
+      s.stats.patrolHealed = (s.stats.patrolHealed || 0) + report.patrol.healed; // all time ('healed20' mission)
     }
     try {
       const evInfo = g.dailyEvents && g.dailyEvents.reportInfo ? g.dailyEvents.reportInfo() : null;

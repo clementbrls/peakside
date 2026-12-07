@@ -44,9 +44,10 @@ export class StationPanel {
     this.pRep = progressRow('');
     this.pKm = progressRow('');
     this.pVis = progressRow('');
+    this.pPatrol = progressRow(''); // ski patrol: main patrol station required from PATROL.CENTER_FROM_STARS
     this.maxNote = el('div', { class: 'hint', text: t('panel.station.maxStars') });
     this.maxNote.hidden = true;
-    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.maxNote);
+    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.pPatrol.root, this.maxNote);
     this.body.append(el('div', { class: 'stars-card' }, [this.starsRow, this.repLine]), this.starTarget);
 
     // --- key stats
@@ -172,6 +173,12 @@ export class StationPanel {
       this.pKm.set(t('mission.stars.km', { value: gKm.value.toFixed(1).replace('.', ','), target: String(gKm.target).replace('.', ',') }), gKm.ratio, gKm.ok ? ok : todo);
       this.pVis.lab.textContent = t('panel.station.req.visitors');
       this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? ok : todo);
+    }
+    const gPat = next && sg.gauges.find((x) => x.id === 'patrol');
+    this.pPatrol.root.hidden = !gPat;
+    if (gPat) {
+      this.pPatrol.lab.textContent = t('patrol.star.req');
+      this.pPatrol.set(t(gPat.ok ? 'patrol.star.ok' : 'patrol.star.todo'), gPat.ratio, gPat.ok ? '#7cc9a0' : '#7fa3ff');
     }
 
     // stats

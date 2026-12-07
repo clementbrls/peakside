@@ -20,6 +20,7 @@ const SPEC = {
   bluePiste: { kind: 'piste', diff: 1 },
   threeColors: { kind: 'piste', diff: -1 }, // -1 = first missing colour among green / blue / red
   school: { kind: 'building', type: 'school' },
+  patrolPost: { kind: 'building', type: 'patrolPost' },
   chairlift: { kind: 'lift', type: 'chair2' },
   snowmaking: { kind: 'select' },
   profitableSeason: { kind: 'panel', panel: 'finances' },

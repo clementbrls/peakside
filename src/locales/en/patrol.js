@@ -58,4 +58,17 @@ export default {
   'ui.legend.patrol.none': 'Slower, or no post can come',
   'ui.legend.patrol.why': 'Injured skiers left waiting limp down alone and other skiers complain about the lack of ski patrol.',
   'ui.legend.patrol.todo': 'What to do: build patrol posts at the top of the pistes they should cover, and a main patrol station near the village.',
+  // missions, stars, advice
+  'mission.patrolPost': 'Build a ski patrol post',
+  'mission.patrolPost.hint': 'Buildings → Ski patrol post: link it to the pistes it should cover (patrollers ride the pistes, never the lifts).',
+  'mission.healed20': 'Heal 20 injured skiers',
+  'mission.healed20.hint': 'Patrollers take casualties to the main patrol station (or the welcome center) to be healed.',
+  'mission.noLimp5': '5 days in a row without anyone limping down',
+  'mission.noLimp5.hint': 'Every injured skier must be rescued: check the Ski patrol overlay for the red parts of your pistes.',
+  'patrol.star.req': 'Main patrol station',
+  'patrol.star.ok': 'Open and linked',
+  'patrol.star.todo': 'Required: build one and link it',
+  'panel.advice.patrolNone': 'Injured skiers are left alone ({n} limped down): build a ski patrol post near {name}.',
+  'panel.advice.patrolFar': 'The ski patrol is too slow around {name}: build another post closer (see the Ski patrol overlay).',
+  'panel.advice.patrolNoCenter': 'No main patrol station: the welcome center treats casualties slowly with few beds.',
 };

@@ -58,4 +58,17 @@ export default {
   'ui.legend.patrol.none': 'Plus lent, ou aucun poste ne peut venir',
   'ui.legend.patrol.why': 'Un blessé qui attend trop redescend seul en boitant, et les autres skieurs se plaignent du manque de secours.',
   'ui.legend.patrol.todo': 'À faire : construisez des postes de secours en haut des pistes à couvrir, et un centre de secours près du village.',
+  // missions, étoiles, conseils
+  'mission.patrolPost': 'Construire un poste de secours',
+  'mission.patrolPost.hint': 'Bâtiments → Poste de secours : reliez-le aux pistes à couvrir (les pisteurs circulent sur les pistes, jamais en remontée).',
+  'mission.healed20': 'Soigner 20 blessés',
+  'mission.healed20.hint': 'Les pisteurs emmènent les blessés au centre de secours (ou à l’accueil) pour y être soignés.',
+  'mission.noLimp5': '5 jours d’affilée sans blessé redescendu seul',
+  'mission.noLimp5.hint': 'Chaque blessé doit être secouru : repérez les parties rouges de vos pistes avec le calque Secours.',
+  'patrol.star.req': 'Centre de secours',
+  'patrol.star.ok': 'Ouvert et relié',
+  'patrol.star.todo': 'Requis : construisez-en un et reliez-le',
+  'panel.advice.patrolNone': 'Des blessés restent sans secours ({n} redescendus seuls) : construisez un poste de secours près de {name}.',
+  'panel.advice.patrolFar': 'Les secours sont trop lents autour de {name} : ajoutez un poste plus près (voir le calque Secours).',
+  'panel.advice.patrolNoCenter': 'Pas de centre de secours : l’accueil soigne lentement les blessés, avec peu de lits.',
 };
