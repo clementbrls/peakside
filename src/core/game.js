@@ -2,7 +2,7 @@
 // order, calls init() / rebuildFromState(), and exposes the main-loop update.
 import * as THREE from 'three';
 import { getMap } from '../config/maps.js';
-import { QUALITY_PRESETS } from '../config/balance.js';
+import { QUALITY_PRESETS, TRAVEL } from '../config/balance.js';
 import { EventBus } from './events.js';
 import { createRng } from './rng.js';
 import { createState } from './state.js';
@@ -150,6 +150,25 @@ export function createGame(mapIdOrState, opts = {}) {
   // lift model telemetry (console): __peakside.liftReport() / __peakside.flowReport()
   game.liftReport = (opts) => liftReport(game, opts);
   game.flowReport = (opts) => flowReport(game, opts);
+
+  /**
+   * Travel time scale (balance.js TRAVEL; dev panel knob, runtime only, not saved): multiplies lift cable speed,
+   * ski speed and walk speed. Omitted keys keep their value; each is clamped to [0.25, 8]. Re-times the lifts (riders
+   * keep their place), then recomputes graph edge costs, base areas, route tables and lift values in place (no world
+   * rebuild). Emits 'travel:changed' {lift, ski, walk}. @returns {{lift:number, ski:number, walk:number}} the values now
+   */
+  game.setTravelScale = (opts = {}) => {
+    const v = (x, cur) => (Number.isFinite(+x) && x !== null && x !== '' ? Math.max(0.25, Math.min(8, +x)) : cur);
+    TRAVEL.LIFT_SPEED_SCALE = v(opts.lift, TRAVEL.LIFT_SPEED_SCALE);
+    TRAVEL.SKI_SPEED_SCALE = v(opts.ski, TRAVEL.SKI_SPEED_SCALE);
+    TRAVEL.WALK_SPEED_SCALE = v(opts.walk, TRAVEL.WALK_SPEED_SCALE);
+    game.lifts.applyTravelScale();
+    game.graph.applyTravelScale();
+    const now = game.travelScale();
+    game.events.emit('travel:changed', now);
+    return now;
+  };
+  game.travelScale = () => ({ lift: TRAVEL.LIFT_SPEED_SCALE, ski: TRAVEL.SKI_SPEED_SCALE, walk: TRAVEL.WALK_SPEED_SCALE });
 
   game.render = () => renderer.render(scene, camera);
 

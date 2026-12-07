@@ -4,7 +4,7 @@
 // When the terrain / rock refuses the line, the failing spot is shown (red ring + pole + red cable section).
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
 import * as THREE from 'three';
-import { LIFTS, PISTE, BUILDINGS } from '../../config/balance.js';
+import { LIFTS, PISTE, BUILDINGS, TRAVEL } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 
@@ -177,7 +177,7 @@ export class LiftTool {
       rows.push(this._row(t('lift.tip.rise'), `${r.rise >= 0 ? '+' : ''}${Math.round(r.rise)} / ${def.maxRise} m`, near(Math.abs(r.rise), def.maxRise)));
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
       rows.push(capacity);
-      rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / def.speed)));
+      rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / (def.speed * TRAVEL.LIFT_SPEED_SCALE))));
       rows.push(this._row(t(this.editId != null ? 'lift.tip.extraCost' : 'lift.tip.cost'), fmtMoney(this.editId != null ? r.extra : r.cost), r.affordable ? null : '#e0605e'));
       if (r.trees > 0) rows.push(this._row(t('lift.tip.trees'), fmtNumber(r.trees)));
       if (r.pylons.length) rows.push(this._row(t('lift.tip.pylons'), String(r.pylons.length)));

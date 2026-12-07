@@ -89,4 +89,9 @@ export default {
   'skier.thought.missedReturn': 'Missed the last lift to {village}, shuttle bus home…',
   'skier.thought.fastQueue': 'The line at {name} moves fast after all!',
   'skier.thought.carpetPractice': 'One more go on the carpet and I’m ready!',
+  'skier.thought.rideDownGondola': 'Riding the gondola back down.',
+  'skier.thought.rideDownChair': 'Riding the chairlift back down.',
+  'skier.thought.tooLate': 'Too late to go up there now, I’m heading home.',
+  'skier.thought.noWayBack': 'No way back down to {village} from up there, I’ll pass.',
+  'skier.thought.tooFar': 'From {village}, getting up there to ski takes the whole day… I’ll pass.',
 };

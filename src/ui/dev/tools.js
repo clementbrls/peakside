@@ -37,22 +37,23 @@ export class DevTools {
     this.hideSnowfall = false;
     // multipliers (runtime only)
     this.arrivalsMult = 1;
-    this.skiMult = 1;
-    this.liftSpeedMult = 1;
     this.liftThroughputAll = 1;
     this.liftThroughput = new Map();   // liftId -> multiplier
-    this._baseSki = PISTE.SKI_SPEED.slice();
-    this._baseLiftSpeed = {};
-    for (const k in LIFTS) this._baseLiftSpeed[k] = LIFTS[k].speed;
     this._baseMix = LEVEL_MIX.slice();
     this._demandWrapped = false;
     this._turbo = null;
     this._offs = [];
     this._offs.push(game.events.on('speed:changed', (e) => this._onSpeedChanged(e)));
     this._offs.push(game.events.on('lifts:changed', () => this._applyLiftMult()));
+    // a new travel scale re-times every lift (_setupTiming resets the interval): re-apply the throughput multipliers
+    this._offs.push(game.events.on('travel:changed', () => this._applyLiftMult()));
   }
 
   get s() { return this.game.state; }
+  /** travel time scale (balance.js TRAVEL, via game.setTravelScale; runtime only, kept across new games until reload) */
+  get liftSpeedMult() { return this.game.travelScale().lift; }
+  get skiMult() { return this.game.travelScale().ski; }
+  get walkMult() { return this.game.travelScale().walk; }
 
   // ================================================================== frame hooks
   /** wrap game.update / game.render (timings, sub-steps, snowfall hiding). Idempotent. */
@@ -521,7 +522,7 @@ export class DevTools {
     const all = this.liftThroughputAll;
     for (const rt of lifts.rt.values()) {
       const k = (this.liftThroughput.get(rt.id) || 1) * all;
-      const base = rt.spacing / rt.def.speed; // the interval _setupGeometry() derives
+      const base = rt.spacing / rt.speed; // the interval _setupTiming() derives (rt.speed includes TRAVEL.LIFT_SPEED_SCALE)
       if (!(base > 0)) continue;
       const interval = base / k;
       if (Math.abs(rt.interval - interval) < 1e-6) continue;
@@ -531,22 +532,17 @@ export class DevTools {
     }
   }
 
-  /** cable speed of every lift type (LIFTS[type].speed, live): rebuilds each lift's ride time / throughput */
-  setLiftSpeedScale(k) {
-    k = clamp(k, 0.25, 8);
-    this.liftSpeedMult = k;
-    for (const type in LIFTS) LIFTS[type].speed = this._baseLiftSpeed[type] * k;
-    const lifts = this.game.lifts;
-    if (lifts?.rt) for (const rt of lifts.rt.values()) { try { lifts._setupGeometry(rt); } catch (e) { console.error('[dev] lift geometry', e); } }
-    this._applyLiftMult();
-  }
+  /** cable speed of every lift (TRAVEL.LIFT_SPEED_SCALE): riders keep their place, graph costs follow */
+  setLiftSpeedScale(k) { this.game.setTravelScale({ lift: clamp(k, 0.25, 8) }); }
 
-  /** skiing speed of every level (PISTE.SKI_SPEED, read live by the skier step) */
-  setSkiSpeedScale(k) {
-    k = clamp(k, 0.25, 8);
-    this.skiMult = k;
-    for (let i = 0; i < PISTE.SKI_SPEED.length; i++) PISTE.SKI_SPEED[i] = this._baseSki[i] * k;
-  }
+  /** skiing speed of every level (TRAVEL.SKI_SPEED_SCALE) */
+  setSkiSpeedScale(k) { this.game.setTravelScale({ ski: clamp(k, 0.25, 8) }); }
+
+  /** walking speed (TRAVEL.WALK_SPEED_SCALE) */
+  setWalkSpeedScale(k) { this.game.setTravelScale({ walk: clamp(k, 0.25, 8) }); }
+
+  /** the three travel scales at once (e.g. 2 = the recommended "x2" test) */
+  setTravelAll(k) { k = clamp(k, 0.25, 8); this.game.setTravelScale({ lift: k, ski: k, walk: k }); }
 
   /** live rows of liftReport() plus the figures only the runtime knows (queue now, utilisation) */
   liftRows() {
@@ -717,7 +713,7 @@ export class DevTools {
       })),
       flow, event: ev, buildings: bcount, loans: s.loans.map((l) => ({ remaining: Math.round(l.remaining), daysLeft: l.daysLeft })),
       terrain: { maxHeight: Math.round(g.terrain.maxHeight), size: g.map.size },
-      dev: { speed: this.effectiveSpeed(), arrivalsMult: this.arrivalsMult, skiMult: this.skiMult, liftSpeedMult: this.liftSpeedMult, liftThroughput: this.liftThroughputAll, mix: LEVEL_MIX.map(r2) },
+      dev: { speed: this.effectiveSpeed(), arrivalsMult: this.arrivalsMult, travel: this.game.travelScale(), liftThroughput: this.liftThroughputAll, mix: LEVEL_MIX.map(r2) },
     };
     return out;
   }
@@ -752,15 +748,13 @@ export class DevTools {
     this._offs.length = 0;
     this.uninstallFrameHooks();
     // undo every runtime tweak of shared module constants
-    for (let i = 0; i < this._baseSki.length; i++) PISTE.SKI_SPEED[i] = this._baseSki[i];
-    for (const type in this._baseLiftSpeed) LIFTS[type].speed = this._baseLiftSpeed[type];
     this.resetLevelMix();
     if (this._demandWrapped) { delete this.game.economy.computeDayDemand; this._demandWrapped = false; }
     this.hideSnowfall = false;
     const lifts = this.game.lifts;
-    if (lifts?.rt && (this.liftSpeedMult !== 1 || this.liftThroughputAll !== 1 || this.liftThroughput.size)) {
-      this.liftThroughput.clear(); this.liftThroughputAll = 1; this.liftSpeedMult = 1;
-      for (const rt of lifts.rt.values()) { try { lifts._setupGeometry(rt); } catch (e) { /* ignore */ } }
+    if (lifts?.rt && (this.liftThroughputAll !== 1 || this.liftThroughput.size)) {
+      this.liftThroughput.clear(); this.liftThroughputAll = 1;
+      this._applyLiftMult();
     }
     if (this.game.dev === this) this.game.dev = null;
   }

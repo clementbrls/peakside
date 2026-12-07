@@ -48,4 +48,7 @@ export default {
   'feed.fastQueue.m': 'The line at {name} moves well',
   'feed.fastQueue.f': 'The line at {name} moves well',
   'feed.carpetPractice': 'Beginners practising on the carpet',
+  'feed.noWayBack': 'No way back to {village}: they give up',
+  'feed.tooFar': 'Too far from the runs from {village}: they give up',
+  'feed.tooLate': 'Too late to go up: they head home',
 };
