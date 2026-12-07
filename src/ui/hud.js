@@ -140,7 +140,10 @@ export class Hud {
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     const c = this.game.clock;
     if (e.code === 'Space') { e.preventDefault(); c.togglePause(); return; }
-    if (e.key >= '1' && e.key <= '4') c.setSpeed(+e.key - 1);
+    // physical keys: the top row types &é"' on AZERTY without Shift (numpad too)
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (m) c.setSpeed(+m[1] - 1);
+    else if (e.key >= '1' && e.key <= '4') c.setSpeed(+e.key - 1);
   }
 
   /** @param {number} dt real seconds — refresh at ~5 Hz */

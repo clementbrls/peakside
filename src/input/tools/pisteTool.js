@@ -308,6 +308,8 @@ export class PisteTool {
   onKey(ev) {
     if (!this._active) return false;
     const edit = this.editId != null;
+    // width: the [ ] keys by position too (on AZERTY they type ^ $; '[' / ']' typed with AltGr still work below)
+    if (ev.code === 'BracketLeft' || ev.code === 'BracketRight') { this._stepWidth(ev.code === 'BracketLeft' ? -1 : 1); return true; }
     switch (ev.key) {
       case 'Escape':
         if (edit) {

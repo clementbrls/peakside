@@ -1,5 +1,5 @@
 // RTS camera: target point on the terrain, distance (zoom), yaw, pitch. Mouse, keyboard and touch.
-//   Desktop: WASD/arrows pan, Q/E rotate, wheel zoom (towards cursor), right-drag rotate/pitch,
+//   Desktop: WASD/arrows pan, Q/E rotate (physical keys, e.code: ZQSD + A/E on an AZERTY keyboard), wheel zoom (towards cursor), right-drag rotate/pitch,
 //            middle-drag / shift+left-drag / left-drag pan.
 //   Touch:   1 finger pan, 2 fingers pinch-zoom + twist-rotate (+ pan with the midpoint).
 import * as THREE from 'three';
@@ -13,6 +13,12 @@ function typing(ev) {
   const t = ev.target;
   return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 }
+
+/** KeyboardEvent.code -> camera action key (QWERTY names: 'w' is the key under 2/3, Z on AZERTY) */
+const CAMERA_KEYS = {
+  KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e',
+  ArrowUp: 'arrowup', ArrowDown: 'arrowdown', ArrowLeft: 'arrowleft', ArrowRight: 'arrowright',
+};
 
 export class CameraController {
   constructor(game) {
@@ -102,13 +108,15 @@ export class CameraController {
     this._on(d, 'wheel', (e) => this._wheel(e), { passive: false });
     this._on(window, 'keydown', (e) => {
       if (typing(e) || e.ctrlKey || e.metaKey) return;
-      const k = e.key.toLowerCase();
-      if ('wasdqe'.includes(k) && k.length === 1 || k.startsWith('arrow')) {
+      // physical key positions (KeyboardEvent.code), not the typed letter: the same keys on any layout
+      // (QWERTY WASD + Q/E = AZERTY ZQSD + A/E)
+      const k = CAMERA_KEYS[e.code];
+      if (k) {
         this._keys.add(k);
         if (k.startsWith('arrow')) e.preventDefault();
       }
     });
-    this._on(window, 'keyup', (e) => this._keys.delete(e.key.toLowerCase()));
+    this._on(window, 'keyup', (e) => { const k = CAMERA_KEYS[e.code]; if (k) this._keys.delete(k); });
     this._on(window, 'blur', () => { this._keys.clear(); this._pointers.clear(); this._pinch = null; });
   }
 
