@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { LIFTS, PISTE, BUILDINGS } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
+import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
 import { createUndoButton } from '../../core/undo.js';
@@ -157,6 +158,8 @@ export class LiftTool {
     const r = this.prev?.res;
     if ((!this.a && this.editId == null) || !r) {
       g.networkMarkers?.setPreviewLinks?.(null);
+      const cp = this.a || this._curPt;
+      if (cp && g.terrain) rows.push(this._row(t('building.tip.altitude'), fmtAlt(g.terrain.heightAt(cp.x, cp.z))));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.limits'), t('lift.tip.limitsVal', { len: def.maxLen, rise: def.maxRise })));
       const hov = g.networkMarkers?.hovered?.();
@@ -165,6 +168,7 @@ export class LiftTool {
     } else {
       const clamped = this.prev.clamped;
       const near = (v, m) => (v > m + 0.5 ? '#e0605e' : v > m * 0.9 ? '#d98a1f' : null);
+      rows.push(this._row(t('building.tip.altitude'), fmtAltRange(r.ay, r.by)));
       rows.push(this._row(t('lift.tip.length'), `${Math.round(r.length)} / ${def.maxLen} m`, near(r.length, def.maxLen)));
       rows.push(this._row(t('lift.tip.rise'), `${r.rise >= 0 ? '+' : ''}${Math.round(r.rise)} / ${def.maxRise} m`, near(Math.abs(r.rise), def.maxRise)));
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
@@ -450,6 +454,7 @@ export class LiftTool {
       return;
     }
     const p = this._snap(hit);
+    this._curPt = p;
     const mk = this.game.networkMarkers;
     if (mk) mk.setHover(p.kind ? mk.markerKey(p.kind, p.ref) : null);
     if (!this.a) {

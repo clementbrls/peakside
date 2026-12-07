@@ -2,7 +2,7 @@
 // services summary for demand, per-day stats. Contract: docs/ARCHITECTURE.md "Buildings".
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
-import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS } from '../config/balance.js';
+import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, WEATHER } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { getBuildingModel, bodyMaterial, windowMaterial, updateGlow, doorLocal, disposeMeshes } from './meshes.js';
@@ -348,7 +348,8 @@ export class BuildingSystem {
     const pv = this.preview(type, x, z, rot, opts);
     if (!pv.valid) {
       if (!inv) {
-        g.events.emit('toast', { text: t(`building.invalid.${pv.reason}`), kind: 'bad' });
+        const minAlt = Math.round(WEATHER.VILLAGE_ALTITUDE + (def.minAltitudeRatio || 0) * g.terrain.maxHeight);
+        g.events.emit('toast', { text: t(`building.invalid.${pv.reason}`, { alt: `${minAlt} m` }), kind: 'bad' });
         g.events.emit('sfx', { name: 'error' });
       }
       return null;

@@ -5,6 +5,9 @@ import { icon, itemArt } from './icons.js';
 import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
+import { fmtAlt } from './kit.js';
+
+let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
 const perH = (L) => Math.round((L.seats / L.interval) * 3600);
 const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
@@ -23,7 +26,7 @@ const buildingItem = (id) => {
   return {
     id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
     rows: [[t('ui.card.capacity'), t('ui.card.capacityVal', { n: B.capacity })], [t('ui.card.serves'), t(`ui.need.${B.need}`)], [t('ui.card.upkeep'), perDay(B.upkeep)], [t('ui.card.mood'), `+${B.mood}`]],
-    more: [[t('building.tip.price'), fmtMoneyShort(B.price)], B.minAltitudeRatio ? [t('building.tip.altitude'), `≥ ${Math.round(B.minAltitudeRatio * 100)} %`] : null],
+    more: [[t('building.tip.price'), fmtMoneyShort(B.price)], B.minAltitudeRatio ? [t('building.tip.minAltitude'), `≥ ${fmtAlt(B.minAltitudeRatio * _maxH)}`] : null],
   };
 };
 const decoItem = (id) => {
@@ -57,6 +60,7 @@ const PANELS = [
 export class Toolbar {
   constructor(game, parent) {
     this.game = game;
+    _maxH = game.terrain?.maxHeight || 0;
     this.openMenu = null;
     this.buttons = {};
     this._build(parent);

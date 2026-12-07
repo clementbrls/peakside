@@ -1,8 +1,8 @@
 // Small shared UI building blocks for the panels (modals, bars, key/value rows, segmented controls...).
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
-import { el } from './dom.js';
+import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
-import { waitMinutes } from '../config/balance.js';
+import { waitMinutes, WEATHER } from '../config/balance.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
@@ -166,6 +166,16 @@ export function fmtSeconds(s) {
 }
 /** a lift wait (s-sim) as "≈ X min" in felt minutes: the single wait format used everywhere */
 export function fmtWait(s) { return t('ui.wait', { n: waitMinutes(s) }); }
+/** displayed altitude of a terrain height y (m above the lowest point): "1 650 m" (rounded to 5 m) */
+export function fmtAlt(y) {
+  return `${fmtNumber(Math.round((WEATHER.VILLAGE_ALTITUDE + (y || 0)) / 5) * 5)} m`;
+}
+
+/** "1 850 → 1 420 m" (from -> to, same unit once) */
+export function fmtAltRange(from, to) {
+  return `${fmtAlt(from).replace(/ m$/, '')} → ${fmtAlt(to)}`;
+}
+
 export function fmtMeters(m) {
   if (m >= 1000) return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
   return `${Math.round(m)} m`;
