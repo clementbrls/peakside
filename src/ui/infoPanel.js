@@ -560,6 +560,11 @@ function buildingView(g, id) {
   kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
   const kBeds = kv(t('panel.building.beds')), kNight = kv(t('panel.building.lastNight')), kNightRev = kv(t('panel.building.nightRevenue'));
   const occBar = bar({ className: 'occ' });
+  // ski patrol buildings: patrol post (patrollers, missions) / care (main patrol station, welcome center)
+  const patrolPost = !!def.patrollers, care = !!def.careBeds;
+  const kPat = kv(t('patrol.card.patrollers')), kMis = kv(t('patrol.panel.missions'));
+  const kBedsUsed = kv(t('patrol.card.beds')), kQueue = kv(t('patrol.panel.queue')), kHealed = kv(t('patrol.panel.healed'));
+  const careBar = bar({ className: 'occ' });
   const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
   const del = isHome || investor ? null : deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
   const setStatus = cached(statusBadge);
@@ -573,8 +578,12 @@ function buildingView(g, id) {
     bconn,
     isHome ? el('div', { class: 'info-note', text: t('panel.building.homeNote') }) : null,
     investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
-    lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
-    lodging ? null : occBar.root,
+    patrolPost ? kvs([kPat, kMis]) : null,
+    patrolPost ? el('div', { class: 'info-note', text: t('patrol.panel.postNote') }) : null,
+    care ? kvs([kBedsUsed, kQueue, kHealed]) : null,
+    care ? careBar.root : null,
+    patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
+    lodging || patrolPost || b.type === 'patrolCenter' ? null : occBar.root,
     kvs(investor ? [kAlt] : [kAlt, kUp]),
     isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
     del ? el('div', { class: 'btn-col' }, del) : null,
@@ -594,6 +603,19 @@ function buildingView(g, id) {
       if (def.capacity && inN !== undefined) { kOcc.set(`${inN} / ${def.capacity}`); occBar.set(inN / def.capacity, inN / def.capacity > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
       else { kOcc.set(def.capacity ? `— / ${def.capacity}` : '—'); occBar.set(0); }
       kUp.set(`${fmtMoney((def.upkeep || 0) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      if (patrolPost || care) {
+        const pi = g.patrol?.buildingInfo?.(id);
+        if (pi?.kind === 'post') {
+          kPat.set(t('patrol.panel.patrollersVal', { n: pi.patrollers, busy: pi.busy }));
+          kMis.set(fmtNumber(pi.missions));
+        } else if (patrolPost) { kPat.set(b.open === false ? '—' : String(def.patrollers)); kMis.set('—'); }
+        if (pi?.kind === 'care') {
+          kBedsUsed.set(`${pi.used} / ${pi.beds}`);
+          careBar.set(pi.used / pi.beds, pi.used >= pi.beds ? '#ee8c8a' : '#7cc9a0');
+          kQueue.set(fmtNumber(pi.queue));
+          kHealed.set(fmtNumber(pi.healed));
+        } else if (care) { kBedsUsed.set(`— / ${def.careBeds}`); careBar.set(0); kQueue.set('—'); kHealed.set('—'); }
+      }
       if (lodging) {
         const occ = g.economy?._demand?.occupancy;
         kBeds.set(String(def.beds));
