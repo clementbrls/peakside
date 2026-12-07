@@ -116,7 +116,7 @@ export default {
   'dev.vis.injure': 'Injure a skier',
   'dev.vis.injured': 'A skier is injured (selected).',
   'dev.vis.noSkier': 'Nobody is skiing right now.',
-  'dev.vis.avalanche': 'Avalanche risk now', 'dev.vis.avalancheDone': '{n} steep pistes closed for avalanche control.',
+  'dev.vis.avalanche': 'Powder day now', 'dev.vis.avalancheDone': '{n} steep pistes have fresh powder to secure.',
   'dev.vis.injuryMul': 'Injury rate',
   'dev.vis.total': 'Skiers present',
   'dev.vis.virtualShort': 'virt.',

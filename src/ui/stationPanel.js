@@ -240,11 +240,8 @@ export class StationPanel {
     this.kLimped.set(fmtNumber(ps.limped || 0));
     this.kLimped.val.style.color = ps.limped > 0 ? 'var(--bad)' : '';
     this.kHealed.set(fmtNumber(ps.healed || 0));
-    this.kAva.root.hidden = !(ps.avaPistes > 0);
-    if (ps.avaPistes > 0) {
-      const left = g.state.pistes.filter((p) => p.avaClosed).length;
-      this.kAva.set(t('patrol.station.avaVal', { done: ps.avaSecured || 0, n: ps.avaPistes, left }));
-    }
+    this.kAva.root.hidden = !(ps.powderPistes > 0);
+    if (ps.powderPistes > 0) this.kAva.set(t('patrol.station.avaVal', { done: ps.powderSecured || 0, n: ps.powderPistes }));
     if (!this.patrolSec.hidden) this._casualties(g);
 
     // advice (from today's complaints + network state)
