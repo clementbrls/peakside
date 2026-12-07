@@ -567,6 +567,9 @@ function place(map, src) {
   const heights = Float32Array.from(H);
   // treeline (fraction of the relief, src/world/trees.js): none ~100 m above the real tree limit, thinning below it
   const treeline = clamp(((treeTop(src.lat) - altBase) * ms) / mx + 0.08, -0.2, 1.2);
+  // the forest by REAL altitude (game y, src/world/trees.js): continuous forest up to ~400 m under the tree limit,
+  // open larch / arolla forest up to it, a few scattered firs ~100 m above
+  const tt = treeTop(src.lat), treeAlt = { dense: (tt - 400 - altBase) * ms, full: (tt - 250 - altBase) * ms, top: (tt + 100 - altBase) * ms };
   const accessLine = accessPath ? [...accessPath, [bases[0].x, bases[0].z]] : [[lip.x, lip.z], [bases[0].x, bases[0].z]];
   const rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, accessLine, mx, Math.round(110 * (S / 4800) ** 2));
   return {
@@ -578,7 +581,7 @@ function place(map, src) {
     // Alpine climate on the real altitude (src/sim/snow.js, WEATHER.REAL); the Pyrenees a bit warmer / drier
     climate: { altBase, scale: 1 / ms, ref: sY, offset: src.lat < 44 ? WEATHER.REAL.PYRENEES_OFFSET_M : 0 },
     snowDatum: Math.round((LAND_SNOW_REF_M - altBase) * ms * 10) / 10,
-    treeline, maxHeight: mx, altBase, scale: ms,
+    treeline, treeAlt, maxHeight: mx, altBase, scale: ms,
   };
 }
 
@@ -695,7 +698,7 @@ export function resolveMap(map, sel = {}) {
     ...map, zones, seed: src.seed, home: { x: P.home.x, z: P.home.z, rot: 0 }, homes, startHome: homes[0], startYaw,
     altBase: P.altBase, displayScale: 1 / P.scale, modelScale: P.scale,
     climate: P.climate, snowDatum: P.snowDatum, // snowDatum: the snow-line reference of the land prices (zoneRules)
-    treeline: P.treeline, glaciers: { generated: true },
+    treeline: P.treeline, treeAlt: P.treeAlt, glaciers: { generated: true },
     proc: { road: P.road, access: P.access, deadEnd: P.deadEnd, osm: P.osm }, // osm: real roads (resortRoads.js)
     rockSites: P.rockSites,
     road: P.road,

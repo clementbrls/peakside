@@ -273,9 +273,11 @@ export const MAPS = [
     },
     home: { x: 3200, z: 6000, rot: 0 }, // placeholder: the datum / villages of a seed are computed by resolveMap()
     treeDensity: 0.5,
-    treeSpacing: 21,               // big map: coarser candidate grid (~same fir count as the 3600 m map budget)
+    treeSpacing: 19,               // big map: coarser candidate grid than the hand-made maps
     treeline: 0.66,                // placeholder: resolveMap derives it from the REAL altitude (tree limit ~2200 m)
-    forestCover: 0.22,             // budget ~14k firs
+    forestCover: 0.08,             // forest masses on most of the low slopes (budget ~40-50k firs, map.treeAlt)
+    forestCores: 0.65,             // dense cores in most of the low forest (src/world/trees.js)
+    forestNoise: { f: 0.002, w: 0.22 }, // big forest masses, fewer small clearings
     treeScale: 1.25,
     // glaciers: above the real equilibrium line (~2950 m), gentle and hollow (src/world/glaciers.js via procgen.js)
     glaciers: { generated: true },
@@ -312,9 +314,11 @@ export const MAPS = [
     terrain: { relief: 1400, shape: 'real', roughness: 0.6, cliffs: 0.3, valleyFloor: 0.12 },
     home: { x: 3200, z: 6000, rot: 0 }, // placeholder (resolveMap)
     treeDensity: 0.5,
-    treeSpacing: 21,
+    treeSpacing: 19,
     treeline: 0.66,                // placeholder (resolveMap: real tree limit)
-    forestCover: 0.22,
+    forestCover: 0.08,
+    forestCores: 0.65,
+    forestNoise: { f: 0.002, w: 0.22 },
     treeScale: 1.25,
     glaciers: { generated: true },
     startMoney: 170000,

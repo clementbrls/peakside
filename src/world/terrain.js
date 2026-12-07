@@ -43,6 +43,8 @@ const C = {
   earth: new THREE.Color('#a68b6d'),      // brown earth (steep / sunny banks)
   earthDark: new THREE.Color('#8a7360'),
   plazaBare: new THREE.Color('#cbbfae'),  // village square without snow (gravel)
+  forestSnow: new THREE.Color('#aebdc2'),  // snow under the firs (shaded, needles): forests read as masses from afar
+  forestFloor: new THREE.Color('#68704f'), // bare forest floor (needles, moss)
 };
 
 /**
@@ -603,6 +605,10 @@ export class Terrain {
           if (sc > 0) _c.lerp(_tmpRock.copy(C.shade).lerp(C.rockLight, 0.25), (1 - sc) * sc * 0.6);
           _c.lerp(g, 1 - sc);
         }
+        // forest floor under the firs (src/world/trees.js forest mask): greyer snow / dark needles, so a forest reads
+        // as one mass even where the instances are sparse
+        const fm = this.forest ? this.forest[i] : 0;
+        if (fm > 0) _c.lerp(_tmpD.copy(C.forestFloor).lerp(C.forestSnow, sc), fm * 0.55);
         let dh = Infinity;
         for (const hm of homes) dh = Math.min(dh, Math.hypot(px - hm.x, pz - hm.z));
         const plaza = (1 - smoothstep(VILLAGE_FLAT - 14, VILLAGE_FLAT + 6, dh)) * 0.45;
