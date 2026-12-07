@@ -17,6 +17,21 @@ import { t } from '../core/i18n.js';
 const INF = 1e12;
 const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5;
 const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back'];
+
+/**
+ * A lift top station within PATROL.LIFT_TOP_R of (x, z)? Patrol bases there get PATROL.LIFT_TOP_SPEED (also used by the
+ * build tool tooltip). @returns {number} the lift id, or 0
+ */
+export function liftTopNear(game, x, z) {
+  const R2 = PATROL.LIFT_TOP_R * PATROL.LIFT_TOP_R;
+  for (const l of game.state.lifts || []) {
+    const rt = game.lifts?.getRuntime?.(l.id);
+    if (!rt || rt.bx === undefined) continue;
+    const dx = rt.bx - x, dz = rt.bz - z;
+    if (dx * dx + dz * dz <= R2) return l.id;
+  }
+  return 0;
+}
 const DISPATCH_PERIOD = 0.5;   // s-sim
 const CAP = 96;                // drawn patrollers + towed casualties
 const SCALE = 2.0;             // same oversize as the skiers
@@ -130,7 +145,7 @@ export class PatrolSystem {
     const s = this.posts.get(bid), c = this.cares.get(bid);
     if (!s && !c) return null;
     return {
-      post: s ? { patrollers: s.patrollers.length, busy: s.patrollers.filter((p) => p.state !== P_IDLE).length, missions: s.missions, reachable: s.fwd != null } : null,
+      post: s ? { liftTop: s.k > 1, patrollers: s.patrollers.length, busy: s.patrollers.filter((p) => p.state !== P_IDLE).length, missions: s.missions, reachable: s.fwd != null } : null,
       care: c ? { beds: c.beds, used: c.used, queue: c.queue.length, healed: c.healed, healMin: c.healMin, main: c.main } : null,
     };
   }
@@ -161,7 +176,7 @@ export class PatrolSystem {
     const a = p.casualty;
     let eta = 0;
     if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) {
-      for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / (l.v || 1); }
+      for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / ((l.v || 1) * (p.k || 1)); }
     }
     const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
     return {
@@ -193,7 +208,7 @@ export class PatrolSystem {
     for (const post of this.posts.values()) {
       if (!post.fwd) continue;
       const r = this._reachFrom(post.fwd, att, s);
-      if (r.t < best) best = r.t;
+      if (r.t / post.k < best) best = r.t / post.k;
     }
     return best >= INF / 2 ? Infinity : best;
   }
@@ -297,6 +312,7 @@ export class PatrolSystem {
         let s = this.posts.get(b.id);
         if (!s) this.posts.set(b.id, s = { bid: b.id, node: -1, fwd: null, rev: null, missions: 0, patrollers: [] });
         s.node = this._nodeOfBuilding(b);
+        s.k = liftTopNear(this.game, b.x, b.z) ? PATROL.LIFT_TOP_SPEED : 1;   // base next to a lift top
         s.fwd = s.node >= 0 ? this._dijkstra([s.node], false) : null;
         s.rev = s.node >= 0 ? this._dijkstra([s.node], true) : null;
         const want = staffOf(b);
@@ -305,6 +321,7 @@ export class PatrolSystem {
           const p = this._newPatroller(s);
           s.patrollers.push(p); this.patrollers.push(p);
         }
+        for (const p of s.patrollers) p.k = s.k;
         // fewer patrollers asked: idle ones leave first, busy ones finish their mission then leave
         while (s.patrollers.length > want) {
           let k = s.patrollers.findIndex((p) => p.state === P_IDLE);
@@ -548,7 +565,7 @@ export class PatrolSystem {
         if (r.t >= INF / 2) continue;
         any = true;
         const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
-        if (p && r.t < bt) { bt = r.t; best = { post, p, r }; }
+        if (p && r.t / post.k < bt) { bt = r.t / post.k; best = { post, p, r }; }
       }
       if (any) a.reach = 1; else this._setUnreachable(a);
       if (!best) continue;
@@ -626,8 +643,9 @@ export class PatrolSystem {
     while (tl > 0 && p.li < legs.length) {
       const l = legs[p.li];
       const rem = l.len - p.lu;
-      const need = rem / l.v;
-      if (tl < need) { p.lu += tl * l.v; tl = 0; } else { tl -= need; p.li++; p.lu = 0; }
+      const v = l.v * (p.k || 1);   // lift-top bases: faster patrollers
+      const need = rem / v;
+      if (tl < need) { p.lu += tl * v; tl = 0; } else { tl -= need; p.li++; p.lu = 0; }
     }
     const px = p.x, pz = p.z;
     if (p.li >= legs.length) {
