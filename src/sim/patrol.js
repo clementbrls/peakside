@@ -732,7 +732,16 @@ export class PatrolSystem {
     if (d) { a.x = d.x; a.z = d.z; a.y = d.y; }
     a.careBid = c.bid;
     if (c.used < c.beds) { c.used++; sk.deliver(a, c.bid, c.healMin); } else c.queue.push(a);
+    this._celebrate(a.name, p.x, p.y, p.z);
     return true;
+  }
+
+  /** juice: a skier is safe (handed over / brought back): floating label, a few confetti, a soft chime */
+  _celebrate(name, x, y, z) {
+    const g = this.game;
+    g.events.emit('fx:text', { x, y: y + 6, z, text: t('patrol.fx.safe', { name: name || '' }), kind: 'rescue' });
+    g.lifts?.celebrations?.burst?.(x, y + 2, z, 24, 0.55);
+    g.events.emit('sfx', { name: 'rescue' });
   }
 
   /** after a handover (or a lost casualty): back to the post along the pistes */
