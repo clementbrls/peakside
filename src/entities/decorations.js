@@ -1,15 +1,20 @@
-// DecorationSystem: cheap props (fir, bench, lamp, snowman, igloo, flags) rendered with one InstancedMesh
-// per type (+ one for lamp bulbs). Provides a mood bonus field for skiers (coarse spatial grid).
+// DecorationSystem: cheap props (fir, bench, lamp, snowman, igloo, flags, resort sign) rendered with one InstancedMesh
+// per type (+ one for lamp bulbs, + one for the name panels of the resort signs). Provides a mood bonus field for
+// skiers (coarse spatial grid). The resort signs all show the resort name (src/core/resort.js) from one shared canvas
+// texture, redrawn on 'resort:renamed', language change and load.
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
 import { DECORATIONS, DECORATION_MOOD_CAP } from '../config/balance.js';
-import { t } from '../core/i18n.js';
-import { getDecorationModel, bodyMaterial, bulbMaterial, updateGlow, disposeMeshes } from './meshes.js';
+import { t, onLangChange } from '../core/i18n.js';
+import { resortName } from '../core/resort.js';
+import { getDecorationModel, bodyMaterial, bulbMaterial, updateGlow, disposeMeshes, signFaceGeometry, SIGN_FACE, SIGN_RED } from './meshes.js';
 
 const CELL = 16;            // spatial grid cell (m)
 const EDGE_MARGIN = 3;
 const REFUND = 0.5;
 const INIT_CAP = 32;
+const SIGN_TEX_W = 1024;      // resort sign name texture (aspect of SIGN_FACE)
+const SIGN_FONT = 'Nunito, "Segoe UI", sans-serif';
 
 const _m4 = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -29,13 +34,18 @@ export class DecorationSystem {
     this._grid = new Map();
     this._dirtyY = false;
     this._offs = [];
+    this._sign = null;    // resort sign name panels: {canvas, tex, mat, geo}, shared by every sign
     this._maxRadius = 0;
     for (const d of Object.values(DECORATIONS)) this._maxRadius = Math.max(this._maxRadius, d.radius);
   }
 
   init() {
     this.game.scene.add(this.group);
-    this._offs.push(this.game.events.on('terrain:changed', () => { this._dirtyY = true; }));
+    this._offs.push(
+      this.game.events.on('terrain:changed', () => { this._dirtyY = true; }),
+      this.game.events.on('resort:renamed', () => this._drawSign()),
+      onLangChange(() => this._drawSign()),   // the default name is translated
+    );
     this.rebuildFromState();
   }
 
@@ -48,6 +58,7 @@ export class DecorationSystem {
     for (const d of list) { if (DECORATIONS[d.type]) { this._byId.set(d.id, d); this._gridAdd(d); } }
     for (const type of Object.keys(DECORATIONS)) this._repack(type);
     this._dirtyY = false;
+    this._drawSign();   // a loaded game may have another resort name
   }
 
   dispose() {
@@ -55,6 +66,7 @@ export class DecorationSystem {
     this._offs.length = 0;
     for (const e of this._types.values()) this._disposeType(e);
     this._types.clear();
+    if (this._sign) { this._sign.geo.dispose(); this._sign.mat.dispose(); this._sign.tex.dispose(); this._sign = null; }
     this.group.removeFromParent();
     disposeMeshes();
   }
@@ -62,6 +74,48 @@ export class DecorationSystem {
   _disposeType(e) {
     e.mesh?.removeFromParent(); e.mesh?.dispose();
     e.bulb?.removeFromParent(); e.bulb?.dispose();
+    e.face?.removeFromParent(); e.face?.dispose();
+  }
+
+  // ------------------------------------------------------------------ resort sign name
+  /** shared name-panel resources, created with the first sign */
+  _signRes() {
+    if (this._sign) return this._sign;
+    const canvas = document.createElement('canvas');
+    canvas.width = SIGN_TEX_W;
+    canvas.height = Math.round(SIGN_TEX_W * SIGN_FACE.h / SIGN_FACE.w);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    this._sign = { canvas, tex, mat: new THREE.MeshLambertMaterial({ map: tex }), geo: signFaceGeometry() };
+    this._drawSign();
+    // the web font may not be ready for the first drawing: draw again once it is
+    document.fonts?.load?.(`900 100px ${SIGN_FONT}`).then(() => this._drawSign(), () => {});
+    return this._sign;
+  }
+
+  /** (re)draw the resort name: white letters and a white frame on the red board */
+  _drawSign() {
+    const s = this._sign;
+    if (!s) return;
+    const c = s.canvas, ctx = c.getContext('2d'), W = c.width, H = c.height;
+    ctx.fillStyle = SIGN_RED;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(24, 24, W - 48, H - 48, 26); else ctx.rect(24, 24, W - 48, H - 48);
+    ctx.stroke();
+    const name = resortName(this.game.state);
+    let size = Math.round(H * 0.5);
+    ctx.font = `900 ${size}px ${SIGN_FONT}`;
+    const maxW = W - 130, w0 = ctx.measureText(name).width;
+    if (w0 > maxW) { size = Math.max(24, Math.floor(size * maxW / w0)); ctx.font = `900 ${size}px ${SIGN_FONT}`; }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, W / 2, H / 2 + size * 0.05);
+    s.tex.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ spatial grid
@@ -109,9 +163,10 @@ export class DecorationSystem {
     if (e) return e;
     const model = getDecorationModel(type);
     const shadows = this.game.quality.shadows > 0;
-    e = { type, model, cap: INIT_CAP, mesh: null, bulb: null, ids: [] };
+    e = { type, model, cap: INIT_CAP, mesh: null, bulb: null, face: null, ids: [] };
     e.mesh = this._makeMesh(model.body, bodyMaterial(), e.cap, shadows);
     if (model.bulb) e.bulb = this._makeMesh(model.bulb, bulbMaterial(), e.cap, false);
+    if (DECORATIONS[type].sign) { const s = this._signRes(); e.face = this._makeMesh(s.geo, s.mat, e.cap, false); }
     this._types.set(type, e);
     return e;
   }
@@ -133,7 +188,7 @@ export class DecorationSystem {
     for (const d of list) if (d.type === type) n++;
     if (n === 0) {
       const e = this._types.get(type);
-      if (e) { e.mesh.count = 0; if (e.bulb) e.bulb.count = 0; e.ids.length = 0; }
+      if (e) { e.mesh.count = 0; if (e.bulb) e.bulb.count = 0; if (e.face) e.face.count = 0; e.ids.length = 0; }
       return;
     }
     let e = this._entry(type);
@@ -144,6 +199,7 @@ export class DecorationSystem {
       e.cap = cap;
       e.mesh = this._makeMesh(e.model.body, bodyMaterial(), cap, shadows);
       if (e.model.bulb) e.bulb = this._makeMesh(e.model.bulb, bulbMaterial(), cap, false);
+      if (DECORATIONS[type].sign) { const s = this._signRes(); e.face = this._makeMesh(s.geo, s.mat, cap, false); }
     }
     const terrain = this.game.terrain;
     e.ids.length = 0;
@@ -155,11 +211,13 @@ export class DecorationSystem {
       _m4.compose(_p, _q, _s);
       e.mesh.setMatrixAt(i, _m4);
       if (e.bulb) e.bulb.setMatrixAt(i, _m4);
+      if (e.face) e.face.setMatrixAt(i, _m4);
       e.ids[i++] = d.id;
     }
     e.mesh.count = n;
     e.mesh.instanceMatrix.needsUpdate = true;
     if (e.bulb) { e.bulb.count = n; e.bulb.instanceMatrix.needsUpdate = true; }
+    if (e.face) { e.face.count = n; e.face.instanceMatrix.needsUpdate = true; }
   }
 
   // ------------------------------------------------------------------ validation
@@ -171,21 +229,35 @@ export class DecorationSystem {
     res.cost = def.cost;
     res.h = g.terrain.heightAt(x, z);
     res.affordable = g.state.sandbox || g.state.money >= def.cost;
-    if (!g.terrain.isInside(x, z, EDGE_MARGIN)) { res.reason = 'outside'; return res; }
-    if (g.zones && !g.zones.ownedAt(x, z)) { res.reason = 'land'; return res; } // land not bought yet (src/sim/zones.js)
-    if (g.road && g.road.hitsRect(x, z, 0, 0.8, 0.8, 0.5)) { res.reason = 'road'; return res; } // not on the road
+    if (!g.state.sandbox && (def.stars || 0) > g.state.stars) { res.reason = 'stars'; return res; }
+    // wide props (`w`: the resort sign board): check both ends and the middle, else the point itself
+    const n = def.w ? 3 : 1, cs = Math.cos(rot), sn = Math.sin(rot);
+    for (let i = 0; i < n; i++) {
+      const lx = n > 1 ? (i - 1) * def.w / 2 : 0;
+      const reason = this._pointBlocked(x + lx * cs, z - lx * sn);
+      if (reason) { res.reason = reason; return res; }
+    }
+    res.valid = true; res.reason = null;
+    return res;
+  }
+
+  /** why a prop cannot stand at (x, z): a `building.invalid.*` key suffix, or null */
+  _pointBlocked(x, z) {
+    const g = this.game;
+    if (!g.terrain.isInside(x, z, EDGE_MARGIN)) return 'outside';
+    if (g.zones && !g.zones.ownedAt(x, z)) return 'land'; // land not bought yet (src/sim/zones.js)
+    if (g.road && g.road.hitsRect(x, z, 0, 0.8, 0.8, 0.5)) return 'road'; // not on the road
     const pistes = g.pistes;
     if (pistes && typeof pistes.nearestPoint === 'function') {
       const np = pistes.nearestPoint(x, z, 60);
       if (np) {
         const p = g.state.pistes.find((e) => e.id === np.pisteId);
         const half = p ? p.width / 2 : 10;
-        if (np.dist < half * 0.7) { res.reason = 'piste'; return res; }
+        if (np.dist < half * 0.7) return 'piste';
       }
     }
-    if (g.buildings && g.buildings.buildingAt && g.buildings.buildingAt(x, z, 0.5) !== null) { res.reason = 'overlap'; return res; }
-    res.valid = true; res.reason = null;
-    return res;
+    if (g.buildings && g.buildings.buildingAt && g.buildings.buildingAt(x, z, 0.5) !== null) return 'overlap';
+    return null;
   }
 
   // ------------------------------------------------------------------ edit API

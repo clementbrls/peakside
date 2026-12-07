@@ -7,7 +7,6 @@ export default {
   'building.name.rental': 'Ski rental',
   'building.name.school': 'Ski school',
   'building.name.parking': 'Parking',
-  'building.name.sign': 'Resort sign',
   'building.name.patrolPost': 'Ski patrol post',
   'building.name.patrolCenter': 'Main patrol station',
   'building.name.chalet': 'Chalet',
@@ -20,7 +19,6 @@ export default {
   'building.desc.summitRestaurant': 'Breathtaking views up high. Premium dishes.',
   'building.desc.rental': 'Skis and boots for guests without gear.',
   'building.desc.school': 'Lessons for beginners, boosts your reputation.',
-  'building.desc.sign': 'A big red board with the name of your resort, as at every good resort. Rename the resort from its panel.',
   'building.desc.parking': 'Car park beside the valley road: a new entrance for skiers (link it to the slopes with a lift).',
   'building.desc.patrolPost': 'Patrollers ride the pistes to injured skiers. Build it close to risky runs.',
   'building.desc.patrolCenter': 'Medical centre with its own patrollers: heals injured skiers faster than the welcome center.',
@@ -71,6 +69,7 @@ export default {
   'deco.name.snowman': 'Snowman',
   'deco.name.igloo': 'Igloo',
   'deco.name.flags': 'Bunting',
+  'deco.name.sign': 'Resort sign',
 
   'deco.desc.fir': 'A little fir to green up the resort.',
   'deco.desc.bench': 'A place to catch your breath.',
@@ -78,6 +77,7 @@ export default {
   'deco.desc.snowman': 'Always smiling (almost).',
   'deco.desc.igloo': 'Kids love it.',
   'deco.desc.flags': 'A string of colourful flags.',
+  'deco.desc.sign': 'A big red board with the name of your resort, as at every good resort. Rename the resort from its panel.',
 
   'deco.tip.mood': 'Mood',
   'deco.tip.radius': 'Radius',
