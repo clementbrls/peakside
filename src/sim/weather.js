@@ -7,7 +7,7 @@ import { WEATHER, PISTE, LIFTS, TIME } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import {
   startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
-  rollTemp, tempAt, snowDatum, glacierDepth,
+  rollTemp, tempAt, snowDatum, glacierDepth, setAspectSeason, aspectVersion,
 } from './snow.js';
 
 /** @typedef {'sunny'|'cloudy'|'snow'|'storm'} WeatherId */
@@ -25,14 +25,17 @@ export class WeatherSystem {
     this.snowVersion = 0;
   }
 
-  init() { this._seasonSeen = this.game.state.time.season; this.ensureBands(); }
+  init() { this._seasonSeen = this.game.state.time.season; this._aspectDay(); this.ensureBands(); }
   rebuildFromState() {
     this._seasonSeen = this.game.state.time.season;
+    this._aspectDay();
     this.ensureBands();
     this.refreshPistes();
     this._snowChanged();
   }
   update() { this.syncSeason(); }
+  /** exposure of the current day (real-terrain maps: sunny faces worse towards spring), see snow.js setAspectSeason */
+  _aspectDay(day = this.game.state.time.day || 1) { setAspectSeason(day, TIME.SEASON_DAYS); }
   dispose() {}
 
   // ------------------------------------------------------------------ queries
@@ -114,13 +117,13 @@ export class WeatherSystem {
    */
   pisteSnowY(rt) {
     const a = rt.polyline;
-    if (rt._snowY && rt._snowYSrc === a) return rt._snowY;
+    if (rt._snowY && rt._snowYSrc === a && rt._snowYV === aspectVersion()) return rt._snowY;
     const n = (a.length / 3) | 0, out = new Float32Array(n), ter = this.game.terrain;
     for (let i = 0; i < n; i++) {
       const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
       out[i] = Math.max(0, y) + (ter && ter.aspectShiftAt ? ter.aspectShiftAt(x, z, 12) : 0);
     }
-    rt._snowY = out; rt._snowYSrc = a;
+    rt._snowY = out; rt._snowYSrc = a; rt._snowYV = aspectVersion();
     return out;
   }
 
@@ -189,6 +192,7 @@ export class WeatherSystem {
 
   _newSeason() {
     const s = this.game.state, w = s.weather;
+    this._aspectDay(1);
     w.snowBands = startBands(this.game.terrain ? this.game.terrain.maxHeight : 0);
     w.villageDepthCm = depthAtBands(w.snowBands, snowDatum()); // the climate reference (start village)
     w.freshSnowCm = 0;
@@ -252,6 +256,7 @@ export class WeatherSystem {
     const nextDay = Math.min(TIME.SEASON_DAYS, (s.time.day || 1) + 1);
     const rt = rollTemp(nextDay, TIME.SEASON_DAYS, w.today, w.tempAnom || 0, () => this._rand());
     w.tempBase = rt.temp; w.tempAnom = rt.anom;
+    this._aspectDay(nextDay);
 
     // 4. pistes
     let changed = false;

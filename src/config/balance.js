@@ -368,6 +368,10 @@ export const WEATHER = {
   // 1500 m 60-100, 2000 m 100-150, 2500 m 150-250). Same weather chain, snowfall, melt and aspect rules as above.
   REAL: {
     START_CM: 5, START_REF_M: 1000, START_PER_100M: 8.4, // day-1 depth: 5 cm at 1000 m + this per 100 real m
+    // exposure in REAL m (replaces ASPECT_NORTH_M / ASPECT_SOUTH_M here): a steep north face keeps its snow like a slope
+    // 150 m higher; a south face loses it like a slope 130 m lower in winter, up to 250 m lower at the end of the season
+    // (spring sun: the snowline of the sunny side climbs far above the shady one, as in the Alps)
+    ASPECT_NORTH_M: 150, ASPECT_SOUTH_M: 130, ASPECT_SOUTH_SPRING_M: 120,
     REF_M: 1500,               // the day's temperature and snowfall (SNOWFALL_CM) are given at this real altitude
     // temperature at REF_M along the season (t 0..1): ~0 degC early December, ~-2 in the heart of winter (0 degC
     // isotherm ~1200-1500 m on a typical day), spring thaw at the end
