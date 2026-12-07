@@ -61,7 +61,7 @@ const EMOTE_FOR = {
   newSector: EM_WOW, fastQueue: EM_WOW, lapping: EM_HAPPY, carpetPractice: EM_HAPPY,
   trapTop: EM_ANGRY, missedReturn: EM_ANGRY, homeRush: EM_TIRED,
   // ski patrol
-  noPatrol: EM_ANGRY, limpedDown: EM_ANGRY, rescued: EM_HAPPY, patrolFast: EM_HAPPY, healed: EM_HAPPY,
+  noPatrol: EM_ANGRY, limpedDown: EM_ANGRY, rescued: EM_HAPPY, patrolFast: EM_HAPPY, healed: EM_HAPPY, powderRun: EM_WOW,
   // riding a lift down: no bubble (neutral, positive line in the feed)
 };
 const NOISE_SPAN = CHOICE.NOISE[1] - CHOICE.NOISE[0];
@@ -1521,6 +1521,14 @@ export class SkierSystem {
     } else if (fit >= 1 && q >= 0.75 && g.rng() < 0.45) {
       this._think(a, 'greatRun', true, { name: pname });
       if (fit === 2) this._note(a, 'compliments', 'greatPiste:' + id);
+    }
+    // secured powder run (ski patrol powder control, sim/patrol.js): once per skier and day, not when too hard
+    const pr = g.state.pistes.find((x) => x.id === id);
+    if (pr && pr.powder === 2 && fit >= 0 && frac >= 0.4 && !a.said.has('powderRun')) {
+      a.said.add('powderRun');
+      a.mood += PATROL.POWDER_MOOD;
+      this._think(a, 'powderRun', true, { name: pname });
+      this._note(a, 'compliments', 'powderRun');
     }
     if (q < 0.35) {
       this._think(a, 'badSnow', false);

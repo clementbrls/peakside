@@ -575,55 +575,65 @@ export class PatrolSystem {
 
   // ------------------------------------------------------------------ avalanche control
   /**
-   * Morning after heavy snow (state.weather.freshSnowCm >= PATROL.AVA_SNOW_CM, patrol unlocked): open red / black
-   * pistes close (p.avaClosed) until a patroller secures them (rides to the top, blasts for AVA_WORK s). Those nobody
-   * secures reopen by themselves at PATROL.AVA_REOPEN_MIN.
+   * Powder morning after heavy snow (state.weather.freshSnowCm >= PATROL.AVA_SNOW_CM, patrol unlocked): open red /
+   * black pistes get fresh powder to secure (p.powder = 1). They stay OPEN: a patroller who secures one (rides to its
+   * top, avalanche control for AVA_WORK s) turns it into a secured powder run (p.powder = 2, bonus mood in
+   * skiers.js). At PATROL.AVA_REOPEN_MIN the powder is tracked out (p.powder = 0 everywhere). Never a penalty.
    */
   _avalancheMorning() {
     const g = this.game, st = g.state;
+    for (const p of st.pistes) {   // yesterday's powder is gone; old saves of this branch: closed pistes reopen
+      p.powder = 0;
+      if (p.avaClosed) { p.avaClosed = false; p.open = true; }
+    }
     if (g.skiers?.patrolUnlocked?.() === false) return;
     const fresh = st.weather?.freshSnowCm || 0;
     if (fresh < PATROL.AVA_SNOW_CM) return;
-    this.triggerAvalanche();
+    this.triggerPowder();
   }
 
-  /** close every open steep piste for avalanche control (also the dev panel); returns how many */
-  triggerAvalanche() {
+  /** fresh powder to secure on every open steep piste (also the dev panel); returns how many */
+  triggerPowder() {
     const g = this.game, st = g.state;
     let n = 0;
     for (const p of st.pistes) {
-      if (p.open === false || p.avaClosed) continue;
+      if (p.open === false || p.powder) continue;
       const rt = g.pistes?.getRuntime?.(p.id);
       if (!rt || (rt.difficulty | 0) < PATROL.AVA_MIN_DIFF) continue;
-      p.open = false; p.avaClosed = true; n++;
+      p.powder = 1; n++;
     }
     if (!n) return 0;
     const ps = dayPatrolStats(st);
-    ps.avaPistes = (ps.avaPistes || 0) + n;
+    ps.powderPistes = (ps.powderPistes || 0) + n;
     g.events.emit('pistes:changed', { id: null });
-    g.events.emit('patrol:avalanche', { n });
-    g.events.emit('toast', { text: t('patrol.ava.toast', { n }), kind: 'warn' });
+    g.events.emit('patrol:powder', { n });
+    g.events.emit('toast', { text: t('patrol.powder.toast', { n }), kind: 'good' });
     return n;
   }
 
-  /** a piste is safe again (secured by a patroller, or the snow settled at AVA_REOPEN_MIN) */
-  _reopenAva(pid, secured) {
+  /** a patroller secured the powder of a piste: secured powder run until the powder is tracked out */
+  _securePowder(pid) {
     const g = this.game;
     const p = g.state.pistes.find((q) => q.id === pid);
-    if (!p || !p.avaClosed) return;
-    p.avaClosed = false; p.open = true;
+    if (!p || p.powder !== 1) return;
+    p.powder = 2;
     const ps = dayPatrolStats(g.state);
-    if (secured) ps.avaSecured = (ps.avaSecured || 0) + 1;
+    ps.powderSecured = (ps.powderSecured || 0) + 1;
     g.events.emit('pistes:changed', { id: pid });
-    g.events.emit('patrol:secured', { pisteId: pid, secured });
+    g.events.emit('patrol:secured', { pisteId: pid });
   }
 
   _dispatchSecure() {
     const g = this.game, st = g.state;
     let todo = null;
-    for (const p of st.pistes) if (p.avaClosed) (todo ||= []).push(p.id);
+    for (const p of st.pistes) if (p.powder === 1) (todo ||= []).push(p.id);
+    if ((st.time?.minutes || 0) >= PATROL.AVA_REOPEN_MIN) {   // the powder is tracked out
+      let any = false;
+      for (const p of st.pistes) if (p.powder) { p.powder = 0; any = true; }
+      if (any) g.events.emit('pistes:changed', { id: null });
+      return;
+    }
     if (!todo) return;
-    if ((st.time?.minutes || 0) >= PATROL.AVA_REOPEN_MIN) { for (const pid of todo) this._reopenAva(pid, false); return; }
     const taken = new Set();
     for (const q of this.patrollers) if ((q.state === P_SEC || q.state === P_BLAST) && !q.dead) taken.add(q.secPiste);
     for (const pid of todo) {
@@ -716,7 +726,7 @@ export class PatrolSystem {
         return;
       case P_SEC: {
         const pr = this.game.state.pistes.find((q) => q.id === p.secPiste);
-        if (!pr || !pr.avaClosed) { this._planBack(p); return; }   // reopened meanwhile (player, noon) or removed
+        if (!pr || pr.powder !== 1) { this._planBack(p); return; }   // powder tracked out (noon) or piste removed
         if (this._move(p, dt)) { p.state = P_BLAST; p.timer = PATROL.AVA_WORK; p.kneel = 1; }
         return;
       }
@@ -725,7 +735,7 @@ export class PatrolSystem {
         if (p.timer > 0) return;
         p.kneel = 0;
         this.game.events.emit('sfx', { name: 'boom' });
-        this._reopenAva(p.secPiste, true);
+        this._securePowder(p.secPiste);
         this._planBack(p);
         return;
       default: return;

@@ -192,6 +192,7 @@ function pisteView(g, id) {
   const sNets = switchRow(t('patrol.piste.nets'), () => !!p.safetyNets, (v) => { g.pistes?.update?.(id, { safetyNets: v }); }, true);
   const kSafety = kv(t('patrol.piste.safety')), kInjured = kv(t('patrol.piste.injuredToday'));
   const safetyHint = el('div', { class: 'hint' });
+  const powderNote = notice('good');   // ski patrol powder control (sim/patrol.js): fresh powder to secure / secured
 
   // width: slider shows the extra cost live and applies on release (pistes.update with the cost delta; no refund if narrower)
   const wLabel = el('div', { class: 'kv-lab' });
@@ -234,6 +235,7 @@ function pisteView(g, id) {
     widthRow,
     quality,
     kvs([kSnow]), snowBar.root, snowHint,
+    powderNote,
     kvs([kPass, kSafety, kInjured]), safetyHint,
     el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
@@ -293,7 +295,6 @@ function pisteView(g, id) {
       if (c.ok && connState.textContent !== t('panel.piste.linked')) connState.textContent = t('panel.piste.linked');
       let key = 'open', cls = 'good';
       if (p.autoClosed) { key = 'autoClosed'; cls = 'bad'; }
-      else if (p.avaClosed) { key = 'avaClosed'; cls = 'bad'; }
       else if (p.open === false) { key = 'closed'; cls = 'warn'; }
       else if (!c.reachable) { key = 'notConnected'; cls = 'warn'; }
       else if (!c.returns) { key = 'deadEnd'; cls = 'bad'; }
@@ -301,11 +302,10 @@ function pisteView(g, id) {
       statusBadge.className = `badge status-${cls}`;
       // the connection problem is shown even when the piste is closed (it is what the player has to fix)
       const problem = !c.reachable ? 'panel.piste.unreachable' : !c.returns ? 'panel.piste.deadEnd' : null;
-      warn.hidden = key !== 'autoClosed' && key !== 'avaClosed' && !problem;
+      warn.hidden = key !== 'autoClosed' && !problem;
       if (!warn.hidden) {
         const fix = c.fixKey ? ` ${t(c.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS })}` : '';
-        const reopen = `${Math.floor(PATROL.AVA_REOPEN_MIN / 60)}:${String(PATROL.AVA_REOPEN_MIN % 60).padStart(2, '0')}`;
-        warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : key === 'avaClosed' ? t('patrol.ava.hint', { time: reopen }) : `${t(problem)}${fix}`);
+        warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
       }
 
       sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
@@ -313,6 +313,8 @@ function pisteView(g, id) {
         const unlocked = g.skiers?.patrolUnlocked?.() !== false;
         kSafety.root.hidden = kInjured.root.hidden = sNets.root.hidden = !unlocked;
         if (!unlocked) safetyHint.hidden = true;
+        powderNote.hidden = !p.powder;
+        if (p.powder) powderNote.setText(t(p.powder === 2 ? 'patrol.powder.secured' : 'patrol.powder.todo'));
         const sf = pisteSafety(g, p);
         kSafety.set(t(`patrol.piste.level.${sf.level}`));
         kSafety.val.style.color = sf.level === 'risky' ? 'var(--bad)' : sf.level === 'average' ? 'var(--warn)' : 'var(--good)';
