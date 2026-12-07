@@ -156,7 +156,7 @@ export default {
   'dev.lifts.consoleDone': 'Tables écrites dans la console.',
   'dev.lifts.global': 'Global',
   'dev.lifts.cable': 'Vitesse câble',
-  'dev.lifts.cableNote': 'Échelle des trajets (câbles, ski, marche) : x2 partout = réglage recommandé à tester. Recalcule les temps de trajet des skieurs, non sauvegardé (rechargement = x1).',
+  'dev.lifts.cableNote': 'Échelle des trajets (câbles, ski, marche). Par défaut x2. Recalcule les trajets des skieurs ; non sauvegardé (rechargement = x2).',
   'dev.lifts.cableSet': 'Câbles x{n}.',
   'dev.lifts.throughput': 'Débit (toutes)',
   'dev.lifts.ski': 'Vitesse ski',

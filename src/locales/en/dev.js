@@ -156,7 +156,7 @@ export default {
   'dev.lifts.consoleDone': 'Tables written to the console.',
   'dev.lifts.global': 'Global',
   'dev.lifts.cable': 'Cable speed',
-  'dev.lifts.cableNote': 'Travel scale (cables, ski, walk): x2 everywhere = the recommended setting to try. Re-times the skiers’ routes; not saved (reload = x1).',
+  'dev.lifts.cableNote': 'Travel scale (cables, ski, walk). Default x2. Re-times the skiers’ routes; not saved (reload = x2).',
   'dev.lifts.cableSet': 'Cables x{n}.',
   'dev.lifts.throughput': 'Throughput (all)',
   'dev.lifts.ski': 'Ski speed',
