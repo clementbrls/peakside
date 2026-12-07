@@ -2,7 +2,7 @@
 // services summary for demand, per-day stats. Contract: docs/ARCHITECTURE.md "Buildings".
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
-import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS } from '../config/balance.js';
+import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL } from '../config/balance.js';
 import { realAlt } from '../world/altitude.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
@@ -395,6 +395,9 @@ export class BuildingSystem {
     const r = this._recs.get(id);
     if (!r || !patch) return false;
     if ('open' in patch) r.b.open = !!patch.open;
+    if ('patrollers' in patch && r.def.patrollers) {   // ski patrol staffing (sim/patrol.js reads staffOf(b))
+      r.b.patrollers = Math.max(PATROL.STAFF_MIN, Math.min(PATROL.STAFF_MAX, patch.patrollers | 0));
+    }
     if (typeof patch.name === 'string') {
       const n = patch.name.trim().slice(0, 40);
       if (n) r.b.name = n; else delete r.b.name;

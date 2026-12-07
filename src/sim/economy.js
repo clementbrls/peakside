@@ -7,7 +7,7 @@ import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './dem
 import { pisteAreaEstimate } from './weather.js';
 import { Investors } from './investors.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, buildingUpkeep } = balance;
 
 /** Revenue categories (GameState.stats.today.revenue). */
 export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
@@ -264,10 +264,18 @@ export class EconomySystem {
       const def = BUILDINGS[b.type];
       if (!def) continue;
       if (b.owner === 'investor') continue; // investor-owned: no upkeep for the player
-      blds += def.upkeep * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+      blds += buildingUpkeep(b) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
       if (b.open !== false && def.reputationBonus > schoolBonus) schoolBonus = def.reputationBonus;
     }
     this._charge(Math.round(blds), 'buildingUpkeep');
+    // ski patrol safety nets: maintenance booked with grooming (piste maintenance)
+    let nets = 0;
+    for (const p of s.pistes) {
+      if (!p.safetyNets) continue;
+      const rt = g.pistes?.getRuntime?.(p.id);
+      nets += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+    }
+    if (nets > 0) this._charge(Math.round(nets), 'grooming');
 
     // --- grooming & snowmaking (surfaces computed by weather.night(); fallback: estimate from state)
     const wn = g.weather && g.weather.lastNight;
@@ -352,6 +360,15 @@ export class EconomySystem {
       const prev = s.stats.history[s.stats.history.length - 1];
       if (prev && prev.wait != null) report.prevWait = prev.wait;
     }
+    {
+      // ski patrol KPIs (stats.today.patrol, see core/state.js dayPatrolStats): resp = average s-sim to pick-up
+      const ps = today.patrol || {};
+      report.patrol = {
+        injuries: ps.injuries || 0, rescued: ps.rescued || 0, limped: ps.limped || 0, healed: ps.healed || 0,
+        resp: ps.rescued ? Math.round((ps.respSum || 0) / ps.rescued * 10) / 10 : 0,
+      };
+      s.stats.patrolHealed = (s.stats.patrolHealed || 0) + report.patrol.healed; // all time ('healed20' mission)
+    }
     try {
       const evInfo = g.dailyEvents && g.dailyEvents.reportInfo ? g.dailyEvents.reportInfo() : null;
       if (evInfo) { report.events = evInfo.results; report.eventNext = evInfo.next; }
@@ -360,6 +377,7 @@ export class EconomySystem {
       season: report.season, day: report.day, visitors: report.visitors,
       revenue: report.revenue, expenses: report.expenses, net, mood: report.mood,
       wait: report.wait, queueShare: report.queueShare, missedReturns: report.missedReturns,
+      injuries: report.patrol.injuries, limped: report.patrol.limped, healed: report.patrol.healed,
     });
     if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
     s.stats.seasonNet = (s.stats.seasonNet || 0) + net;

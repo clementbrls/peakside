@@ -2,7 +2,8 @@
 // 'decoration'; activate({type}). Ghost follows the cursor (green/red), R / Shift+R / Shift+wheel rotate by
 // 15 deg, left click places (stays in the tool), right click / Esc leaves. Tooltip + small options bar.
 import * as THREE from 'three';
-import { BUILDINGS, DECORATIONS } from '../../config/balance.js';
+import { BUILDINGS, DECORATIONS, PATROL } from '../../config/balance.js';
+import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
 import { fmtAlt } from '../../ui/kit.js';
@@ -197,7 +198,8 @@ export class BuildTool {
     if (!c) { tip.style.display = 'none'; return; }
     const pv = c.pv, def = this._def, s = this.game.state;
     const link = c.link;
-    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}`;
+    const liftTop = def.patrollers ? !!liftTopNear(this.game, c.x, c.z) : false;
+    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}|${liftTop}`;
     if (key !== this._tipKey) {
       this._tipKey = key;
       tip.replaceChildren();
@@ -213,6 +215,12 @@ export class BuildTool {
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));
+        if (def.patrollers) {
+          rows.push(this._row(t('patrol.card.patrollers'), String(def.patrollers)));
+          const pct = Math.round((PATROL.LIFT_TOP_SPEED - 1) * 100);
+          rows.push(el('div', { class: liftTop ? 'bt-link bt-good' : 'bt-desc', text: t(liftTop ? 'patrol.liftTop.on' : 'patrol.liftTop.tip', { pct }) }));
+        }
+        if (def.careBeds) rows.push(this._row(t('patrol.card.beds'), String(def.careBeds)));
         if (def.beds) rows.push(this._row(t('building.tip.beds'), String(def.beds)));
         else if (def.price) rows.push(this._row(t('building.tip.price'), fmtMoney(def.price)));
         if (def.mood || def.guestMood) rows.push(this._row(t('building.tip.mood'), `+${def.mood || def.guestMood}`));

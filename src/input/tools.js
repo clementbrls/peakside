@@ -88,7 +88,7 @@ export class ToolManager {
   pick(ev) {
     const rc = this.raycasterFromEvent(ev);
     const g = this.game;
-    const systems = [['skier', g.skiers], ['building', g.buildings], ['lift', g.lifts], ['piste', g.pistes], ['decoration', g.decorations]];
+    const systems = [['skier', g.skiers], ['patroller', g.patrol], ['building', g.buildings], ['lift', g.lifts], ['piste', g.pistes], ['decoration', g.decorations]];
     let best = null;
     for (const [kind, sys] of systems) {
       if (!sys || typeof sys.pick !== 'function') continue;

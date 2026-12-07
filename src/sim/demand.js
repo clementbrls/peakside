@@ -108,7 +108,9 @@ export function priceFactor(pref, price, balance) {
 
 /**
  * Stars (0..5) from metrics: highest N such that the N first thresholds are all met.
- * @param {{reputation:number, km:number, bestDayVisitors:number}} metrics
+ * `patrolCenter` (optional, ski patrol): when it is exactly false, stars from `centerFromStars` (PATROL.CENTER_FROM_STARS)
+ * on are locked (the resort needs an open, connected main patrol station); undefined = not checked (balance simulator).
+ * @param {{reputation:number, km:number, bestDayVisitors:number, patrolCenter?:boolean, centerFromStars?:number}} metrics
  * @param {object} map
  * @returns {number}
  */
@@ -116,6 +118,7 @@ export function computeStars(metrics, map) {
   const th = map.stars;
   let n = 0;
   for (let i = 0; i < th.length; i++) {
+    if (metrics.patrolCenter === false && i + 1 >= (metrics.centerFromStars || Infinity)) break;
     if (metrics.reputation >= th[i].rep && metrics.km >= th[i].km && metrics.bestDayVisitors >= th[i].visitors) n = i + 1;
     else break;
   }

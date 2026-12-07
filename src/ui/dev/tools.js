@@ -468,6 +468,19 @@ export class DevTools {
 
   clearSkiers() { this.game.skiers.clearAll(); }
 
+  /** ski patrol: injure a random skier currently skiing (prefers one on screen) -> its id, or 0 */
+  injureSkier() {
+    const sk = this.game.skiers;
+    const list = sk.agents.filter((a) => a.active && a.state === 8 /* ST_SKI */);
+    if (!list.length) return 0;
+    const a = list[(Math.random() * list.length) | 0];
+    return sk.injure(a) ? a.id : 0;
+  }
+
+  /** ski patrol: injury rate multiplier (1 = normal) */
+  setInjuryMul(m) { this.game.skiers.injuryMul = Math.max(0, +m || 0); }
+  injuryMul() { return this.game.skiers.injuryMul; }
+
   /** counts by state of the active agents */
   skierCounts() {
     const sk = this.game.skiers;

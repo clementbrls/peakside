@@ -31,6 +31,7 @@ export class Fx {
     this._onResize = () => { this._W = window.innerWidth; this._H = window.innerHeight; };
     window.addEventListener('resize', this._onResize);
     this._off = game.events.on('fx:sale', (p) => this._sale(p));
+    this._offText = game.events.on('fx:text', (p) => this._text(p));   // e.g. ski patrol rescues {x, y, z, text, kind}
     this.unlock = new UnlockModal(game, parent);
     this._loop = (ts) => this._tick(ts);
   }
@@ -44,6 +45,13 @@ export class Fx {
     if (!this._raf) { this._last = 0; this._raf = requestAnimationFrame(this._loop); }
   }
 
+  /** a one-off label (not aggregated): class fx-<kind> */
+  _text(p) {
+    if (!p || !p.text) return;
+    this._spawn({ x: p.x, y: p.y, z: p.z, text: p.text, kind: p.kind || 'text' });
+    if (!this._raf) { this._last = 0; this._raf = requestAnimationFrame(this._loop); }
+  }
+
   _spawn(e) {
     let L = null;
     for (const l of this.labels) if (!l.live) { L = l; break; }
@@ -52,7 +60,8 @@ export class Fx {
       for (const l of this.labels) if (l.age > L.age) L = l;
     }
     L.live = true; L.age = 0; L.x = e.x; L.y = e.y; L.z = e.z;
-    L.text = fmtMoney(e.sum, { sign: true });
+    L.text = e.text ?? fmtMoney(e.sum, { sign: true });
+    L.el.className = e.kind ? `fx-money fx-${e.kind}` : 'fx-money';
     L.el.textContent = L.text;
     L.el.style.display = '';
   }
@@ -88,6 +97,7 @@ export class Fx {
 
   dispose() {
     this._off?.();
+    this._offText?.();
     cancelAnimationFrame(this._raf); this._raf = 0;
     window.removeEventListener('resize', this._onResize);
     this.unlock?.dispose();
