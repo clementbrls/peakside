@@ -27,7 +27,7 @@ export default {
   // panneau station
   'patrol.station.title': 'Secours',
   'patrol.station.patrollers': 'Pisteurs',
-  'patrol.station.patrollersVal': '{busy} en intervention / {n} ({posts} postes)',
+  'patrol.station.patrollersVal': '{busy} en intervention / {n} ({posts} bases)',
   'patrol.station.injuries': 'Blessés du jour',
   'patrol.station.injuriesVal': '{n} ({now} en attente)',
   'patrol.station.response': 'Délai moyen',

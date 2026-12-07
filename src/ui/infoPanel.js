@@ -650,15 +650,16 @@ function buildingView(g, id) {
       kUp.set(`${fmtMoney((def.upkeep || 0) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
       if (patrolPost || care) {
         const pi = g.patrol?.buildingInfo?.(id);
-        if (pi?.kind === 'post') {
-          kPat.set(t('patrol.panel.patrollersVal', { n: pi.patrollers, busy: pi.busy }));
-          kMis.set(fmtNumber(pi.missions));
+        if (pi?.post) {
+          kPat.set(t('patrol.panel.patrollersVal', { n: pi.post.patrollers, busy: pi.post.busy }));
+          kMis.set(fmtNumber(pi.post.missions));
         } else if (patrolPost) { kPat.set(b.open === false ? '—' : String(def.patrollers)); kMis.set('—'); }
-        if (pi?.kind === 'care') {
-          kBedsUsed.set(`${pi.used} / ${pi.beds}`);
-          careBar.set(pi.used / pi.beds, pi.used >= pi.beds ? '#ee8c8a' : '#7cc9a0');
-          kQueue.set(fmtNumber(pi.queue));
-          kHealed.set(fmtNumber(pi.healed));
+        if (pi?.care) {
+          const pc = pi.care;
+          kBedsUsed.set(`${pc.used} / ${pc.beds}`);
+          careBar.set(pc.used / pc.beds, pc.used >= pc.beds ? '#ee8c8a' : '#7cc9a0');
+          kQueue.set(fmtNumber(pc.queue));
+          kHealed.set(fmtNumber(pc.healed));
         } else if (care) { kBedsUsed.set(`— / ${def.careBeds}`); careBar.set(0); kQueue.set('—'); kHealed.set('—'); }
       }
       if (lodging) {

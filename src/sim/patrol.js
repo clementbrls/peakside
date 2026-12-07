@@ -9,6 +9,7 @@
 //
 // Runtime only (patrollers, casualties and beds are not saved): only state.stats.today.patrol persists.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILDINGS, PATROL, TRAVEL } from '../config/balance.js';
 import { buildSkierGeometry, SKIER_STATE } from './skiers.js';
 
@@ -19,6 +20,8 @@ const DISPATCH_PERIOD = 0.5;   // s-sim
 const CAP = 96;                // drawn patrollers + towed casualties
 const SCALE = 2.0;             // same oversize as the skiers
 const SLED_BACK = 2.2;         // m from the patroller to the sled centre
+const SLED_BACK_MOTOR = 4.4;   // ... when it is towed by the snowmobile
+const SEAT_Y = 0.72, SEAT_Z = -0.25;   // snowmobile seat point (model units, x SCALE)
 const JACKET = new THREE.Color('#d8322f');
 
 const _pos = { x: 0, y: 0, z: 0 };
@@ -100,12 +103,13 @@ export class PatrolSystem {
   dispose() {
     for (const off of this._offs) off();
     this._offs.length = 0;
-    for (const m of [this.meshBody, this.meshSled]) {
+    for (const m of [this.meshBody, this.meshSled, this.meshSeat, this.meshMotor]) {
       if (!m) continue;
       m.removeFromParent(); m.geometry.dispose(); m.dispose?.();
     }
     this._mat?.dispose(); this._sledMat?.dispose();
-    this.meshBody = this.meshSled = null;
+    this.meshBody = this.meshSled = this.meshSeat = this.meshMotor = null;
+    this._motorMat?.dispose();
   }
 
   /** day start / end: every patroller back at its post, beds and queues emptied (the skiers are gone) */
@@ -120,14 +124,13 @@ export class PatrolSystem {
   /** info panel: {kind:'post', patrollers, busy, missions} | {kind:'care', beds, used, queue, healed, healMin} | null */
   buildingInfo(bid) {
     this._sync();
-    const s = this.posts.get(bid);
-    if (s) {
-      const busy = s.patrollers.filter((p) => p.state !== P_IDLE).length;
-      return { kind: 'post', patrollers: s.patrollers.length, busy, missions: s.missions, reachable: s.fwd != null };
-    }
-    const c = this.cares.get(bid);
-    if (c) return { kind: 'care', beds: c.beds, used: c.used, queue: c.queue.length, healed: c.healed, healMin: c.healMin, main: c.main };
-    return null;
+    // a building can be both (the main patrol station has patrollers and beds): {post, care}, each one or null
+    const s = this.posts.get(bid), c = this.cares.get(bid);
+    if (!s && !c) return null;
+    return {
+      post: s ? { patrollers: s.patrollers.length, busy: s.patrollers.filter((p) => p.state !== P_IDLE).length, missions: s.missions, reachable: s.fwd != null } : null,
+      care: c ? { beds: c.beds, used: c.used, queue: c.queue.length, healed: c.healed, healMin: c.healMin, main: c.main } : null,
+    };
   }
 
   /** counts for the station panel: {posts, patrollers, busy, injured (waiting now)} */
@@ -225,7 +228,7 @@ export class PatrolSystem {
     for (const b of st.buildings) {
       const def = BUILDINGS[b.type];
       if (!def) continue;
-      if (b.type === 'patrolPost' && b.open !== false) {
+      if (def.patrollers && b.open !== false) {   // patrol post, and the main patrol station (it has its own team)
         seenP.add(b.id);
         let s = this.posts.get(b.id);
         if (!s) this.posts.set(b.id, s = { bid: b.id, node: -1, fwd: null, rev: null, missions: 0, patrollers: [] });
@@ -238,7 +241,8 @@ export class PatrolSystem {
           const p = this._newPatroller(s);
           s.patrollers.push(p); this.patrollers.push(p);
         }
-      } else if (def.careBeds && b.open !== false) {
+      }
+      if (def.careBeds && b.open !== false) {
         seenC.add(b.id);
         let c = this.cares.get(b.id);
         if (!c) this.cares.set(b.id, c = { bid: b.id, node: -1, rev: null, main: b.type !== 'home', beds: def.careBeds, healMin: def.healMin, used: 0, queue: [], healed: 0 });
@@ -263,7 +267,7 @@ export class PatrolSystem {
   _newPatroller(post) {
     const p = {
       id: this.nextId++, post: post.bid, state: P_IDLE, orphan: false, dead: false,
-      x: 0, y: 0, z: 0, yaw: 0, kneel: 0, legs: [], li: 0, lu: 0, ex: 0, ez: 0,
+      x: 0, y: 0, z: 0, yaw: 0, kneel: 0, motor: false, legs: [], li: 0, lu: 0, ex: 0, ez: 0,
       casualty: null, att: null, care: 0, timer: 0, slot: this.patrollers.length,
     };
     this._setIdle(p);
@@ -305,7 +309,7 @@ export class PatrolSystem {
     const { vd, vu, vf } = this._speeds();
     if (pid) {
       const sa = net.sa[ai], sb = net.sb[ai];
-      return { pid, sa, sb, len: Math.abs(sb - sa), v: sb > sa ? vd : vu };
+      return { pid, sa, sb, len: Math.abs(sb - sa), v: sb > sa ? vd : vu, up: sb < sa };
     }
     const a = nodes[net.from[ai]], b = nodes[net.to[ai]];
     return { pid: 0, x0: a.x, z0: a.z, x1: b.x, z1: b.z, len: Math.hypot(b.x - a.x, b.z - a.z), v: vf };
@@ -313,7 +317,7 @@ export class PatrolSystem {
 
   _pisteLeg(pid, sa, sb) {
     const { vd, vu } = this._speeds();
-    return { pid, sa, sb, len: Math.abs(sb - sa), v: sb > sa ? vd : vu };
+    return { pid, sa, sb, len: Math.abs(sb - sa), v: sb > sa ? vd : vu, up: sb < sa };
   }
 
   _walkLeg(x0, z0, x1, z1) {
@@ -375,9 +379,24 @@ export class PatrolSystem {
       if (k < bk) { bk = k; best = c; }
     }
     if (!best) { this._straightToEnd(p); return; }
-    const cn = gr.nodes[best.node];
-    this._setPath(p, [lead, ...this._pathRev(best.rev, n)], cn.x, cn.z);
-    p.care = best.bid;
+    this._toCareDoor(p, [lead, ...this._pathRev(best.rev, n)], best);
+  }
+
+  /** end a towing path at the door of care building c (welcome center or main patrol station only) */
+  _toCareDoor(p, legs, c) {
+    const n = this.game.graph.nodes[c.node];
+    const d = this.game.buildings.doorPosition(c.bid, {}) || n;
+    const last = legs.length ? this._legEnd(legs[legs.length - 1]) : { x: p.x, z: p.z };
+    legs.push(this._walkLeg(last.x, last.z, d.x, d.z));
+    this._setPath(p, legs, d.x, d.z);
+    p.care = c.bid;
+  }
+
+  /** end point of a leg */
+  _legEnd(l) {
+    if (!l.pid) return { x: l.x1, z: l.z1 };
+    this._legPos(l, l.len);
+    return { x: _pos.x, z: _pos.z };
   }
 
   /** go back the way we came (same pistes, reversed) */
@@ -407,7 +426,7 @@ export class PatrolSystem {
   }
 
   _setIdle(p) {
-    p.state = P_IDLE; p.legs = []; p.li = 0; p.lu = 0; p.kneel = 0; p.casualty = null;
+    p.state = P_IDLE; p.legs = []; p.li = 0; p.lu = 0; p.kneel = 0; p.motor = false; p.casualty = null;
     const d = this.game.buildings?.doorPosition?.(p.post, {});
     if (d) {
       const k = (p.id % 3) - 1;
@@ -473,7 +492,7 @@ export class PatrolSystem {
       case P_OUT:
         if (!a || !a.active || a.state !== SKIER_STATE.INJURED) { p.casualty = null; this._retrace(p); p.state = P_BACK; return; }
         if (this._move(p, dt)) {
-          p.state = P_AID; p.timer = PATROL.FIRST_AID; p.kneel = 1;
+          p.state = P_AID; p.timer = PATROL.FIRST_AID; p.kneel = 1; p.motor = false;
           p.yaw = Math.atan2(a.x - p.x, a.z - p.z);
         }
         return;
@@ -494,7 +513,7 @@ export class PatrolSystem {
       case P_HAND:
         p.timer -= dt;
         if (p.timer > 0) return;
-        if (a && a.active && a.state === SKIER_STATE.CARRIED) this._handOver(p, a);
+        if (a && a.active && a.state === SKIER_STATE.CARRIED && !this._handOver(p, a)) return;   // re-routed
         p.casualty = null;
         this._planBack(p);
         return;
@@ -525,6 +544,9 @@ export class PatrolSystem {
       else { _pos.x = p.ex; _pos.z = p.ez; }
     } else this._legPos(legs[p.li], p.lu);
     p.x = _pos.x; p.z = _pos.z; p.y = this.game.terrain.heightAt(p.x, p.z) + 0.1;
+    // snowmobile on the uphill stretches of a piste, skis downhill; walk links keep the current one
+    const cur = legs[Math.min(p.li, legs.length - 1)];
+    if (cur && cur.pid) p.motor = !!cur.up;
     const mx = p.x - px, mz = p.z - pz;
     if (mx * mx + mz * mz > 1e-4) p.yaw = Math.atan2(mx, mz);
     return p.li >= legs.length;
@@ -565,9 +587,7 @@ export class PatrolSystem {
     }
     if (best) {
       const legs = [this._pisteLeg(a.injPiste, a.injS, best.r.sb), ...this._pathRev(best.c.rev, best.r.node)];
-      const n = this.game.graph.nodes[best.c.node];
-      this._setPath(p, legs, n.x, n.z);
-      p.care = best.c.bid;
+      this._toCareDoor(p, legs, best.c);
       return;
     }
     // nothing reachable along the pistes: straight to the nearest care building (rare: disconnected network)
@@ -584,12 +604,27 @@ export class PatrolSystem {
 
   _handOver(p, a) {
     const sk = this.game.skiers;
-    const c = this.cares.get(p.care) || [...this.cares.values()][0];
-    if (!c) { sk.limpDown(a); return; }
+    const c = this.cares.get(p.care);
+    if (!c) {
+      // the planned care building is gone (closed / demolished): tow to another one, never anywhere else
+      let nc = null, nd = Infinity;
+      for (const o of this.cares.values()) {
+        const d = this.game.buildings.doorPosition(o.bid, {});
+        const dd = d ? Math.hypot(d.x - p.x, d.z - p.z) : Infinity;
+        if (dd < nd) { nd = dd; nc = { o, d }; }
+      }
+      if (nc) {   // straight to the nearest one (rare: a building closed during the trip)
+        this._setPath(p, [this._walkLeg(p.x, p.z, nc.d.x, nc.d.z)], nc.d.x, nc.d.z);
+        p.care = nc.o.bid; p.state = P_TOW;
+        return false;
+      }
+      sk.limpDown(a); return true;
+    }
     const d = this.game.buildings.doorPosition(c.bid, {});
     if (d) { a.x = d.x; a.z = d.z; a.y = d.y; }
     a.careBid = c.bid;
     if (c.used < c.beds) { c.used++; sk.deliver(a, c.bid, c.healMin); } else c.queue.push(a);
+    return true;
   }
 
   /** after a handover (or a lost casualty): back to the post along the pistes */
@@ -664,21 +699,27 @@ export class PatrolSystem {
     sledGeo.translate(0, 0.18, 0);
     this._sledMat = new THREE.MeshLambertMaterial({ color: '#f07a2a', flatShading: true });
     const sled = new THREE.InstancedMesh(sledGeo, this._sledMat, CAP);
-    for (const m of [body, sled]) {
+    // seated patrollers + their snowmobiles (uphill)
+    const seat = new THREE.InstancedMesh(buildSkierGeometry(true), mat, CAP);
+    seat.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+    this._motorMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const motor = new THREE.InstancedMesh(buildSnowmobileGeometry(), this._motorMat, CAP);
+    for (const m of [body, sled, seat, motor]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false; m.count = 0; m.castShadow = false;
     }
-    body.name = 'patrollers'; sled.name = 'patrol-sleds';
-    this.meshBody = body; this.meshSled = sled;
-    g.scene.add(body, sled);
+    body.name = 'patrollers'; sled.name = 'patrol-sleds'; seat.name = 'patrol-riders'; motor.name = 'patrol-snowmobiles';
+    this.meshBody = body; this.meshSled = sled; this.meshSeat = seat; this.meshMotor = motor;
+    g.scene.add(body, sled, seat, motor);
   }
 
   _updateMeshes() {
-    const B = this.meshBody, S = this.meshSled;
+    const B = this.meshBody, S = this.meshSled, R = this.meshSeat, M = this.meshMotor;
     if (!B) return;
     const bm = B.instanceMatrix.array, bc = B.instanceColor.array, sm = S.instanceMatrix.array;
+    const rm = R.instanceMatrix.array, rc = R.instanceColor.array, mm = M.instanceMatrix.array;
     const T = this.game.terrain, sk = this.game.skiers;
-    let nb = 0, ns = 0;
+    let nb = 0, ns = 0, nr = 0;
     const putBody = (x, y, z, yaw, pitch, sy, col, sc = SCALE) => {
       if (nb >= CAP) return;
       _e.set(pitch, yaw, 0, 'YXZ'); _q.setFromEuler(_e);
@@ -689,10 +730,20 @@ export class PatrolSystem {
     };
     for (const p of this.patrollers) {
       const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
-      putBody(p.x, p.y, p.z, p.yaw, moving ? 0.25 : 0, p.kneel ? 0.62 : 1, JACKET);
+      const motor = moving && p.motor;
+      if (motor && nr < CAP) {
+        // snowmobile + seated patroller
+        _q.setFromAxisAngle(_p.set(0, 1, 0), p.yaw);
+        _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(SCALE, SCALE, SCALE)); _m.toArray(mm, nr * 16);
+        const sy = SEAT_Y * SCALE, sz = SEAT_Z * SCALE;
+        _m.compose(_p.set(p.x + Math.sin(p.yaw) * sz, p.y + sy, p.z + Math.cos(p.yaw) * sz), _q, _s.set(SCALE, SCALE, SCALE)); _m.toArray(rm, nr * 16);
+        rc[nr * 3] = JACKET.r; rc[nr * 3 + 1] = JACKET.g; rc[nr * 3 + 2] = JACKET.b;
+        nr++;
+      } else putBody(p.x, p.y, p.z, p.yaw, moving ? 0.25 : 0, p.kneel ? 0.62 : 1, JACKET);
       if (p.state === P_TOW || p.state === P_HAND) {
-        // sled behind the patroller with the casualty lying on it
-        const sx = p.x - Math.sin(p.yaw) * SLED_BACK, sz = p.z - Math.cos(p.yaw) * SLED_BACK;
+        // sled behind the patroller (or its snowmobile) with the casualty lying on it
+        const back = motor ? SLED_BACK_MOTOR : SLED_BACK;
+        const sx = p.x - Math.sin(p.yaw) * back, sz = p.z - Math.cos(p.yaw) * back;
         const sy = T.heightAt(sx, sz) + 0.05;
         if (ns < CAP) {
           _q.setFromAxisAngle(_p.set(0, 1, 0), p.yaw);
@@ -707,5 +758,34 @@ export class PatrolSystem {
     }
     if (B.count !== nb || nb > 0) { B.count = nb; B.instanceMatrix.needsUpdate = true; B.instanceColor.needsUpdate = true; }
     if (S.count !== ns || ns > 0) { S.count = ns; S.instanceMatrix.needsUpdate = true; }
+    if (R.count !== nr || nr > 0) {
+      R.count = M.count = nr;
+      R.instanceMatrix.needsUpdate = true; R.instanceColor.needsUpdate = true; M.instanceMatrix.needsUpdate = true;
+    }
   }
+}
+
+/** patrol snowmobile (vertex coloured, +z forward, skier model units: scaled by SCALE like the patrollers) */
+function buildSnowmobileGeometry() {
+  const parts = [];
+  const box = (w, h, d, x, y, z, color) => {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    g.translate(x, y, z); g.deleteAttribute('uv');
+    const c = new THREE.Color(color), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    parts.push(g);
+  };
+  for (const sx of [-0.36, 0.36]) {
+    box(0.12, 0.05, 0.95, sx, 0.03, 0.85, '#3a3846');   // front skis
+    box(0.06, 0.3, 0.06, sx, 0.2, 0.75, '#3a3846');     // ski struts
+  }
+  box(0.52, 0.32, 1.35, 0, 0.2, -0.35, '#2e2c36');      // track
+  box(0.82, 0.36, 1.05, 0, 0.5, 0.55, '#d8322f');       // hull (patrol red)
+  box(0.62, 0.2, 0.5, 0, 0.75, 0.8, '#f4f4f4');         // white hood (cross side)
+  box(0.56, 0.28, 0.06, 0, 0.98, 0.62, '#6f8fb8');      // windshield
+  box(0.72, 0.05, 0.05, 0, 0.92, 0.45, '#3a3846');      // handlebar
+  box(0.48, 0.16, 0.95, 0, 0.62, -0.3, '#2e2c36');      // seat
+  box(0.62, 0.1, 0.3, 0, 0.42, -0.95, '#d8322f');       // rear rack
+  return mergeGeometries(parts);
 }

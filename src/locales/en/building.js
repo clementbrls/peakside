@@ -19,7 +19,7 @@ export default {
   'building.desc.rental': 'Skis and boots for guests without gear.',
   'building.desc.school': 'Lessons for beginners, boosts your reputation.',
   'building.desc.patrolPost': 'Patrollers ride the pistes to injured skiers. Build it close to risky runs.',
-  'building.desc.patrolCenter': 'Medical centre: heals injured skiers faster than the welcome center.',
+  'building.desc.patrolCenter': 'Medical centre with its own patrollers: heals injured skiers faster than the welcome center.',
   'building.desc.chalet': 'Built by investors: extra guests beyond the usual market.',
   'building.desc.hotel': 'Large investor-owned hotel, happier guests.',
   'building.desc.palace': 'Investor-owned luxury at the foot of the slopes. Delighted guests.',

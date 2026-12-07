@@ -27,7 +27,7 @@ export default {
   // station panel
   'patrol.station.title': 'Ski patrol',
   'patrol.station.patrollers': 'Patrollers',
-  'patrol.station.patrollersVal': '{busy} busy / {n} ({posts} posts)',
+  'patrol.station.patrollersVal': '{busy} busy / {n} ({posts} bases)',
   'patrol.station.injuries': 'Injured today',
   'patrol.station.injuriesVal': '{n} ({now} waiting now)',
   'patrol.station.response': 'Average response',
