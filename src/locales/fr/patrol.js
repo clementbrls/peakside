@@ -98,4 +98,5 @@ export default {
   // effectif
   'patrol.staff.label': 'Effectif', 'patrol.staff.less': 'Un pisteur de moins', 'patrol.staff.more': 'Un pisteur de plus',
   'patrol.staff.hint': 'Chaque pisteur coûte {cost} par jour. Plus de pisteurs = plus de secours en même temps.',
+  'patrol.fx.safe': '✚ {name} est en sécurité',
 };
