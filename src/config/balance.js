@@ -128,6 +128,11 @@ export const PATROL = {
   SPEED_FLAT: 9,            // ... on walk links / patrol links
   LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
   LIFT_TOP_R: 40, LIFT_TOP_SPEED: 1.25,   // a patrol base within this of a lift top station: its patrollers are 25 % faster
+  // lost skiers (patrol missions): some afternoons a skier gets lost off-piste and waits for a patroller to drive him back
+  LOST_CHANCE: 0.5,                         // chance of a lost skier on a given day (a second one: half of it again)
+  LOST_FROM_MIN: 13 * 60, LOST_TO_MIN: 16 * 60 + 30,   // when (clock minutes)
+  LOST_WAIT: 60,                            // s waiting before walking back alone (complaint)
+  MOOD_LOST: -10, MOOD_FOUND: 14,           // getting lost / found and driven back by the patrol (net positive)
   STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
   UPKEEP_PER_PATROLLER: 100,     // per day, for each patroller above or below the building's default team
   LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)

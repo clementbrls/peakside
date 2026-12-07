@@ -17,7 +17,7 @@ const HALF_LIFE_MIN = 50;
 const SHOWN = 5;
 const TICK_MS = 450;
 const LS_KEY = 'peakside.feed.collapsed';
-const FEED_POSITIVE = new Set(['rescued', 'patrolFast']);   // positive lines written as facts (feed.*), not quotes
+const FEED_POSITIVE = new Set(['rescued', 'patrolFast', 'foundByPatrol']);   // positive lines written as facts (feed.*), not quotes
 
 const absMin = (tm) => ((tm.season || 0) * 400 + (tm.day || 0)) * 1440 + (tm.minutes || 0);
 

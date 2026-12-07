@@ -15,8 +15,9 @@ import { buildSkierGeometry, SKIER_STATE } from './skiers.js';
 import { t } from '../core/i18n.js';
 
 const INF = 1e12;
-const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5;
-const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back'];
+const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5, P_FIND = 6, P_ESCORT = 7;
+const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back', 'toLost', 'escort'];
+const isMoving = (p) => p.state === P_OUT || p.state === P_TOW || p.state === P_BACK || p.state === P_FIND || p.state === P_ESCORT;
 
 /**
  * A lift top station within PATROL.LIFT_TOP_R of (x, z)? Patrol bases there get PATROL.LIFT_TOP_SPEED (also used by the
@@ -108,7 +109,7 @@ export class PatrolSystem {
     this._offs.push(
       ev.on('network:rebuilt', () => { this._dirty = true; }),
       ev.on('buildings:changed', () => { this._dirty = true; }),
-      ev.on('day:start', () => this._resetDay()),
+      ev.on('day:start', () => { this._resetDay(); this._planLost(); }),
       ev.on('day:end', () => this._resetDay()),
     );
     this._initMeshes();
@@ -175,10 +176,10 @@ export class PatrolSystem {
     if (!p) return null;
     const a = p.casualty;
     let eta = 0;
-    if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) {
+    if (isMoving(p)) {
       for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / ((l.v || 1) * (p.k || 1)); }
     }
-    const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
+    const moving = isMoving(p);
     return {
       id: p.id, name: p.name, post: p.post, task: STATE_KEYS[p.state],
       casualtyId: a && a.active ? a.id : -1, casualtyName: a && a.active ? a.name : '',
@@ -350,6 +351,7 @@ export class PatrolSystem {
     this.patrollers = this.patrollers.filter((p) => !p.dead);
     // re-plan everybody on the way: node / arc indices changed
     for (const p of this.patrollers) if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) this._replan(p);
+    for (const p of this.patrollers) if (p.state === P_FIND || p.state === P_ESCORT) this._straightToEnd(p);
     this._coverVer++;
     this.game.events.emit('patrol:changed');
   }
@@ -550,6 +552,11 @@ export class PatrolSystem {
   }
 
   _dispatch() {
+    this._dispatchInjured();
+    this._dispatchLost();
+  }
+
+  _dispatchInjured() {
     const sk = this.game.skiers;
     const L = sk.injured;
     if (!L.length) return;
@@ -579,6 +586,94 @@ export class PatrolSystem {
       this.game.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
       this.game.events.emit('sfx', { name: 'whistle' });
     }
+  }
+
+  // ------------------------------------------------------------------ lost skiers
+  /** day start: 0-2 skiers will get lost off-piste this afternoon (only once the patrol is unlocked) */
+  _planLost() {
+    const g = this.game;
+    this._lostAt = [];
+    if (g.skiers?.patrolUnlocked?.() === false) return;
+    const rng = g.rng;
+    let n = rng() < PATROL.LOST_CHANCE ? 1 : 0;
+    if (n && rng() < PATROL.LOST_CHANCE * 0.5) n++;
+    for (let i = 0; i < n; i++) this._lostAt.push(PATROL.LOST_FROM_MIN + rng() * (PATROL.LOST_TO_MIN - PATROL.LOST_FROM_MIN));
+    this._lostAt.sort((x, y) => y - x);   // pop() gives the earliest
+  }
+
+  /** a skier waiting lost (stuckMode 4, or walking back alone: 3) gets the nearest free patroller */
+  _dispatchLost() {
+    const g = this.game, sk = g.skiers, gr = g.graph;
+    const L = this._lostAt;
+    if (L && L.length && (g.state.time?.minutes || 0) >= L[L.length - 1]) { L.pop(); sk.loseSkier(); }
+    for (const a of sk.agents) {
+      if (!a.active || a.state !== SKIER_STATE.STUCK || a.rescuer >= 0 || (a.stuckMode !== 4 && a.stuckMode !== 3)) continue;
+      // lost off a piste: along that piste to the point he left it, then across the snow; else from the nearest node
+      const att = a.injPiste ? this._attach(a.injPiste, a.injS) : null;
+      const n = att ? -1 : gr.nearestNode(a.x, a.z);
+      if (!att && n < 0) continue;
+      let best = null, bt = INF;
+      for (const post of this.posts.values()) {
+        if (!post.fwd) continue;
+        let tt;
+        if (att) { const r = this._reachFrom(post.fwd, att, a.injS); tt = r.t; if (tt >= INF / 2) continue; }
+        else { if (n >= post.fwd.dist.length || post.fwd.dist[n] >= INF / 2) continue; tt = post.fwd.dist[n]; }
+        const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
+        if (p && tt / post.k < bt) { bt = tt / post.k; best = { post, p }; }
+      }
+      if (!best) continue;
+      const { post, p } = best;
+      let legs;
+      if (att) {
+        const r = this._reachFrom(post.fwd, att, a.injS);
+        const ex = this._pisteAt(a.injPiste, a.injS);
+        legs = [...this._pathFwd(post.fwd, r.node), this._pisteLeg(a.injPiste, r.sa, a.injS), this._walkLeg(ex.x, ex.z, a.x, a.z)];
+      } else {
+        const nd = gr.nodes[n];
+        legs = [...this._pathFwd(post.fwd, n), this._walkLeg(nd.x, nd.z, a.x, a.z)];
+      }
+      this._setPath(p, legs, a.x, a.z);
+      p.state = P_FIND; p.casualty = a;
+      a.rescuer = p.id; a.stuckMode = 4;   // stays where he is: help is coming
+      post.missions++; p.missions++;
+      g.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
+      g.events.emit('sfx', { name: 'whistle' });
+    }
+  }
+
+  /** centre-line point of piste pid at arc distance s */
+  _pisteAt(pid, s) {
+    const o = { x: 0, y: 0, z: 0 };
+    if (!this.game.pistes.sampleAt(pid, s, o, _dir)) return { x: 0, z: 0 };
+    return o;
+  }
+
+  /** from the lost skier to the door of the nearest welcome center, on the snowmobile (no lifts) */
+  _planEscort(p) {
+    const gr = this.game.graph, a = p.casualty;
+    const att = a && a.injPiste ? this._attach(a.injPiste, a.injS) : null;
+    const n = att ? -1 : gr.nearestNode(p.x, p.z);
+    let best = null, bt = INF;
+    for (const c of this.cares.values()) {
+      if (c.main || !c.rev) continue;   // welcome centers only
+      let tt;
+      if (att) tt = this._reachTo(c.rev, att, a.injS).t;
+      else tt = n >= 0 && n < c.rev.dist.length ? c.rev.dist[n] : INF;
+      if (tt < bt) { bt = tt; best = c; }
+    }
+    if (best && bt < INF / 2) {
+      if (att) {
+        const r = this._reachTo(best.rev, att, a.injS);
+        const ex = this._pisteAt(a.injPiste, a.injS);
+        this._toCareDoor(p, [this._walkLeg(p.x, p.z, ex.x, ex.z), this._pisteLeg(a.injPiste, a.injS, r.sb), ...this._pathRev(best.rev, r.node)], best);
+      } else {
+        const nd = gr.nodes[n];
+        this._toCareDoor(p, [this._walkLeg(p.x, p.z, nd.x, nd.z), ...this._pathRev(best.rev, n)], best);
+      }
+      return;
+    }
+    const hn = gr.nodes[gr.nearestHome(p.x, p.z)] || { x: p.x, z: p.z };   // no welcome center on the network: straight
+    this._setPath(p, [this._walkLeg(p.x, p.z, hn.x, hn.z)], hn.x, hn.z);
   }
 
   /** no patrol can reach this casualty: flag it (skiers.js limps it down) and sound the alarm (rate limited) */
@@ -625,6 +720,24 @@ export class PatrolSystem {
         if (a && a.active && a.state === SKIER_STATE.CARRIED && !this._handOver(p, a)) return;   // re-routed
         p.casualty = null;
         this._planBack(p);
+        return;
+      case P_FIND:   // riding to a lost skier
+        if (!a || !a.active || a.state !== SKIER_STATE.STUCK) { p.casualty = null; this._planBack(p); return; }
+        if (this._move(p, dt)) {
+          if (!sk.escortPickUp(a)) { p.casualty = null; this._planBack(p); return; }
+          this._planEscort(p);
+          p.state = P_ESCORT;
+        }
+        return;
+      case P_ESCORT:   // the lost skier rides pillion to the village
+        if (!a || !a.active || a.state !== SKIER_STATE.ESCORT) { p.casualty = null; this._planBack(p); return; }
+        a.x = p.x; a.z = p.z; a.y = p.y;
+        if (this._move(p, dt)) {
+          sk.escortDone(a);
+          this._celebrate(a.name, p.x, p.y, p.z);
+          p.casualty = null;
+          this._planBack(p);
+        }
         return;
       case P_BACK:
         if (this._move(p, dt)) {
@@ -803,6 +916,7 @@ export class PatrolSystem {
       if (p.casualty !== a) continue;
       p.casualty = null;
       if (p.state === P_OUT || p.state === P_AID) { p.kneel = 0; this._retrace(p); p.state = P_BACK; }
+      else if (p.state === P_FIND || p.state === P_ESCORT) this._planBack(p);
     }
     for (const c of this.cares.values()) {
       const i = c.queue.indexOf(a);
@@ -864,8 +978,8 @@ export class PatrolSystem {
       nb++;
     };
     for (const p of this.patrollers) {
-      const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
-      const motor = moving && p.motor;
+      const moving = isMoving(p);
+      const motor = moving && (p.motor || p.state === P_ESCORT);
       const lrt = p.lift ? this.game.lifts?.getRuntime?.(p.lift) : null;
       if (lrt && !lrt.ground) {   // riding a chair / gondola: seated at the carrier
         if (nr < CAP) {
@@ -885,6 +999,15 @@ export class PatrolSystem {
         _m.compose(_p.set(p.x + Math.sin(p.yaw) * sz, p.y + sy, p.z + Math.cos(p.yaw) * sz), _q, _s.set(SCALE, SCALE, SCALE)); _m.toArray(rm, nr * 16);
         rc[nr * 3] = JACKET.r; rc[nr * 3 + 1] = JACKET.g; rc[nr * 3 + 2] = JACKET.b;
         nr++;
+        const a = p.casualty;
+        if (p.state === P_ESCORT && a && nr < CAP) {   // the lost skier rides pillion
+          const bz = (SEAT_Z - 0.7) * SCALE;
+          _m.compose(_p.set(p.x + Math.sin(p.yaw) * bz, p.y + sy + 0.1, p.z + Math.cos(p.yaw) * bz), _q, _s.set(SCALE, SCALE, SCALE)); _m.toArray(rm, nr * 16);
+          const col = sk.colorOf(a);
+          rc[nr * 3] = col.r; rc[nr * 3 + 1] = col.g; rc[nr * 3 + 2] = col.b;
+          _m.makeScale(0, 0, 0); _m.toArray(mm, nr * 16);
+          nr++;
+        }
       } else putBody(p.x, p.y, p.z, p.yaw, moving ? 0.25 : 0, p.kneel ? 0.62 : 1, JACKET);
       if (p.state === P_TOW || p.state === P_HAND) {
         // sled behind the patroller (or its snowmobile) with the casualty lying on it
