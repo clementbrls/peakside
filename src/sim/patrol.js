@@ -1,11 +1,12 @@
 // Peakside — ski patrol (owner: sim agent). Contract: docs/ARCHITECTURE.md "Ski patrol".
 //
-// Patrol posts (BUILDINGS.patrolPost) keep a few patrollers. When a skier is injured (src/sim/skiers.js injure()),
-// the nearest free patroller rides to the casualty ALONG THE PISTES (both ways: fast downhill, slower uphill by
-// snowmobile, walk / snowmobile links between pistes; open lifts too, but never with a casualty), gives first aid, tows the casualty on a sled to a care
-// building and rides back to the post. Care: the main patrol station (BUILDINGS.patrolCenter) first; a welcome
-// center (home: few beds, slower) when no station is reachable or they are all full; a full building keeps a queue.
-// Casualties that no post can reach limp down alone (skiers.js), which makes bystanders complain.
+// Patrol bases (BUILDINGS.patrolPost and the main patrol station, BUILDINGS.patrolCenter) keep 1-4 patrollers
+// (staffOf). When a skier is injured (src/sim/skiers.js injure()), the nearest free patroller rides to the casualty
+// along the pistes (fast downhill, slower uphill by snowmobile), short snowmobile links between pistes and open lifts
+// (never with a casualty), gives first aid, tows the casualty on a sled to a care building and rides back to the base.
+// Care: the main patrol station first; a welcome center (home: few beds, slower) when no station is reachable or they
+// are all full; a full building keeps a queue. Casualties no base can reach limp down alone (skiers.js), which makes
+// bystanders complain. Patrollers also fetch lost skiers (skiers.js loseSkier) and drive them to a welcome center.
 //
 // Runtime only (patrollers, casualties and beds are not saved): only state.stats.today.patrol persists.
 import * as THREE from 'three';
@@ -18,21 +19,6 @@ const INF = 1e12;
 const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5, P_FIND = 6, P_ESCORT = 7;
 const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back', 'toLost', 'escort'];
 const isMoving = (p) => p.state === P_OUT || p.state === P_TOW || p.state === P_BACK || p.state === P_FIND || p.state === P_ESCORT;
-
-/**
- * A lift top station within PATROL.LIFT_TOP_R of (x, z)? Patrol bases there get PATROL.LIFT_TOP_SPEED (also used by the
- * build tool tooltip). @returns {number} the lift id, or 0
- */
-export function liftTopNear(game, x, z) {
-  const R2 = PATROL.LIFT_TOP_R * PATROL.LIFT_TOP_R;
-  for (const l of game.state.lifts || []) {
-    const rt = game.lifts?.getRuntime?.(l.id);
-    if (!rt || rt.bx === undefined) continue;
-    const dx = rt.bx - x, dz = rt.bz - z;
-    if (dx * dx + dz * dz <= R2) return l.id;
-  }
-  return 0;
-}
 const DISPATCH_PERIOD = 0.5;   // s-sim
 const CAP = 96;                // drawn patrollers + towed casualties
 const SCALE = 2.0;             // same oversize as the skiers
@@ -48,6 +34,21 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _m = new THREE.Matrix4();
+
+/**
+ * A lift top station within PATROL.LIFT_TOP_R of (x, z)? Patrol bases there get PATROL.LIFT_TOP_SPEED (also used by the
+ * build tool tooltip). @returns {number} the lift id, or 0
+ */
+export function liftTopNear(game, x, z) {
+  const R2 = PATROL.LIFT_TOP_R * PATROL.LIFT_TOP_R;
+  for (const l of game.state.lifts || []) {
+    const rt = game.lifts?.getRuntime?.(l.id);
+    if (!rt || rt.bx === undefined) continue;
+    const dx = rt.bx - x, dz = rt.bz - z;
+    if (dx * dx + dz * dz <= R2) return l.id;
+  }
+  return 0;
+}
 
 /** binary min-heap of (key, value) pairs, reused between runs */
 class Heap {
@@ -88,7 +89,7 @@ class Heap {
 export class PatrolSystem {
   constructor(game) {
     this.game = game;
-    /** bid -> {bid, node, fwd, rev, missions, patrollers: []} (open patrol posts) */
+    /** bid -> {bid, node, k (speed factor), fwd, rev, missions, patrollers: []} (open patrol bases: posts + main stations) */
     this.posts = new Map();
     /** bid -> {bid, node, rev, main, beds, healMin, used, queue: [], healed} (patrol centers + welcome centers) */
     this.cares = new Map();
@@ -98,7 +99,7 @@ export class PatrolSystem {
     this._dispatchT = 0;
     this._heap = new Heap();
     this._offs = [];
-    // patrol network (arcs along pistes both ways + walk links), rebuilt when the graph changes
+    // patrol network (piste arcs both ways, walk / snowmobile links, open lifts), rebuilt when the graph changes
     this._net = null;
     this._coverVer = 0;
   }
@@ -139,10 +140,10 @@ export class PatrolSystem {
   }
 
   // ------------------------------------------------------------------ queries (UI)
-  /** info panel: {kind:'post', patrollers, busy, missions} | {kind:'care', beds, used, queue, healed, healMin} | null */
+  /** info panel: {post: {liftTop, patrollers, busy, missions, reachable} | null, care: {beds, used, queue, healed, healMin, main} | null} | null */
   buildingInfo(bid) {
     this._sync();
-    // a building can be both (the main patrol station has patrollers and beds): {post, care}, each one or null
+    // a building can be both: the main patrol station has patrollers and beds
     const s = this.posts.get(bid), c = this.cares.get(bid);
     if (!s && !c) return null;
     return {
@@ -175,11 +176,11 @@ export class PatrolSystem {
     const p = this.patrollers.find((q) => q.id === id && !q.dead);
     if (!p) return null;
     const a = p.casualty;
+    const moving = isMoving(p);
     let eta = 0;
-    if (isMoving(p)) {
+    if (moving) {
       for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / ((l.v || 1) * (p.k || 1)); }
     }
-    const moving = isMoving(p);
     return {
       id: p.id, name: p.name, post: p.post, task: STATE_KEYS[p.state],
       casualtyId: a && a.active ? a.id : -1, casualtyName: a && a.active ? a.name : '',
@@ -361,7 +362,7 @@ export class PatrolSystem {
     const p = {
       id: this.nextId++, post: post.bid, name: names.length ? names[(this.game.rng() * names.length) | 0] : '', missions: 0, state: P_IDLE, orphan: false, dead: false,
       x: 0, y: 0, z: 0, yaw: 0, kneel: 0, motor: false, lift: 0, legs: [], li: 0, lu: 0, ex: 0, ez: 0,
-      casualty: null, att: null, care: 0, timer: 0, slot: this.patrollers.length,
+      casualty: null, att: null, care: 0, timer: 0, k: 1,
     };
     this._setIdle(p);
     return p;
@@ -482,12 +483,28 @@ export class PatrolSystem {
 
   /** end a towing path at the door of care building c (welcome center or main patrol station only) */
   _toCareDoor(p, legs, c) {
-    const n = this.game.graph.nodes[c.node];
-    const d = this.game.buildings.doorPosition(c.bid, {}) || n;
+    const d = this.game.buildings.doorPosition(c.bid, {}) || this.game.graph.nodes[c.node];
+    this._pathToDoor(p, legs, d);
+    p.care = c.bid;
+  }
+
+  /** legs, then a last straight bit from where they end to the door d */
+  _pathToDoor(p, legs, d) {
     const last = legs.length ? this._legEnd(legs[legs.length - 1]) : { x: p.x, z: p.z };
     legs.push(this._walkLeg(last.x, last.z, d.x, d.z));
     this._setPath(p, legs, d.x, d.z);
-    p.care = c.bid;
+  }
+
+  /** nearest care building as the crow flies: {c, d (door)} | null (fallback when nothing is reachable by the network) */
+  _nearestCareDoor(x, z) {
+    let best = null, bd = Infinity;
+    for (const c of this.cares.values()) {
+      const d = this.game.buildings.doorPosition(c.bid, {});
+      if (!d) continue;
+      const dd = Math.hypot(d.x - x, d.z - z);
+      if (dd < bd) { bd = dd; best = { c, d }; }
+    }
+    return best;
   }
 
   /** end point of a leg */
@@ -565,18 +582,11 @@ export class PatrolSystem {
       if (a.rescuer >= 0) continue;
       const att = this._attach(a.injPiste, a.injS);
       if (!att) { this._setUnreachable(a); continue; }
-      let best = null, bt = INF, any = false;
-      for (const post of this.posts.values()) {
-        if (!post.fwd) continue;
-        const r = this._reachFrom(post.fwd, att, a.injS);
-        if (r.t >= INF / 2) continue;
-        any = true;
-        const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
-        if (p && r.t / post.k < bt) { bt = r.t / post.k; best = { post, p, r }; }
-      }
-      if (any) a.reach = 1; else this._setUnreachable(a);
-      if (!best) continue;
-      const { post, p, r } = best;
+      const best = this._freePatroller((post) => this._reachFrom(post.fwd, att, a.injS).t);
+      if (best.any) a.reach = 1; else this._setUnreachable(a);
+      if (!best.p) continue;
+      const { post, p, t: bt } = best;
+      const r = this._reachFrom(post.fwd, att, a.injS);
       const legs = this._pathFwd(post.fwd, r.node);
       legs.push(this._pisteLeg(a.injPiste, r.sa, a.injS));
       this._setPath(p, legs, a.x, a.z);
@@ -586,6 +596,23 @@ export class PatrolSystem {
       this.game.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
       this.game.events.emit('sfx', { name: 'whistle' });
     }
+  }
+
+  /**
+   * The free patroller who gets there first: timeOf(post) = travel time (s) from that base at normal speed, >= INF/2
+   * when it cannot. @returns {{post, p, t, any}} p null when nobody free can; any: some base can reach (busy or not)
+   */
+  _freePatroller(timeOf) {
+    const out = { post: null, p: null, t: INF, any: false };
+    for (const post of this.posts.values()) {
+      if (!post.fwd) continue;
+      const tt = timeOf(post);
+      if (!(tt < INF / 2)) continue;
+      out.any = true;
+      const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
+      if (p && tt / post.k < out.t) { out.t = tt / post.k; out.post = post; out.p = p; }
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ lost skiers
@@ -612,17 +639,9 @@ export class PatrolSystem {
       const att = a.injPiste ? this._attach(a.injPiste, a.injS) : null;
       const n = att ? -1 : gr.nearestNode(a.x, a.z);
       if (!att && n < 0) continue;
-      let best = null, bt = INF;
-      for (const post of this.posts.values()) {
-        if (!post.fwd) continue;
-        let tt;
-        if (att) { const r = this._reachFrom(post.fwd, att, a.injS); tt = r.t; if (tt >= INF / 2) continue; }
-        else { if (n >= post.fwd.dist.length || post.fwd.dist[n] >= INF / 2) continue; tt = post.fwd.dist[n]; }
-        const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
-        if (p && tt / post.k < bt) { bt = tt / post.k; best = { post, p }; }
-      }
-      if (!best) continue;
-      const { post, p } = best;
+      const best = this._freePatroller((post) => (att ? this._reachFrom(post.fwd, att, a.injS).t : n < post.fwd.dist.length ? post.fwd.dist[n] : INF));
+      if (!best.p) continue;
+      const { post, p, t: bt } = best;
       let legs;
       if (att) {
         const r = this._reachFrom(post.fwd, att, a.injS);
@@ -712,7 +731,7 @@ export class PatrolSystem {
       case P_TOW:
         if (!a || !a.active || a.state !== SKIER_STATE.CARRIED) { p.casualty = null; this._planBack(p); return; }
         if (this._move(p, dt)) { p.state = P_HAND; p.timer = PATROL.HANDOVER; }
-        a.x = p.x - Math.sin(p.yaw) * SLED_BACK; a.z = p.z - Math.cos(p.yaw) * SLED_BACK; a.y = p.y;
+        { const back = p.motor ? SLED_BACK_MOTOR : SLED_BACK; a.x = p.x - Math.sin(p.yaw) * back; a.z = p.z - Math.cos(p.yaw) * back; a.y = p.y; }
         return;
       case P_HAND:
         p.timer -= dt;
@@ -763,9 +782,9 @@ export class PatrolSystem {
     const px = p.x, pz = p.z;
     if (p.li >= legs.length) {
       const last = legs[legs.length - 1];
-      if (last) this._legPos(last, last.len);
+      if (last) this._legPos(last, last.len, p);
       else { _pos.x = p.ex; _pos.z = p.ez; }
-    } else this._legPos(legs[p.li], p.lu);
+    } else this._legPos(legs[p.li], p.lu, p);
     p.x = _pos.x; p.z = _pos.z;
     // snowmobile on the uphill stretches of a piste, skis downhill; walk links keep the current one; lifts: riding
     const cur = p.li < legs.length ? legs[p.li] : null;
@@ -782,21 +801,23 @@ export class PatrolSystem {
     return p.li >= legs.length;
   }
 
-  /** position at u metres along a leg, into _pos (pistes: in a lane on the right side of the piste) */
-  _legPos(l, u) {
+  /**
+   * position at u metres along a leg, into _pos (pistes: in a lane on the right side of the piste). When the piste /
+   * lift is gone (until the next re-plan) the patroller `p` stays where it is.
+   */
+  _legPos(l, u, p) {
     if (l.lift) {
       const lifts = this.game.lifts;
-      if (!lifts?.getRuntime?.(l.lift)) { _pos.x = this._lastX ?? 0; _pos.z = this._lastZ ?? 0; _pos.y = 0; return; }
+      const rt = lifts?.getRuntime?.(l.lift);
+      if (!rt) { _pos.x = p ? p.x : _pos.x; _pos.z = p ? p.z : _pos.z; _pos.y = p ? p.y : 0; _pos.yaw = p ? p.yaw : 0; return; }
       const f = l.len > 0 ? Math.min(1, u / l.len) : 1;
-      const rt = lifts.getRuntime(l.lift);
       lifts.positionAt(l.lift, (l.down ? 1 - f : f) * rt.length, _pos, undefined, l.down);
-      this._lastX = _pos.x; this._lastZ = _pos.z;
       return;
     }
     if (l.pid) {
       const pistes = this.game.pistes;
       const rt = pistes.getRuntime(l.pid);
-      if (!rt) { _pos.x = this._lastX ?? 0; _pos.z = this._lastZ ?? 0; return; }
+      if (!rt) { _pos.x = p ? p.x : _pos.x; _pos.z = p ? p.z : _pos.z; return; }
       const s = l.sa + (l.sb > l.sa ? u : -u);
       pistes.sampleAt(l.pid, s, _pos, _dir);
       const h = Math.hypot(_dir.x, _dir.z) || 1;
@@ -806,7 +827,6 @@ export class PatrolSystem {
       const f = l.len > 0 ? Math.min(1, u / l.len) : 1;
       _pos.x = l.x0 + (l.x1 - l.x0) * f; _pos.z = l.z0 + (l.z1 - l.z0) * f;
     }
-    this._lastX = _pos.x; this._lastZ = _pos.z;
   }
 
   /** choose where to take the casualty and the way there */
@@ -830,13 +850,7 @@ export class PatrolSystem {
       return;
     }
     // nothing reachable along the pistes: straight to the nearest care building (rare: disconnected network)
-    let nc = null, nd = Infinity;
-    for (const c of this.cares.values()) {
-      const d = this.game.buildings.doorPosition(c.bid, {});
-      if (!d) continue;
-      const dd = Math.hypot(d.x - p.x, d.z - p.z);
-      if (dd < nd) { nd = dd; nc = { c, d }; }
-    }
+    const nc = this._nearestCareDoor(p.x, p.z);
     if (nc) { this._setPath(p, [this._walkLeg(p.x, p.z, nc.d.x, nc.d.z)], nc.d.x, nc.d.z); p.care = nc.c.bid; }
     else { this._setPath(p, [], p.x, p.z); p.care = 0; }
   }
@@ -846,15 +860,10 @@ export class PatrolSystem {
     const c = this.cares.get(p.care);
     if (!c) {
       // the planned care building is gone (closed / demolished): tow to another one, never anywhere else
-      let nc = null, nd = Infinity;
-      for (const o of this.cares.values()) {
-        const d = this.game.buildings.doorPosition(o.bid, {});
-        const dd = d ? Math.hypot(d.x - p.x, d.z - p.z) : Infinity;
-        if (dd < nd) { nd = dd; nc = { o, d }; }
-      }
+      const nc = this._nearestCareDoor(p.x, p.z);
       if (nc) {   // straight to the nearest one (rare: a building closed during the trip)
         this._setPath(p, [this._walkLeg(p.x, p.z, nc.d.x, nc.d.z)], nc.d.x, nc.d.z);
-        p.care = nc.o.bid; p.state = P_TOW;
+        p.care = nc.c.bid; p.state = P_TOW;
         return false;
       }
       sk.limpDown(a); return true;
@@ -884,8 +893,7 @@ export class PatrolSystem {
       const n = this.game.graph.nearestNode(p.x, p.z, 40);
       if (n >= 0 && n < post.rev.dist.length && post.rev.dist[n] < INF / 2) {
         const nd = this.game.graph.nodes[n];
-        const legs = [this._walkLeg(p.x, p.z, nd.x, nd.z), ...this._pathRev(post.rev, n), this._walkLeg(door.x, door.z, door.x, door.z)];
-        this._setPath(p, legs, door.x, door.z);
+        this._pathToDoor(p, [this._walkLeg(p.x, p.z, nd.x, nd.z), ...this._pathRev(post.rev, n)], door);
         return;
       }
     }
@@ -924,9 +932,6 @@ export class PatrolSystem {
       if (a.state === SKIER_STATE.CARE && a.careBid === c.bid) { c.used = Math.max(0, c.used - 1); this._nextInQueue(c); }
     }
   }
-
-  /** info panel: what a patroller is doing (i18n key suffix) */
-  patrollerState(p) { return STATE_KEYS[p.state]; }
 
   // ------------------------------------------------------------------ rendering
   _initMeshes() {

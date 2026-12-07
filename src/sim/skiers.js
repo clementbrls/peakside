@@ -47,8 +47,7 @@ const PALETTE = [
 const BUBBLE_MAX = 64;
 
 // ---- F2 juice: emote bubbles (atlas cells, see _initBubbles) -------------------------------------------------------
-const EM_LOVE = 0, EM_HAPPY = 1, EM_ANGRY = 2, EM_COLD = 3, EM_HUNGRY = 4, EM_TIRED = 5, EM_WOW = 6, EM_LOST = 7, EM_HURT = 8;
-const EM_COUNT = 9, ATLAS_COLS = 4, ATLAS_ROWS = 3;
+const EM_LOVE = 0, EM_HAPPY = 1, EM_ANGRY = 2, EM_COLD = 3, EM_HUNGRY = 4, EM_TIRED = 5, EM_WOW = 6, EM_LOST = 7;
 const EMOTE_NAMES = { love: EM_LOVE, happy: EM_HAPPY, angry: EM_ANGRY, cold: EM_COLD, hungry: EM_HUNGRY, tired: EM_TIRED, wow: EM_WOW };
 /** thought key -> emote */
 const EMOTE_FOR = {
@@ -2049,13 +2048,13 @@ export class SkierSystem {
   _initBubbles() {
     const CELL = 128;
     const cv = document.createElement('canvas');
-    cv.width = CELL * ATLAS_COLS; cv.height = CELL * ATLAS_ROWS;
+    cv.width = CELL * 4; cv.height = CELL * 2;
     const c = cv.getContext('2d');
-    const draw = [drawLove, drawHappy, drawAngry, drawCold, drawHungry, drawTired, drawWow, drawLost, drawHurt];
-    const border = ['#ff6f9c', '#f2b52c', '#e0504d', '#4aa8e8', '#e8892b', '#8e7cf0', '#f2b81e', '#e8892b', '#e0504d'];
-    for (let i = 0; i < EM_COUNT; i++) {
+    const draw = [drawLove, drawHappy, drawAngry, drawCold, drawHungry, drawTired, drawWow, drawLost];
+    const border = ['#ff6f9c', '#f2b52c', '#e0504d', '#4aa8e8', '#e8892b', '#8e7cf0', '#f2b81e', '#e8892b'];
+    for (let i = 0; i < 8; i++) {
       c.save();
-      c.translate((i % ATLAS_COLS) * CELL + 64, ((i / ATLAS_COLS) | 0) * CELL + 60);
+      c.translate((i % 4) * CELL + 64, ((i / 4) | 0) * CELL + 60);
       c.fillStyle = '#ffffff'; c.strokeStyle = border[i]; c.lineWidth = 8;
       c.beginPath(); c.arc(0, 0, 50, 0, TAU); c.fill(); c.stroke();
       c.beginPath(); c.moveTo(-12, 44); c.lineTo(0, 66); c.lineTo(12, 44); c.closePath(); c.fillStyle = '#ffffff'; c.fill();
@@ -2066,11 +2065,11 @@ export class SkierSystem {
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false });
-    for (let i = 0; i < EM_COUNT; i++) {
+    for (let i = 0; i < 8; i++) {
       const geo = new THREE.PlaneGeometry(1, 1);
       const uv = geo.attributes.uv;
-      const u0 = (i % ATLAS_COLS) / ATLAS_COLS, v1 = 1 - ((i / ATLAS_COLS) | 0) / ATLAS_ROWS;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / ATLAS_COLS, v1 - 1 / ATLAS_ROWS + uv.getY(k) / ATLAS_ROWS);
+      const u0 = (i % 4) / 4, v1 = 1 - ((i / 4) | 0) / 2;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / 4, v1 - 0.5 + uv.getY(k) / 2);
       const m = new THREE.InstancedMesh(geo, mat, BUBBLE_MAX);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false; m.count = 0; m.renderOrder = 20; m.name = 'bubble-' + i;
@@ -2182,10 +2181,6 @@ function sparkle(c, x, y, r) {
 function drawWow(c) {
   c.fillStyle = '#f7bd1e';
   sparkle(c, -7, 5, 29); sparkle(c, 21, -19, 13); sparkle(c, 23, 21, 9);
-}
-function drawHurt(c) {
-  c.fillStyle = '#e0504d';
-  c.fillRect(-9, -28, 18, 56); c.fillRect(-28, -9, 56, 18);
 }
 function drawLost(c) {
   c.textAlign = 'center'; c.textBaseline = 'middle';
