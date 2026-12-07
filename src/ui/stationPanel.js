@@ -80,6 +80,14 @@ export class StationPanel {
     this.kCap = kv(t('panel.station.capacity'));
     this.body.append(section(t('panel.station.queues'), el('div', { class: 'kvs' }, [this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
 
+    // --- ski patrol (src/sim/patrol.js): patrollers on duty, today's injuries, response time, limped down, healed
+    this.kPatrol = kv(t('patrol.station.patrollers'));
+    this.kInj = kv(t('patrol.station.injuries'));
+    this.kResp = kv(t('patrol.station.response'));
+    this.kLimped = kv(t('patrol.station.limped'));
+    this.kHealed = kv(t('patrol.station.healed'));
+    this.body.append(section(t('patrol.station.title'), el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root])));
+
     // --- advice
     this.adviceBox = el('ul', { class: 'advice-list' });
     this.body.append(section(t('panel.station.advice'), this.adviceBox));
@@ -206,6 +214,15 @@ export class StationPanel {
       this.kCap.set(t('panel.station.capacityVal', { visitors: fmtNumber(td.visitors), cap: fmtNumber(cap) }));
       this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
     }
+
+    // ski patrol
+    const ps = td.patrol || {}, sum = g.patrol?.summary?.();
+    this.kPatrol.set(sum ? t('patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
+    this.kInj.set(t('patrol.station.injuriesVal', { n: fmtNumber(ps.injuries || 0), now: sum ? sum.injured : 0 }));
+    this.kResp.set(ps.rescued > 0 ? fmtWait(ps.respSum / ps.rescued) : '—');
+    this.kLimped.set(fmtNumber(ps.limped || 0));
+    this.kLimped.val.style.color = ps.limped > 0 ? 'var(--bad)' : '';
+    this.kHealed.set(fmtNumber(ps.healed || 0));
 
     // advice (from today's complaints + network state)
     const adv = computeAdvice(g, { limit: 4 });

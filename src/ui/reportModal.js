@@ -199,6 +199,11 @@ export class ReportModal {
         if (typeof qShare === 'number') waitLines.push(t('panel.report.queueShare', { pct: Math.round(qShare * 100) }));
       }
       if (missedN > 0) waitLines.push(t('panel.report.missedReturns', { n: missedN }));
+      const pr = r.patrol;
+      if (pr && pr.injuries > 0) {
+        waitLines.push(t('patrol.report.line', { n: pr.injuries, rescued: pr.rescued, wait: waitMinutes(pr.resp) }));
+        if (pr.limped > 0) waitLines.push(t('patrol.report.limped', { n: pr.limped }));
+      }
       const waitBox = waitLines.length ? el('div', { class: 'rp-wait' }, waitLines.map((x) => el('div', { text: x }))) : null;
 
       // ---- one or two things to fix (advice first, else top complaint), one positive line

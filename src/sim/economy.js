@@ -352,6 +352,14 @@ export class EconomySystem {
       const prev = s.stats.history[s.stats.history.length - 1];
       if (prev && prev.wait != null) report.prevWait = prev.wait;
     }
+    {
+      // ski patrol KPIs (stats.today.patrol, see core/state.js dayPatrolStats): resp = average s-sim to pick-up
+      const ps = today.patrol || {};
+      report.patrol = {
+        injuries: ps.injuries || 0, rescued: ps.rescued || 0, limped: ps.limped || 0, healed: ps.healed || 0,
+        resp: ps.rescued ? Math.round((ps.respSum || 0) / ps.rescued * 10) / 10 : 0,
+      };
+    }
     try {
       const evInfo = g.dailyEvents && g.dailyEvents.reportInfo ? g.dailyEvents.reportInfo() : null;
       if (evInfo) { report.events = evInfo.results; report.eventNext = evInfo.next; }
@@ -360,6 +368,7 @@ export class EconomySystem {
       season: report.season, day: report.day, visitors: report.visitors,
       revenue: report.revenue, expenses: report.expenses, net, mood: report.mood,
       wait: report.wait, queueShare: report.queueShare, missedReturns: report.missedReturns,
+      injuries: report.patrol.injuries, limped: report.patrol.limped, healed: report.patrol.healed,
     });
     if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
     s.stats.seasonNet = (s.stats.seasonNet || 0) + net;

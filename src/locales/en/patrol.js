@@ -18,4 +18,22 @@ export default {
   'econ.complaint.noPatrol': 'Not enough ski patrol near {name}',
   'econ.complaint.injuryWait': 'Injured and left waiting on {name}',
   'econ.compliment.patrolFast': 'Fast ski patrol',
+  // info panel
+  'patrol.panel.missions': 'Interventions today',
+  'patrol.panel.patrollersVal': '{busy} busy / {n}',
+  'patrol.panel.queue': 'Waiting for a bed',
+  'patrol.panel.healed': 'Healed today',
+  'patrol.panel.postNote': 'Patrollers only ride the pistes (and short walks between them): link the post to the pistes it should cover.',
+  // station panel
+  'patrol.station.title': 'Ski patrol',
+  'patrol.station.patrollers': 'Patrollers',
+  'patrol.station.patrollersVal': '{busy} busy / {n} ({posts} posts)',
+  'patrol.station.injuries': 'Injured today',
+  'patrol.station.injuriesVal': '{n} ({now} waiting now)',
+  'patrol.station.response': 'Average response',
+  'patrol.station.limped': 'Limped down alone',
+  'patrol.station.healed': 'Healed',
+  // night report
+  'patrol.report.line': 'Ski patrol: {n} injured, {rescued} rescued (average {wait} min).',
+  'patrol.report.limped': '{n} injured skiers limped down alone: no patrol came.',
 };

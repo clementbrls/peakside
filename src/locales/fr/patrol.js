@@ -18,4 +18,22 @@ export default {
   'econ.complaint.noPatrol': 'Pas assez de secours près de {name}',
   'econ.complaint.injuryWait': 'Blessé laissé sans secours sur {name}',
   'econ.compliment.patrolFast': 'Secours rapides',
+  // panneau d’info
+  'patrol.panel.missions': 'Interventions du jour',
+  'patrol.panel.patrollersVal': '{busy} en intervention / {n}',
+  'patrol.panel.queue': 'En attente d’un lit',
+  'patrol.panel.healed': 'Soignés aujourd’hui',
+  'patrol.panel.postNote': 'Les pisteurs ne circulent que sur les pistes (et de courtes marches entre elles) : reliez le poste aux pistes à couvrir.',
+  // panneau station
+  'patrol.station.title': 'Secours',
+  'patrol.station.patrollers': 'Pisteurs',
+  'patrol.station.patrollersVal': '{busy} en intervention / {n} ({posts} postes)',
+  'patrol.station.injuries': 'Blessés du jour',
+  'patrol.station.injuriesVal': '{n} ({now} en attente)',
+  'patrol.station.response': 'Délai moyen',
+  'patrol.station.limped': 'Redescendus seuls',
+  'patrol.station.healed': 'Soignés',
+  // bilan du soir
+  'patrol.report.line': 'Secours : {n} blessés, {rescued} secourus (en {wait} min en moyenne).',
+  'patrol.report.limped': '{n} blessés sont redescendus seuls : personne n’est venu.',
 };
