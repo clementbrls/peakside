@@ -51,7 +51,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -66,6 +66,9 @@ function drawIcon(kind) {
       c.fillStyle = '#fff'; c.font = '900 30px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('!', C + 40, C - 39);
     }
+  } else if (kind === 'lost') {   // a question mark: skier lost off-piste, nobody coming yet
+    c.font = '900 72px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('?', C, C + 4);
   } else if (kind === 'careFull') {   // a bed with a small cross: no free care bed, casualties waiting
     c.lineWidth = 7;
     c.beginPath(); c.moveTo(C - 34, C - 18); c.lineTo(C - 34, C + 26); c.stroke();              // headboard
@@ -110,7 +113,7 @@ export class ProblemIcons {
     this.group.name = 'problemIcons';
     game.scene.add(this.group);
     this.mats = {};
-    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull']) {
+    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull', 'lost']) {
       const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
       this.mats[k] = m;
     }
@@ -211,6 +214,7 @@ export class ProblemIcons {
         this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
       }
       for (const a of sk.agents) {
+        if (a.active && a.state === SKIER_STATE.STUCK && a.stuckMode === 4 && a.rescuer < 0) this._put('lost', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
         if (a.active && a.state === SKIER_STATE.LIMPING) this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
       }
     }

@@ -20,10 +20,12 @@ const TAU = Math.PI * 2;
 const ST_ARRIVING = 0, ST_TICKET = 1, ST_RENTAL = 2, ST_LESSON = 3, ST_CHOOSE = 4, ST_WALK = 5, ST_QUEUE = 6,
   ST_RIDE = 7, ST_SKI = 8, ST_EAT = 9, ST_LEAVING = 10, ST_GONE = 11, ST_STUCK = 12,
   // ski patrol: lying on the piste / towed on a patroller's sled / limping down alone / in care (main station, welcome center)
-  ST_INJURED = 13, ST_CARRIED = 14, ST_LIMPING = 15, ST_CARE = 16;
+  ST_INJURED = 13, ST_CARRIED = 14, ST_LIMPING = 15, ST_CARE = 16,
+  // ski patrol: a lost skier on the patroller's snowmobile, driven back to the village
+  ST_ESCORT = 17;
 const STATE_NAMES = ['arriving', 'ticket', 'rental', 'lesson', 'choose', 'walk', 'queue', 'ride', 'ski', 'eat', 'leaving', 'gone', 'stuck',
-  'injured', 'carried', 'limping', 'care'];
-export const SKIER_STATE = { INJURED: ST_INJURED, CARRIED: ST_CARRIED, LIMPING: ST_LIMPING, CARE: ST_CARE };
+  'injured', 'carried', 'limping', 'care', 'escort'];
+export const SKIER_STATE = { INJURED: ST_INJURED, CARRIED: ST_CARRIED, LIMPING: ST_LIMPING, CARE: ST_CARE, STUCK: ST_STUCK, ESCORT: ST_ESCORT };
 // goals
 const G_NONE = 0, G_HOME = 1, G_FOOD = 2, G_CAFE = 3, G_RENTAL = 4, G_SCHOOL = 5;
 const GOAL_KIND = ['', 'home', 'food', 'cafe', 'rental', 'school'];
@@ -50,7 +52,7 @@ const EM_COUNT = 9, ATLAS_COLS = 4, ATLAS_ROWS = 3;
 const EMOTE_NAMES = { love: EM_LOVE, happy: EM_HAPPY, angry: EM_ANGRY, cold: EM_COLD, hungry: EM_HUNGRY, tired: EM_TIRED, wow: EM_WOW };
 /** thought key -> emote */
 const EMOTE_FOR = {
-  greatView: EM_WOW, powder: EM_WOW,
+  greatView: EM_WOW, powder: EM_WOW, foundByPatrol: EM_HAPPY, lostAlone: EM_ANGRY,
   cheapTicket: EM_HAPPY, greatRun: EM_HAPPY, goodFood: EM_HAPPY, lessonDone: EM_HAPPY, sunny: EM_HAPPY, fun: EM_HAPPY,
   goodCafe: EM_LOVE, cozy: EM_LOVE, comfyLift: EM_LOVE, leavingHappy: EM_LOVE,
   longQueue: EM_ANGRY, tooHard: EM_ANGRY, noRental: EM_ANGRY, noSchool: EM_ANGRY, expensiveTicket: EM_ANGRY, expensiveFood: EM_ANGRY,
@@ -128,7 +130,7 @@ class Agent {
     this.qDown = false; this.downloads = 0; // in the line / on the ride DOWN of eLift (graph 'down' edge)
     // ski patrol: piste + position of the injury, time waited, patroller on the way (-1), reachability by a post
     // (0 unknown / 1 yes / -1 no, set by PatrolSystem), care building, bystander scan timer
-    this.injPiste = 0; this.injS = 0; this.injT = 0; this.rescuer = -1; this.reach = 0; this.careBid = 0; this.scanT = 0;
+    this.injPiste = 0; this.injS = 0; this.injT = 0; this.rescuer = -1; this.lostT = 0; this.reach = 0; this.careBid = 0; this.scanT = 0;
   }
 }
 
@@ -539,6 +541,18 @@ export class SkierSystem {
   }
 
   _stepStuck(a, dt) {
+    if (a.stuckMode === 4) {   // lost off-piste (or a patroller is coming): waits on the spot, "?" bubble
+      a.lostT += dt;
+      a.anim += dt * 2; a.pitch = 0; a.roll = Math.sin(a.anim) * 0.05;
+      if (a.rescuer < 0 && a.lostT >= PATROL.LOST_WAIT) {   // nobody came: walks back to the village alone
+        const gr = this.game.graph, hn = gr.nodes[gr.nearestHome(a.x, a.z)];
+        a.tx = hn ? hn.x : a.x; a.tz = hn ? hn.z : a.z;
+        a.stuckMode = 3;
+        this._think(a, 'lostAlone', false);
+        this._note(a, 'complaints', 'lostAlone');
+      }
+      return;
+    }
     const dx = a.tx - a.x, dz = a.tz - a.z;
     const d = Math.hypot(dx, dz);
     const step = (a.stuckMode === 2 ? SKIER.WALK_SPEED : SKIER.STUCK_WALK_SPEED) * TRAVEL.WALK_SPEED_SCALE * dt;
@@ -1337,10 +1351,10 @@ export class SkierSystem {
       this._think(a, 'stuck', false);
       this._note(a, 'complaints', 'stuck');
     }
-    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false;
+    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.injPiste = 0;
     a.stuckTries++;
     let rn = a.stuckTries <= 2 ? this._recoveryNode(a) : -1;
-    a.stuckMode = 1; a.stuckNode = rn;
+    a.stuckMode = 1; a.stuckNode = rn; a.rescuer = -1;
     if (rn >= 0) { const n = gr.nodes[rn]; a.tx = n.x; a.tz = n.z; }
     else {
       const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
@@ -1553,14 +1567,68 @@ export class SkierSystem {
           if (pi && pi.task === 'firstAid') status = 'firstAid';
           else { status = 'coming'; min = Math.max(1, waitMinutes(pi ? pi.etaS : 0)); }
         }
-      } else if (a.state === ST_CARRIED) status = 'towing';
+      } else if (a.state === ST_STUCK && (a.stuckMode === 4 || a.rescuer >= 0)) {
+        if (a.rescuer < 0) { status = 'lost'; min = waitMinutes(a.lostT); }
+        else { const pi = pat?.patrollerInfo?.(a.rescuer); status = 'lostComing'; min = Math.max(1, waitMinutes(pi ? pi.etaS : 0)); }
+      } else if (a.state === ST_ESCORT) status = 'escort';
+      else if (a.state === ST_CARRIED) status = 'towing';
       else if (a.state === ST_LIMPING) status = 'limping';
       else continue;
-      out.push({ id: a.id, name: a.name, piste: this._pisteName(a.injPiste), status, min, x: a.x, z: a.z, w: a.injT });
+      out.push({ id: a.id, name: a.name, piste: this._pisteName(a.injPiste), status, min, x: a.x, z: a.z, w: a.state === ST_STUCK ? a.lostT : a.injT });
     }
-    const rank = { waiting: 0, coming: 1, firstAid: 2, towing: 3, limping: 4 };
+    const rank = { waiting: 0, lost: 1, coming: 2, lostComing: 3, firstAid: 4, towing: 5, escort: 6, limping: 7 };
     out.sort((p, q) => rank[p.status] - rank[q.status] || q.w - p.w);
     return out;
+  }
+
+  /**
+   * Ski patrol event: a skiing skier gets lost off-piste (30-45 m to the side of where he is), waits there with a "?"
+   * for a patroller (stuckMode 4); after PATROL.LOST_WAIT with nobody coming he walks back alone (stuckMode 3).
+   * Picks a random skier on a piste when `a` is not given. @returns {number} the skier id, or 0
+   */
+  loseSkier(a) {
+    const g = this.game;
+    if (!a) {
+      const pool = [];
+      for (const b of this.agents) if (b.active && b.state === ST_SKI && b.vis) pool.push(b);
+      if (!pool.length) return 0;
+      a = pool[(g.rng() * pool.length) | 0];
+    }
+    if (!a.active || a.state !== ST_SKI) return 0;
+    const side = g.rng() < 0.5 ? -1 : 1, d = 30 + g.rng() * 15;
+    let x = a.x + Math.cos(a.yaw) * d * side, z = a.z - Math.sin(a.yaw) * d * side;
+    if (!g.terrain.isInside(x, z, 20)) { x = a.x - Math.cos(a.yaw) * d * side; z = a.z + Math.sin(a.yaw) * d * side; }
+    if (!g.terrain.isInside(x, z, 20)) return 0;
+    a.injS = a.s;   // where on the piste he left it (the patrol comes along this piste)
+    a.x = x; a.z = z; a.y = g.terrain.heightAt(x, z);
+    a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.v = 0;
+    a.state = ST_STUCK; a.stuckMode = 4; a.lostT = 0; a.rescuer = -1; a.injPiste = a.ePiste;
+    a.mood = clamp(a.mood + PATROL.MOOD_LOST, 0, 100);
+    const st = dayPatrolStats(g.state);
+    st.lost = (st.lost || 0) + 1;
+    this._think(a, 'lostOffPiste', false, { name: this._pisteName(a.injPiste) });
+    g.events.emit('patrol:lost', { id: a.id, x, z });
+    return a.id;
+  }
+
+  /** PatrolSystem: the patroller reached a lost skier: onto the snowmobile (hidden, drawn by the patrol) */
+  escortPickUp(a) {
+    if (!a.active || a.state !== ST_STUCK) return false;
+    a.state = ST_ESCORT; a.vis = false;
+    return true;
+  }
+
+  /** PatrolSystem: the lost skier is back at the village: relieved, then goes home */
+  escortDone(a) {
+    if (!a.active || a.state !== ST_ESCORT) return;
+    const st = dayPatrolStats(this.game.state);
+    st.found = (st.found || 0) + 1;
+    a.mood = clamp(a.mood + PATROL.MOOD_FOUND, 0, 100);
+    a.vis = true;
+    this._think(a, 'foundByPatrol', true);
+    this._note(a, 'compliments', 'foundByPatrol');
+    a.state = ST_LEAVING;   // _despawn must not call the patrol back
+    this._despawn(a, true);
   }
 
   patrolUnlocked() {
@@ -1750,7 +1818,7 @@ export class SkierSystem {
     if (a.state === ST_QUEUE && a.eLift) { if (a.qDown) g.lifts.dequeueDown(a.eLift, a); else g.lifts.dequeue(a.eLift, a); }
     if (a.inside) { g.buildings.leave(a.bid); a.inside = false; }
     if (a.state === ST_INJURED) this._unlistInjured(a);
-    if (a.state === ST_CARRIED || a.state === ST_CARE || (a.state === ST_INJURED && a.rescuer >= 0)) g.patrol?.onCasualtyGone?.(a);
+    if (a.state === ST_CARRIED || a.state === ST_CARE || a.state === ST_ESCORT || ((a.state === ST_INJURED || a.state === ST_STUCK) && a.rescuer >= 0)) g.patrol?.onCasualtyGone?.(a);
     if (count) {
       const today = g.state.stats.today;
       today.moodSum += a.mood; today.moodCount++;
@@ -1814,6 +1882,7 @@ export class SkierSystem {
       if (!a.active) continue;
       a.leaving = true;
       if (a.state === ST_INJURED && a.rescuer < 0) { this.limpDown(a); continue; }
+      if (a.state === ST_STUCK && a.stuckMode === 4 && a.rescuer < 0) a.lostT = PATROL.LOST_WAIT;   // walks back at closing
       if (a.state === ST_QUEUE && !a.qDown) { // the line for riding down keeps boarding (last descent)
         lifts.dequeue(a.eLift, a);
         this._backToNode(a);
@@ -1841,7 +1910,7 @@ export class SkierSystem {
 
   _activityKey(a) {
     if (a.state >= ST_INJURED) return STATE_NAMES[a.state];
-    if (a.state === ST_STUCK) return a.stuckMode === 2 ? 'leaving' : 'stuck';
+    if (a.state === ST_STUCK) return a.stuckMode === 2 ? 'leaving' : a.stuckMode === 4 ? (a.rescuer >= 0 ? 'lostComing' : 'lostWaiting') : 'stuck';
     if (a.state === ST_RENTAL) return 'rental';
     if (a.state === ST_LESSON) return 'lesson';
     if (a.state === ST_EAT) return 'eat';

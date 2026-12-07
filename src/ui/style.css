@@ -964,3 +964,5 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .fx-rescue { color: #c2332f; background: rgba(255, 240, 239, .92); box-shadow: 0 2px 8px rgba(194, 51, 47, .25); }
 .notice-good { background: rgba(79, 174, 123, .15); color: #2f7a52; }
 .bt-good { color: #2f8f5b; font-weight: 800; }
+.cas-lost, .cas-lostComing { background: rgba(74, 134, 232, .12); }
+.cas-lost .cas-dot { background: #4a86e8; }
