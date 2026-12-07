@@ -127,6 +127,7 @@ export const PATROL = {
   SPEED_UP: 6,              // ... going up it (snowmobile)
   SPEED_FLAT: 9,            // ... on walk links / patrol links
   LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
+  LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
   FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
   HANDOVER: 2,              // s at the door of the care building
   MAX_WAIT: 120,            // s an injured skier waits for a patroller before limping down alone (~5 game hours)
