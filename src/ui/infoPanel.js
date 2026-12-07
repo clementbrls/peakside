@@ -4,11 +4,11 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
-const KINDS = new Set(['piste', 'lift', 'building', 'skier']);
+const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller']);
 
 export class InfoPanel {
   constructor(game, parent) {
@@ -58,7 +58,7 @@ export class InfoPanel {
     this.view?.dispose?.();
     clear(this.p.body);
     const g = this.game;
-    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView }[sel.kind];
+    const builder = { piste: pisteView, lift: liftView, building: buildingView, skier: skierView, patroller: patrollerView }[sel.kind];
     let v = null;
     try { v = builder(g, sel.id, this); } catch (e) { console.error('[infoPanel]', e); }
     if (!v) { this.sel = null; this.p.root.hidden = true; return; }
@@ -715,6 +715,55 @@ function thoughtText(x) {
   const base = s.split(':')[0];
   for (const k of [`econ.complaint.${base}`, `econ.compliment.${base}`]) if (hasKey(k)) return t(k, { name: '' }).replace(/\s*:\s*$/, '');
   return s;
+}
+
+/** a ski patroller (runtime only, sim/patrol.js patrollerInfo): base, current task with ETA, ride, missions today */
+function patrollerView(g, id) {
+  const p0 = g.patrol?.patrollerInfo?.(id);
+  if (!p0) return null;
+  const kBase = kv(t('patrol.pv.base')), kTask = kv(t('patrol.pv.task')), kRide = kv(t('patrol.pv.ride')), kMis = kv(t('patrol.pv.missions'));
+  const bName = (bid) => {
+    const b = findIn(g, 'buildings', bid);
+    if (!b) return '—';
+    return b.type === 'home' && b.nameKey && hasKey(b.nameKey) ? t(b.nameKey) : b.name || itemName(b.type);
+  };
+  const baseBtn = el('button', { class: 'btn wide', type: 'button', text: t('patrol.pv.showBase'), onclick: () => {
+    const p = g.patrol?.patrollerInfo?.(id);
+    if (p) g.events.emit('select', { kind: 'building', id: p.post });
+  } });
+  const injBtn = el('button', { class: 'btn wide', type: 'button', text: t('patrol.pv.showInjured'), onclick: () => {
+    const p = g.patrol?.patrollerInfo?.(id);
+    if (p && p.casualtyId >= 0) g.events.emit('select', { kind: 'skier', id: p.casualtyId });
+  } });
+  const followBtn = el('button', { class: 'btn wide', type: 'button', text: t('panel.skier.follow') });
+  const followState = cached(followBtn);
+  const posFn = () => { const p = g.patrol?.patrollerInfo?.(id); return p ? { x: p.x, y: p.y, z: p.z } : null; };
+  followBtn.onclick = () => {
+    const cam = g.cameraCtl;
+    if (cam?.following) { cam.stopFollow?.(); return; }
+    if (posFn() && cam?.follow) cam.follow(posFn);
+  };
+  return {
+    title: p0.name ? t('patrol.pv.titleNamed', { name: p0.name }) : t('patrol.pv.title'),
+    nodes: [
+      el('div', { class: 'info-note', text: t('patrol.pv.note') }),
+      kvs([kBase, kTask, kRide, kMis]),
+      el('div', { class: 'btn-col' }, [injBtn, baseBtn, followBtn]),
+    ],
+    dispose() { if (g.cameraCtl?.following) g.cameraCtl.stopFollow?.(); },
+    update() {
+      const p = g.patrol?.patrollerInfo?.(id);
+      if (!p) return false;
+      kBase.set(bName(p.post));
+      const min = Math.max(1, waitMinutes(p.etaS));
+      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), min }));
+      kRide.set(t(`patrol.ride.${p.ride}`));
+      kMis.set(fmtNumber(p.missions));
+      injBtn.hidden = p.casualtyId < 0;
+      followState(g.cameraCtl?.following ? t('panel.skier.unfollow') : t('panel.skier.follow'));
+      return true;
+    },
+  };
 }
 
 function skierView(g, id) {

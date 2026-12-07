@@ -71,4 +71,16 @@ export default {
   'panel.advice.patrolNone': 'Injured skiers are left alone ({n} limped down): build a ski patrol post near {name}.',
   'panel.advice.patrolFar': 'The ski patrol is too slow around {name}: build another post closer (see the Ski patrol overlay).',
   'panel.advice.patrolNoCenter': 'No main patrol station: the welcome center treats casualties slowly with few beds.',
+  // patroller info panel
+  'patrol.pv.title': 'Ski patroller', 'patrol.pv.titleNamed': 'Patroller {name}',
+  'patrol.pv.note': 'Patrollers go out on their own when a skier is injured.',
+  'patrol.pv.base': 'Base', 'patrol.pv.task': 'Task', 'patrol.pv.ride': 'On', 'patrol.pv.missions': 'Missions today',
+  'patrol.pv.showBase': 'Show the base', 'patrol.pv.showInjured': 'Show the injured skier',
+  'patrol.task.idle': 'Ready at the base',
+  'patrol.task.toCasualty': 'Going to {name} (~{min} min)',
+  'patrol.task.firstAid': 'First aid for {name}',
+  'patrol.task.towing': 'Taking {name} to {care} (~{min} min)',
+  'patrol.task.handOver': 'Handing {name} over at {care}',
+  'patrol.task.back': 'Heading back to base (~{min} min)',
+  'patrol.ride.ski': 'Skis', 'patrol.ride.motor': 'Snowmobile', 'patrol.ride.lift': 'Lift', 'patrol.ride.foot': 'Foot',
 };
