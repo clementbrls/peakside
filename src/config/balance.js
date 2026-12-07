@@ -129,6 +129,10 @@ export const PATROL = {
   LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
   STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
   UPKEEP_PER_PATROLLER: 100,     // per day, for each patroller above or below the building's default team
+  AVA_SNOW_CM: 25,          // avalanche control: fresh snow (village, last night) from which steep pistes close in the morning
+  AVA_MIN_DIFF: 2,          // ... pistes of this difficulty and harder (0 green .. 3 black)
+  AVA_WORK: 10,             // s at the top of the piste to secure it (blasting)
+  AVA_REOPEN_MIN: 13 * 60,  // clock minutes: pistes nobody secured reopen on their own (the snow settled)
   LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
   FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
   HANDOVER: 2,              // s at the door of the care building

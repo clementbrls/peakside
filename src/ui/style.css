@@ -961,3 +961,4 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .staff-row .kv-lab { flex: 1; }
 .staff-btn { min-width: 34px; font-size: 18px; line-height: 1; }
 .staff-val { min-width: 18px; text-align: center; font-size: 16px; }
+.toast-warn { border-left-color: var(--warn); }

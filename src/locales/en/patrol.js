@@ -98,4 +98,12 @@ export default {
   // staffing
   'patrol.staff.label': 'Team size', 'patrol.staff.less': 'One patroller less', 'patrol.staff.more': 'One patroller more',
   'patrol.staff.hint': 'Each patroller costs {cost} a day. More patrollers = more rescues at the same time.',
+  // avalanche control
+  'panel.status.avaClosed': 'Closed: avalanche risk',
+  'patrol.ava.hint': 'Heavy snow last night: the ski patrol must secure this piste first (a patroller goes to its top). It reopens on its own at {time}.',
+  'patrol.ava.toast': 'Heavy snow: {n} steep pistes closed until the ski patrol secures them.',
+  'patrol.task.toSecure': 'Going to secure {piste} (~{min} min)',
+  'patrol.task.blasting': 'Securing {piste} (avalanche control)',
+  'patrol.station.ava': 'Avalanche control',
+  'patrol.station.avaVal': '{done} / {n} secured ({left} still closed)',
 };

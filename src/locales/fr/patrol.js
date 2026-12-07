@@ -98,4 +98,12 @@ export default {
   // effectif
   'patrol.staff.label': 'Effectif', 'patrol.staff.less': 'Un pisteur de moins', 'patrol.staff.more': 'Un pisteur de plus',
   'patrol.staff.hint': 'Chaque pisteur coûte {cost} par jour. Plus de pisteurs = plus de secours en même temps.',
+  // déclenchement préventif des avalanches
+  'panel.status.avaClosed': 'Fermée : risque d’avalanche',
+  'patrol.ava.hint': 'Grosse chute de neige cette nuit : les pisteurs doivent d’abord sécuriser cette piste (un pisteur monte à son départ). Elle rouvre d’elle-même à {time}.',
+  'patrol.ava.toast': 'Grosse chute de neige : {n} pistes raides fermées en attendant les pisteurs.',
+  'patrol.task.toSecure': 'Va sécuriser {piste} (~{min} min)',
+  'patrol.task.blasting': 'Sécurise {piste} (déclenchement préventif)',
+  'patrol.station.ava': 'Déclenchements préventifs',
+  'patrol.station.avaVal': '{done} / {n} sécurisées ({left} encore fermées)',
 };

@@ -293,6 +293,7 @@ function pisteView(g, id) {
       if (c.ok && connState.textContent !== t('panel.piste.linked')) connState.textContent = t('panel.piste.linked');
       let key = 'open', cls = 'good';
       if (p.autoClosed) { key = 'autoClosed'; cls = 'bad'; }
+      else if (p.avaClosed) { key = 'avaClosed'; cls = 'bad'; }
       else if (p.open === false) { key = 'closed'; cls = 'warn'; }
       else if (!c.reachable) { key = 'notConnected'; cls = 'warn'; }
       else if (!c.returns) { key = 'deadEnd'; cls = 'bad'; }
@@ -300,10 +301,11 @@ function pisteView(g, id) {
       statusBadge.className = `badge status-${cls}`;
       // the connection problem is shown even when the piste is closed (it is what the player has to fix)
       const problem = !c.reachable ? 'panel.piste.unreachable' : !c.returns ? 'panel.piste.deadEnd' : null;
-      warn.hidden = key !== 'autoClosed' && !problem;
+      warn.hidden = key !== 'autoClosed' && key !== 'avaClosed' && !problem;
       if (!warn.hidden) {
         const fix = c.fixKey ? ` ${t(c.fixKey, { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS })}` : '';
-        warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
+        const reopen = `${Math.floor(PATROL.AVA_REOPEN_MIN / 60)}:${String(PATROL.AVA_REOPEN_MIN % 60).padStart(2, '0')}`;
+        warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : key === 'avaClosed' ? t('patrol.ava.hint', { time: reopen }) : `${t(problem)}${fix}`);
       }
 
       sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
@@ -769,7 +771,8 @@ function patrollerView(g, id) {
       if (!p) return false;
       kBase.set(bName(p.post));
       const min = Math.max(1, waitMinutes(p.etaS));
-      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), min }));
+      const pisteName = p.piste ? (findIn(g, 'pistes', p.piste)?.name || '—') : '—';
+      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), piste: pisteName, min }));
       kRide.set(t(`patrol.ride.${p.ride}`));
       kMis.set(fmtNumber(p.missions));
       injBtn.hidden = p.casualtyId < 0;

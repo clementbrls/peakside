@@ -13,10 +13,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILDINGS, PATROL, TRAVEL, staffOf } from '../config/balance.js';
 import { buildSkierGeometry, SKIER_STATE } from './skiers.js';
 import { t } from '../core/i18n.js';
+import { dayPatrolStats } from '../core/state.js';
 
 const INF = 1e12;
-const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5;
-const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back'];
+const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5, P_SEC = 6, P_BLAST = 7;
+const STATE_KEYS = ['idle', 'toCasualty', 'firstAid', 'towing', 'handOver', 'back', 'toSecure', 'blasting'];
+const isMoving = (p) => p.state === P_OUT || p.state === P_TOW || p.state === P_BACK || p.state === P_SEC;
 const DISPATCH_PERIOD = 0.5;   // s-sim
 const CAP = 96;                // drawn patrollers + towed casualties
 const SCALE = 2.0;             // same oversize as the skiers
@@ -93,7 +95,7 @@ export class PatrolSystem {
     this._offs.push(
       ev.on('network:rebuilt', () => { this._dirty = true; }),
       ev.on('buildings:changed', () => { this._dirty = true; }),
-      ev.on('day:start', () => this._resetDay()),
+      ev.on('day:start', () => { this._resetDay(); this._avalancheMorning(); }),
       ev.on('day:end', () => this._resetDay()),
     );
     this._initMeshes();
@@ -160,14 +162,15 @@ export class PatrolSystem {
     if (!p) return null;
     const a = p.casualty;
     let eta = 0;
-    if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) {
+    if (isMoving(p)) {
       for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / (l.v || 1); }
     }
-    const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
+    const moving = isMoving(p);
     return {
       id: p.id, name: p.name, post: p.post, task: STATE_KEYS[p.state],
       casualtyId: a && a.active ? a.id : -1, casualtyName: a && a.active ? a.name : '',
       care: p.state === P_TOW || p.state === P_HAND ? p.care : 0, etaS: eta, missions: p.missions | 0,
+      piste: p.state === P_SEC || p.state === P_BLAST ? p.secPiste : 0,
       ride: p.lift ? 'lift' : !moving ? 'foot' : p.motor ? 'motor' : 'ski',
       x: p.x, y: p.y, z: p.z,
     };
@@ -333,6 +336,7 @@ export class PatrolSystem {
     this.patrollers = this.patrollers.filter((p) => !p.dead);
     // re-plan everybody on the way: node / arc indices changed
     for (const p of this.patrollers) if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) this._replan(p);
+    for (const p of this.patrollers) if (p.state === P_SEC) this._planSecure(p, p.secPiste);
     this._coverVer++;
     this.game.events.emit('patrol:changed');
   }
@@ -533,6 +537,11 @@ export class PatrolSystem {
   }
 
   _dispatch() {
+    this._dispatchInjured();
+    this._dispatchSecure();
+  }
+
+  _dispatchInjured() {
     const sk = this.game.skiers;
     const L = sk.injured;
     if (!L.length) return;
@@ -562,6 +571,96 @@ export class PatrolSystem {
       this.game.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
       this.game.events.emit('sfx', { name: 'whistle' });
     }
+  }
+
+  // ------------------------------------------------------------------ avalanche control
+  /**
+   * Morning after heavy snow (state.weather.freshSnowCm >= PATROL.AVA_SNOW_CM, patrol unlocked): open red / black
+   * pistes close (p.avaClosed) until a patroller secures them (rides to the top, blasts for AVA_WORK s). Those nobody
+   * secures reopen by themselves at PATROL.AVA_REOPEN_MIN.
+   */
+  _avalancheMorning() {
+    const g = this.game, st = g.state;
+    if (g.skiers?.patrolUnlocked?.() === false) return;
+    const fresh = st.weather?.freshSnowCm || 0;
+    if (fresh < PATROL.AVA_SNOW_CM) return;
+    this.triggerAvalanche();
+  }
+
+  /** close every open steep piste for avalanche control (also the dev panel); returns how many */
+  triggerAvalanche() {
+    const g = this.game, st = g.state;
+    let n = 0;
+    for (const p of st.pistes) {
+      if (p.open === false || p.avaClosed) continue;
+      const rt = g.pistes?.getRuntime?.(p.id);
+      if (!rt || (rt.difficulty | 0) < PATROL.AVA_MIN_DIFF) continue;
+      p.open = false; p.avaClosed = true; n++;
+    }
+    if (!n) return 0;
+    const ps = dayPatrolStats(st);
+    ps.avaPistes = (ps.avaPistes || 0) + n;
+    g.events.emit('pistes:changed', { id: null });
+    g.events.emit('patrol:avalanche', { n });
+    g.events.emit('toast', { text: t('patrol.ava.toast', { n }), kind: 'warn' });
+    return n;
+  }
+
+  /** a piste is safe again (secured by a patroller, or the snow settled at AVA_REOPEN_MIN) */
+  _reopenAva(pid, secured) {
+    const g = this.game;
+    const p = g.state.pistes.find((q) => q.id === pid);
+    if (!p || !p.avaClosed) return;
+    p.avaClosed = false; p.open = true;
+    const ps = dayPatrolStats(g.state);
+    if (secured) ps.avaSecured = (ps.avaSecured || 0) + 1;
+    g.events.emit('pistes:changed', { id: pid });
+    g.events.emit('patrol:secured', { pisteId: pid, secured });
+  }
+
+  _dispatchSecure() {
+    const g = this.game, st = g.state;
+    let todo = null;
+    for (const p of st.pistes) if (p.avaClosed) (todo ||= []).push(p.id);
+    if (!todo) return;
+    if ((st.time?.minutes || 0) >= PATROL.AVA_REOPEN_MIN) { for (const pid of todo) this._reopenAva(pid, false); return; }
+    const taken = new Set();
+    for (const q of this.patrollers) if ((q.state === P_SEC || q.state === P_BLAST) && !q.dead) taken.add(q.secPiste);
+    for (const pid of todo) {
+      if (taken.has(pid)) continue;
+      const att = this._attach(pid, 0);
+      if (!att) continue;
+      let best = null, bt = INF;
+      for (const post of this.posts.values()) {
+        if (!post.fwd) continue;
+        const r = this._reachFrom(post.fwd, att, 0);
+        if (r.t >= INF / 2) continue;
+        const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
+        if (p && r.t < bt) { bt = r.t; best = { post, p, r }; }
+      }
+      if (!best) continue;
+      const { post, p, r } = best;
+      p.state = P_SEC; p.secPiste = pid;
+      this._setPath(p, [...this._pathFwd(post.fwd, r.node), this._pisteLeg(pid, r.sa, 0)], p.x, p.z);
+      const end = this._legEnd(p.legs[p.legs.length - 1] || this._walkLeg(p.x, p.z, p.x, p.z));
+      p.ex = end.x; p.ez = end.z;
+      post.missions++; p.missions++;
+      taken.add(pid);
+    }
+  }
+
+  /** (re)plan the way to the top of the piste to secure, from the nearest network point */
+  _planSecure(p, pid) {
+    const gr = this.game.graph;
+    const n = gr.nearestNode(p.x, p.z, 40);
+    const att = this._attach(pid, 0);
+    if (n < 0 || !att) { this._planBack(p); return; }
+    const fwd = this._dijkstra([n], false);
+    const r = this._reachFrom(fwd, att, 0);
+    if (r.t >= INF / 2) { this._planBack(p); return; }
+    const nd = gr.nodes[n];
+    this._setPath(p, [this._walkLeg(p.x, p.z, nd.x, nd.z), ...this._pathFwd(fwd, r.node), this._pisteLeg(pid, r.sa, 0)], p.ex, p.ez);
+    p.state = P_SEC;
   }
 
   /** no patrol can reach this casualty: flag it (skiers.js limps it down) and sound the alarm (rate limited) */
@@ -614,6 +713,20 @@ export class PatrolSystem {
           if (p.orphan) p.dead = true;
           else this._setIdle(p);
         }
+        return;
+      case P_SEC: {
+        const pr = this.game.state.pistes.find((q) => q.id === p.secPiste);
+        if (!pr || !pr.avaClosed) { this._planBack(p); return; }   // reopened meanwhile (player, noon) or removed
+        if (this._move(p, dt)) { p.state = P_BLAST; p.timer = PATROL.AVA_WORK; p.kneel = 1; }
+        return;
+      }
+      case P_BLAST:
+        p.timer -= dt;
+        if (p.timer > 0) return;
+        p.kneel = 0;
+        this.game.events.emit('sfx', { name: 'boom' });
+        this._reopenAva(p.secPiste, true);
+        this._planBack(p);
         return;
       default: return;
     }
@@ -837,7 +950,7 @@ export class PatrolSystem {
       nb++;
     };
     for (const p of this.patrollers) {
-      const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
+      const moving = isMoving(p);
       const motor = moving && p.motor;
       const lrt = p.lift ? this.game.lifts?.getRuntime?.(p.lift) : null;
       if (lrt && !lrt.ground) {   // riding a chair / gondola: seated at the carrier

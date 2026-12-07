@@ -116,6 +116,7 @@ export default {
   'dev.vis.injure': 'Blesser un skieur',
   'dev.vis.injured': 'Un skieur est blessé (sélectionné).',
   'dev.vis.noSkier': 'Personne ne skie en ce moment.',
+  'dev.vis.avalanche': 'Risque d’avalanche maintenant', 'dev.vis.avalancheDone': '{n} pistes raides fermées pour le déclenchement préventif.',
   'dev.vis.injuryMul': 'Taux de blessure',
   'dev.vis.total': 'Skieurs présents',
   'dev.vis.virtualShort': 'virt.',

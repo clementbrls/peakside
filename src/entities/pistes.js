@@ -615,7 +615,7 @@ export class PisteSystem {
       this._polesDirty = true;
     }
     if (patch.groom !== undefined) p.groom = !!patch.groom;
-    if (patch.open !== undefined) { p.open = !!patch.open; p.autoClosed = false; }
+    if (patch.open !== undefined) { p.open = !!patch.open; p.autoClosed = false; p.avaClosed = false; }
     if (typeof patch.name === 'string') {
       const nm = patch.name.trim().slice(0, MAX_NAME);
       if (nm) p.name = nm;
