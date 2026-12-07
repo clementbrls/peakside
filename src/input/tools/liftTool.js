@@ -171,10 +171,18 @@ export class LiftTool {
       rows.push(el('div', { style: { color: '#7b86a6', marginTop: '3px' }, text: t(this.editId != null ? 'lift.tool.movePick' : this.a ? 'lift.tool.pickTop' : 'lift.tool.pickBottom') }));
     } else {
       const clamped = this.prev.clamped;
-      const near = (v, m) => (v > m + 0.5 ? '#e0605e' : v > m * 0.9 ? '#d98a1f' : null);
-      rows.push(this._row(t('building.tip.altitude'), fmtAltRange(r.ay, r.by)));
-      rows.push(this._row(t('lift.tip.length'), `${Math.round(r.length)} / ${def.maxLen} m`, near(r.length, def.maxLen)));
-      rows.push(this._row(t('lift.tip.rise'), `${r.rise >= 0 ? '+' : ''}${Math.round(r.rise)} / ${def.maxRise} m`, near(Math.abs(r.rise), def.maxRise)));
+      // past the max, show the line to the cursor (what the player asks for), in orange; a click builds the clamped lift
+      const near = (v, m) => (v > m * 0.9 ? '#d98a1f' : null);
+      let ay = r.ay, by = r.by, len = r.length, rise = r.rise;
+      const over = clamped && this.prev.over;
+      if (over) {
+        const h0 = g.terrain.heightAt(over.from.x, over.from.z), h1 = g.terrain.heightAt(over.to.x, over.to.z);
+        ay = Math.min(h0, h1); by = Math.max(h0, h1); rise = by - ay;
+        len = Math.max(r.length, Math.hypot(over.to.x - over.from.x, over.to.z - over.from.z, h1 - h0));
+      }
+      rows.push(this._row(t('building.tip.altitude'), fmtAltRange(ay, by)));
+      rows.push(this._row(t('lift.tip.length'), `${Math.round(len)} / ${def.maxLen} m`, near(len, def.maxLen)));
+      rows.push(this._row(t('lift.tip.rise'), `${rise >= 0 ? '+' : ''}${Math.round(rise)} / ${def.maxRise} m`, near(Math.abs(rise), def.maxRise)));
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / (def.speed * TRAVEL.LIFT_SPEED_SCALE))));
@@ -483,7 +491,7 @@ export class LiftTool {
     const tgt = this._clampTarget(this.a, p);
     const { bottom, top } = this._order(this.a, tgt);
     const res = this._landCheck(this.game.lifts.preview(this.type, bottom, top), bottom, top);
-    this.prev = { res, bottom, top, clamped: tgt.clamped };
+    this.prev = { res, bottom, top, clamped: tgt.clamped, over: tgt.clamped ? { from: this.a, to: { x: p.x, z: p.z } } : null };
     this._drawGhost(bottom, top, res, tgt.clamped ? tgt : null, tgt.clamped ? p : null);
     this._refreshTip();
     this._refreshBar();
@@ -577,7 +585,10 @@ export class LiftTool {
     if (tgt) tgt = this._beside(tgt, this.pts[1 - this.held], this.editId);
     const pts = this.pts.map((p, i) => (i === this.held && tgt ? { x: tgt.x, z: tgt.z } : p));
     const res = this._landCheck(this.game.lifts.previewRelocate(this.editId, pts[0], pts[1]), pts[0], pts[1]);
-    this.prev = { res, bottom: res.a || pts[0], top: res.b || pts[1], clamped: !!tgt?.clamped };
+    this.prev = {
+      res, bottom: res.a || pts[0], top: res.b || pts[1], clamped: !!tgt?.clamped,
+      over: tgt?.clamped ? { from: this.pts[1 - this.held], to: { x: moved.x, z: moved.z } } : null,
+    };
     this._drawGhost(this.prev.bottom, this.prev.top, res, tgt?.clamped ? tgt : null, tgt?.clamped ? moved : null);
     const terr = this.game.terrain;
     this.rings.forEach((r, i) => {
