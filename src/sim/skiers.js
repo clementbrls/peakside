@@ -1900,9 +1900,7 @@ export class SkierSystem {
         e = EM_LOST;
         bob = Math.sin(now * 4 + a.id) * 0.25 * size0 * 0.3;
       } else if (a.state === ST_INJURED || a.state === ST_LIMPING) {
-        e = EM_HURT;
-        k = a.state === ST_INJURED ? 1.15 + 0.12 * Math.sin(now * 5 + a.id) : 0.85; // pulsing while waiting
-        bob = Math.sin(now * 3 + a.id) * 0.1 * size0;
+        continue;   // marked by the red-cross problem icon (entities/problemIcons.js) instead
       } else if (a.emote >= 0) {
         const left = a.emoteUntil - now;
         if (left <= 0) { a.emote = -1; continue; }
