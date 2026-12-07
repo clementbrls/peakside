@@ -15,7 +15,11 @@ const TREE_RADIUS = 1.5;   // collision margin used by removal tests
 // Bump whenever the placement rules change: tree indices then mean other trees, so a save made with another
 // generation gets its clearings rebuilt from its pistes / lifts / buildings (state.removedTrees is index-based).
 // 2: treeline relative to the relief (dense low, none on summits / crests).
-const TREE_GEN = 2;
+// 3: dense forest cores low on the mountain (extra candidates inside the forest masses).
+const TREE_GEN = 3;
+const DENSE_SPACING = 5;   // target spacing (m) of the firs inside a low forest core
+const DENSE_EXTRA = 6;     // max extra candidates per grid cell in a core (big maps have a coarse grid)
+const DENSE_FILL = 0.85;   // acceptance of an extra candidate (x forest density x core strength)
 
 const COL = {
   trunk: new THREE.Color('#7a5a48'),
@@ -144,6 +148,52 @@ export class Trees {
     const cover = map.forestCover ?? 0; // raises the forest-mass threshold: fewer, still dense forests
     const xs = [], zs = [], ys = [], scl = [], rot = [], variant = [], rank = [];
     const homes = getHomes(map); // every base area gets a tree-free village and open meadows around it
+    const out = { d: 0, a: 0, h: 0 };
+    /** forest density 0..1 at (x, z) into `out` (d = 0: no tree there); out.a = relative altitude, out.h = height */
+    const dens = (x, z) => {
+      out.d = 0;
+      const edge = Math.min(x, z, size - x, size - z);
+      if (edge < 9) return out;
+      let dh = Infinity;
+      for (const hm of homes) dh = Math.min(dh, Math.hypot(x - hm.x, z - hm.z));
+      if (dh < VILLAGE_FLAT + 14) return out;
+      const h = terrain.heightAt(x, z);
+      const slope = terrain.slopeAt(x, z);
+      if (slope > 0.85) return out;
+      if (terrain.rockAt && terrain.rockAt(x, z) > 0.2) return out; // never on rock bands / cliffs
+      if (terrain.onRoad && terrain.onRoad(x, z, true)) return out; // road corridor (procedural map) is cleared
+      if (terrain.glacierAt && terrain.glacierAt(x, z) > 0.15) return out; // nor on glaciers
+      // forest masses (large scale) broken by clearings; partial density at the edges makes glades
+      const f = fbm(noise, x * 0.0045, z * 0.0045, 3) + 0.4 * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
+      const a = (h - minH) / (maxH - minH); // 0 = valley floor, 1 = highest summit
+      const low = 1 - sm(0.12, 0.45, a);      // the lower third: near-continuous forest, few clearings
+      const thr = cover - 0.2 * low;
+      let d = sm(-0.08 + thr, 0.28 + thr, f);
+      d *= 1 - sm(treeline - 0.3, treeline, a); // thins out above ~1/3 of the relief, none above the treeline
+      if (d > 0) {
+        // crests and secondary summits stay bare too: height above the mean of the surroundings (~90 m away)
+        const R = 90;
+        const m = (terrain.heightAt(x + R, z) + terrain.heightAt(x - R, z) + terrain.heightAt(x, z + R) + terrain.heightAt(x, z - R)) / 4;
+        d *= 1 - sm(6, 30, h - m);
+      }
+      d *= sm(9, 30, edge);
+      d *= 1 - sm(0.5, 0.85, slope) * 0.9;
+      d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
+      out.d = d; out.a = a; out.h = h;
+      return out;
+    };
+    const push = (x, z, h, sR, vR, rR, qR) => {
+      xs.push(x); zs.push(z); ys.push(h);
+      scl.push((0.8 + sR * 0.65) * (map.treeScale ?? 1));
+      rot.push(rR * Math.PI * 2);
+      variant.push(vR < 0.55 ? 0 : 1);
+      rank.push(qR);
+    };
+    // Dense forest cores (TREE_GEN 3): deep inside the low forest masses the candidate grid alone is too sparse to
+    // read as a forest, so up to DENSE_EXTRA more candidates per cell are tried there (own random stream, so the
+    // main grid's sequence is unchanged), aiming at a fir every ~DENSE_SPACING m.
+    const rnd2 = mulberry32(map.seed * 97 + 11);
+    const extraN = Math.max(0, Math.min(DENSE_EXTRA, Math.round((spacing / DENSE_SPACING) ** 2) - 1));
     const steps = Math.floor(size / spacing);
     for (let j = 1; j < steps; j++) {
       for (let i = 1; i < steps; i++) {
@@ -151,38 +201,21 @@ export class Trees {
         const jx = rnd(), jz = rnd(), pRand = rnd(), sRand = rnd(), vRand = rnd(), rRand = rnd(), qRand = rnd();
         const x = (i + jx - 0.5) * spacing;
         const z = (j + jz - 0.5) * spacing;
-        const edge = Math.min(x, z, size - x, size - z);
-        if (edge < 9) continue;
-        let dh = Infinity;
-        for (const hm of homes) dh = Math.min(dh, Math.hypot(x - hm.x, z - hm.z));
-        if (dh < VILLAGE_FLAT + 14) continue;
-        const h = terrain.heightAt(x, z);
-        const slope = terrain.slopeAt(x, z);
-        if (slope > 0.85) continue;
-        if (terrain.rockAt && terrain.rockAt(x, z) > 0.2) continue; // never on rock bands / cliffs
-        // forest masses (large scale) broken by clearings; partial density at the edges makes glades
-        const f = fbm(noise, x * 0.0045, z * 0.0045, 3) + 0.4 * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
-        const a = (h - minH) / (maxH - minH); // 0 = valley floor, 1 = highest summit
-        const low = 1 - sm(0.12, 0.45, a);      // the lower third: near-continuous forest, few clearings
-        const thr = cover - 0.2 * low;
-        let d = sm(-0.08 + thr, 0.28 + thr, f);
-        d *= 1 - sm(treeline - 0.3, treeline, a); // thins out above ~1/3 of the relief, none above the treeline
-        if (d > 0) {
-          // crests and secondary summits stay bare too: height above the mean of the surroundings (~90 m away)
-          const R = 90;
-          const m = (terrain.heightAt(x + R, z) + terrain.heightAt(x - R, z) + terrain.heightAt(x, z + R) + terrain.heightAt(x, z - R)) / 4;
-          d *= 1 - sm(6, 30, h - m);
+        const c = dens(x, z);
+        const d0 = c.d, a0 = c.a;
+        if (pRand < d0 * map.treeDensity * 2.1) push(x, z, c.h, sRand, vRand, rRand, qRand);
+        // forest core: the cell is (nearly) full forest and low on the mountain
+        if (!extraN || d0 < 0.7) continue;
+        // only some forests become this dense: a broad noise picks the zones (about half of the low forest)
+        const zone = fbm(noise, x * 0.0022 + 57, z * 0.0022 - 31, 2);
+        const core = sm(0.7, 0.95, d0) * (1 - sm(0.25, 0.42, a0)) * sm(-0.02, 0.18, zone);
+        if (core <= 0) continue;
+        for (let k = 0; k < extraN; k++) {
+          const x2 = (i - 0.5 + rnd2()) * spacing, z2 = (j - 0.5 + rnd2()) * spacing;
+          const p2 = rnd2(), s2 = rnd2(), v2 = rnd2(), r2 = rnd2(), q2 = rnd2();
+          const c2 = dens(x2, z2);
+          if (p2 < c2.d * core * DENSE_FILL) push(x2, z2, c2.h, s2 * 0.85, v2, r2, q2);
         }
-        d *= sm(9, 30, edge);
-        d *= 1 - sm(0.5, 0.85, slope) * 0.9;
-        d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
-        if (pRand >= d * map.treeDensity * 2.1) continue;
-        xs.push(x); zs.push(z); ys.push(h);
-        const big = (0.8 + sRand * 0.65) * (map.treeScale ?? 1);
-        scl.push(big);
-        rot.push(rRand * Math.PI * 2);
-        variant.push(vRand < 0.55 ? 0 : 1);
-        rank.push(qRand);
       }
     }
     this.count = xs.length;
