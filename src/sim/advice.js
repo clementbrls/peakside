@@ -224,7 +224,7 @@ export function computeAdvice(game, opts = {}) {
       if (!hasType('patrolPost')) add('patrolNone', 'bad', 80, { name: pName, n: pt.limped || 0 });
       else add('patrolFar', 'warn', 75, { name: pName, n: pt.limped || 0 });
     }
-    if ((pt.injuries || 0) >= 3 && !hasType('patrolCenter')) add('patrolNoCenter', 'info', 44);
+    if ((pt.injuries || 0) >= 3 && (st.sandbox || (st.stars | 0) >= BUILDINGS.patrolCenter.stars) && !hasType('patrolCenter')) add('patrolNoCenter', 'info', 44);
   }
 
   // --- snow quality

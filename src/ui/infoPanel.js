@@ -308,6 +308,9 @@ function pisteView(g, id) {
 
       sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
       {
+        const unlocked = g.skiers?.patrolUnlocked?.() !== false;
+        kSafety.root.hidden = kInjured.root.hidden = sNets.root.hidden = !unlocked;
+        if (!unlocked) safetyHint.hidden = true;
         const sf = pisteSafety(g, p);
         kSafety.set(t(`patrol.piste.level.${sf.level}`));
         kSafety.val.style.color = sf.level === 'risky' ? 'var(--bad)' : sf.level === 'average' ? 'var(--warn)' : 'var(--good)';
@@ -315,7 +318,7 @@ function pisteView(g, id) {
         kInjured.set(fmtNumber(inj));
         const hint = sf.cause ? t(`patrol.piste.cause.${sf.cause}`) : '';
         if (safetyHint.textContent !== hint) safetyHint.textContent = hint;
-        safetyHint.hidden = !hint;
+        safetyHint.hidden = !hint || !unlocked;
         sNets.setSub(p.safetyNetsPaid
           ? t('panel.piste.perNight', { cost: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) })
           : t('patrol.piste.netsCost', { cost: fmtMoney(PATROL.NETS_COST_PER_M * length), run: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) }));
