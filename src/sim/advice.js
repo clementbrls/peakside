@@ -143,7 +143,7 @@ export function computeAdvice(game, opts = {}) {
   for (const p of st.pistes) if (g.graph?.isConnected?.('piste', p.id) === false) loose.push(p);
   for (const l of st.lifts) if (g.graph?.isConnected?.('lift', l.id) === false) loose.push(l);
   if (loose.length) add('disconnected', 'bad', 92, { name: nameOf(loose[0]), n: loose.length });
-  const looseB = st.buildings.filter((b) => b.type !== 'home' && BUILDINGS[b.type] && !BUILDINGS[b.type].investor && g.graph?.isConnected?.('building', b.id) === false);
+  const looseB = st.buildings.filter((b) => b.type !== 'home' && BUILDINGS[b.type] && !BUILDINGS[b.type].investor && !BUILDINGS[b.type].sign && g.graph?.isConnected?.('building', b.id) === false);
   if (looseB.length) add('buildingLoose', 'warn', 72, { name: nameOf(looseB[0]) || t(`building.name.${looseB[0].type}`) });
   if ((today.lostSkiers || 0) > 0) add('lost', 'bad', 90, { n: today.lostSkiers });
 

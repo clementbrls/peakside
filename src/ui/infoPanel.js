@@ -6,6 +6,7 @@ import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
+import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
 
 const REFRESH = 0.25;
 const KINDS = new Set(['piste', 'lift', 'building', 'skier', 'patroller']);
@@ -594,6 +595,7 @@ function buildingView(g, id) {
   const b = findIn(g, 'buildings', id);
   if (!b) return null;
   const def = BUILDINGS[b.type] || {};
+  if (def.sign) return signView(g, id);
   const isHome = b.type === 'home';
   const lodging = !!def.beds;
   const investor = b.owner === 'investor';
@@ -708,6 +710,34 @@ function buildingView(g, id) {
         bcFix.hidden = !fix;
       }
       sOpen.sync();
+      return true;
+    },
+  };
+}
+
+/** resort sign: renames the whole resort (every sign shows state.resortName, src/core/resort.js) */
+function signView(g, id) {
+  const b = findIn(g, 'buildings', id);
+  const nameInput = el('input', { class: 'name-input', type: 'text', maxlength: RESORT_NAME_MAX, value: resortName(g.state), 'aria-label': t('panel.sign.name') });
+  nameInput.addEventListener('change', () => { nameInput.value = setResortName(g, nameInput.value); });
+  nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
+  const kAlt = kv(t('building.tip.altitude'));
+  kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
+  const del = deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
+  return {
+    title: itemName(b.type),
+    nodes: [
+      el('div', { class: 'field' }, [el('span', { class: 'kv-lab', text: t('panel.sign.name') }), nameInput]),
+      el('div', { class: 'info-note', text: t('panel.sign.note') }),
+      kvs([kAlt]),
+      el('div', { class: 'btn-col' }, del),
+    ],
+    dispose() { del.dispose(); },
+    update() {
+      if (!findIn(g, 'buildings', id)) return false;
+      // renamed elsewhere (another sign's panel, language change for the default name)
+      const n = resortName(g.state);
+      if (document.activeElement !== nameInput && nameInput.value !== n) nameInput.value = n;
       return true;
     },
   };

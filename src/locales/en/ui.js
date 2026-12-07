@@ -27,7 +27,7 @@ export default {
   'ui.item.carpet': 'Magic carpet', 'ui.item.tbar': 'T-bar', 'ui.item.chair2': '2-seat chairlift', 'ui.item.chair4': '4-seat express chair',
   'ui.item.chair6': '6-seat express chair', 'ui.item.gondola': '8-seat gondola',
   'ui.item.home': 'Welcome Center', 'ui.item.cafe': 'Café', 'ui.item.restaurant': 'Restaurant', 'ui.item.summitRestaurant': 'Summit restaurant',
-  'ui.item.rental': 'Ski rental', 'ui.item.school': 'Ski school',
+  'ui.item.rental': 'Ski rental', 'ui.item.school': 'Ski school', 'ui.item.sign': 'Resort sign',
   'ui.item.patrolPost': 'Ski patrol post', 'ui.item.patrolCenter': 'Main patrol station',
   'ui.item.chalet': 'Chalet', 'ui.item.hotel': 'Hotel', 'ui.item.palace': 'Palace',
   'ui.item.fir': 'Fir tree', 'ui.item.bench': 'Bench', 'ui.item.lamp': 'Lamp post', 'ui.item.snowman': 'Snowman', 'ui.item.igloo': 'Igloo', 'ui.item.flags': 'Pennants',
