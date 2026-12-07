@@ -2,7 +2,7 @@
 // Built once per selection, then refreshed ~4x/s with cached text writes (no DOM rebuild).
 import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
-import { bar, kv, toggle, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
@@ -174,6 +174,7 @@ function pisteView(g, id) {
     return connInfo;
   };
   const kLen = kv(t('panel.piste.length')), kWidth = kv(t('panel.piste.width')), kArea = kv(t('panel.piste.area'));
+  const kAlt = kv(t('building.tip.altitude')); // top -> bottom (vertical drop)
   const kSnow = kv(t('panel.piste.snow')), kPass = kv(t('panel.piste.passes'));
   const qBar = bar({ className: 'quality' });
   const qVal = el('span', { class: 'q-val' });
@@ -225,7 +226,7 @@ function pisteView(g, id) {
     el('div', { class: 'badges' }, [diffBadge, statusBadge]),
     warn,
     conn,
-    kvs([kLen, kWidth, kArea]),
+    kvs([kAlt, kLen, kWidth, kArea]),
     widthRow,
     quality,
     kvs([kSnow]), snowBar.root, snowHint,
@@ -248,6 +249,12 @@ function pisteView(g, id) {
       const length = rt?.length ?? 0;
       const area = rt?.area > 0 ? rt.area : length * (p.width || PISTE.WIDTH_DEFAULT);
       kLen.set(fmtMeters(length));
+      const P = rt?.polyline;
+      if (P && P.length >= 6) {
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
+        kAlt.set(`${fmtAltRange(hi, lo)} (−${Math.round(hi - lo)} m)`);
+      } else kAlt.set('—');
       kWidth.set(`${Math.round(p.width || 0)} m`);
       if (!wDrag && document.activeElement !== wSlider) { wSlider.value = String(Math.round(p.width || PISTE.WIDTH_DEFAULT)); wPreview(); }
       kArea.set(`${fmtNumber(Math.round(area))} m²`);
@@ -326,6 +333,7 @@ function liftView(g, id) {
   const statusBadge = badge('');
   const warn = notice('warn');
   const kLen = kv(t('panel.lift.length')), kRise = kv(t('panel.lift.rise')), kThr = kv(t('panel.lift.throughput'));
+  const kAlt = kv(t('building.tip.altitude')); // bottom -> top station
   const kQueue = kv(t('panel.lift.queue')), kWait = kv(t('panel.lift.wait'));
   const kRides = kv(t('panel.lift.rides')), kAvg = kv(t('panel.lift.avgWait')), kUp = kv(t('panel.lift.upkeep'));
   const sOpen = switchRow(t('panel.lift.open'), () => l.open !== false, (v) => { g.lifts?.update?.(id, { open: v }); if ((l.open !== false) !== v) l.open = v; });
@@ -490,7 +498,7 @@ function liftView(g, id) {
       warn,
       roleBox,
       lconn,
-      kvs([kLen, kRise, kThr]),
+      kvs([kAlt, kLen, kRise, kThr]),
       kvs([kQueue, kWait, kRides, kAvg, kBalks, kUp]),
       hist, lvlBar,
       el('div', { class: 'sw-list' }, sOpen.root),
@@ -505,6 +513,8 @@ function liftView(g, id) {
       const rise = rt && rt.by !== undefined && rt.ay !== undefined ? rt.by - rt.ay : 0;
       kLen.set(fmtMeters(length));
       kRise.set(`${Math.round(rise)} m`);
+      if (rt && rt.ay !== undefined && rt.by !== undefined) kAlt.set(fmtAltRange(rt.ay, rt.by));
+      else if (l.a && l.b && g.terrain) kAlt.set(fmtAltRange(g.terrain.heightAt(l.a.x, l.a.z), g.terrain.heightAt(l.b.x, l.b.z)));
       kThr.set(`${throughput} / min`);
       const q = g.lifts?.queueLength?.(id) ?? rt?.queue?.length ?? 0;
       kQueue.set(`${q}`);
@@ -546,6 +556,8 @@ function buildingView(g, id) {
   const warn = notice('warn');
   const kVisits = kv(t('panel.building.visits')), kRev = kv(t('panel.building.revenue'));
   const kOcc = kv(t('panel.building.occupancy')), kUp = kv(t('panel.building.upkeep'));
+  const kAlt = kv(t('building.tip.altitude'));
+  kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
   const kBeds = kv(t('panel.building.beds')), kNight = kv(t('panel.building.lastNight')), kNightRev = kv(t('panel.building.nightRevenue'));
   const occBar = bar({ className: 'occ' });
   const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
@@ -563,7 +575,7 @@ function buildingView(g, id) {
     investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
     lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
     lodging ? null : occBar.root,
-    investor ? null : kvs([kUp]),
+    kvs(investor ? [kAlt] : [kAlt, kUp]),
     isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
     del ? el('div', { class: 'btn-col' }, del) : null,
   ];

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { BUILDINGS, DECORATIONS } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
+import { fmtAlt } from '../../ui/kit.js';
 import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
 import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
@@ -205,6 +206,8 @@ export class BuildTool {
         el('div', { class: 'bt-desc', text: t(this._isDeco ? `deco.desc.${this.type}` : `building.desc.${this.type}`) }),
         this._row(t('building.tip.cost'), fmtMoney(pv.cost), !pv.affordable),
       ];
+      this._altRow = this._row(t('building.tip.altitude'), '');
+      rows.push(this._altRow);
       if (this._isDeco) {
         rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${def.radius} m`));
       } else {
@@ -214,17 +217,20 @@ export class BuildTool {
         else if (def.price) rows.push(this._row(t('building.tip.price'), fmtMoney(def.price)));
         if (def.mood || def.guestMood) rows.push(this._row(t('building.tip.mood'), `+${def.mood || def.guestMood}`));
         if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
-        if (def.minAltitudeRatio) rows.push(this._row(t('building.tip.altitude'), `≥ ${Math.round(def.minAltitudeRatio * 100)} %`));
+        if (def.minAltitudeRatio) rows.push(this._row(t('building.tip.minAltitude'), `≥ ${fmtAlt(def.minAltitudeRatio * this.game.terrain.maxHeight)}`, pv.reason === 'altitude'));
       }
       if (link) {
         const ln = el('div', { class: 'bt-link', text: link.text });
         ln.style.color = LEVEL_COLORS[link.level];
         rows.push(ln);
       }
-      if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`) }));
+      if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`, { alt: fmtAlt((def.minAltitudeRatio || 0) * this.game.terrain.maxHeight) }) }));
       for (const r of rows) tip.append(r);
       tip.classList.toggle('bt-invalid', !pv.valid);
     }
+    // altitude under the cursor: changes every move, outside the cached rows
+    const av = this._altRow?.lastElementChild;
+    if (av && this.game.terrain) av.textContent = fmtAlt(pv.h ?? this.game.terrain.heightAt(c.x, c.z));
     tip.style.display = '';
     const w = tip.offsetWidth || 200, h = tip.offsetHeight || 100;
     let x = this._client.x + 20, y = this._client.y + 20;

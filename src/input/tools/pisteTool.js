@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { PISTE, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
-import { seg } from '../../ui/kit.js';
+import { seg, fmtAlt, fmtAltRange } from '../../ui/kit.js';
 import { DIFF_COLORS } from '../../entities/pistes.js';
 import { ensureUndo } from '../../core/undo.js';
 import { linkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
@@ -710,6 +710,7 @@ export class PisteTool {
       if (cur && cur.kind) head = t(`piste.snap.${cur.kind}`);
       else head = edit ? t('piste.tool.editTitle') : t('piste.tip.start');
       sub = t('piste.tip.width', { w: this.width });
+      if (cur && g.terrain) sub += ` · ${fmtAlt(g.terrain.heightAt(cur.x, cur.z))}`;
     } else {
       dot = DIFF_COLORS[res.difficulty] || dot;
       head = t(`piste.diff.${res.difficulty}`);
@@ -718,6 +719,12 @@ export class PisteTool {
       main = `${Math.round(res.length)} m · ${edit ? `${t('piste.tip.costDelta')} ` : ''}${fmtMoney(res.cost)}`;
       this.tipMain.style.color = afford ? 'var(--text)' : 'var(--bad)';
       const parts = [t('piste.tip.width', { w: this.width })];
+      const P = res.polyline;
+      if (P && P.length >= 6) {
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
+        parts.unshift(fmtAltRange(hi, lo));
+      }
       if (res.trees > 0) parts.push(t('piste.tip.trees', { n: res.trees }));
       sub = parts.join(' · ');
       if (!res.valid && res.reason) warn = t(res.reason, res.reasonParams || undefined);
