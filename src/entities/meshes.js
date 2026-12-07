@@ -199,6 +199,37 @@ const MODELS = {
     return { height: 7 };
   },
 
+  // valley parking (procedural map, beside the road): asphalt with painted bays, a pay booth, a sign, parked cars
+  parking(b, w) {
+    b.box(-12, 0, -8, 12, 0.15, 8, P.asphalt);
+    b.box(-12.2, 0, -8.2, 12.2, 0.3, -7.8, P.snowShade);           // snow bank along the back
+    for (let k = 0; k <= 8; k++) {
+      const x = -11 + k * 2.75;
+      b.flat(x - 0.06, -7.6, x + 0.06, -3.2, 0.17, P.line);       // back row of bays
+      b.flat(x - 0.06, 3.2, x + 0.06, 7.6, 0.17, P.line);         // front row
+    }
+    b.flat(-11, -0.08, 11, 0.08, 0.17, P.yellow);                   // aisle centre line
+    // parked cars (front row facing the aisle)
+    const cars = [[-9.6, -5.4, P.red], [-6.9, -5.4, P.blue], [-1.4, -5.4, P.white], [4.1, -5.4, P.teal], [9.6, -5.4, P.yellow],
+      [-8.2, 5.4, P.pink], [-2.8, 5.4, P.mint], [1.4, 5.4, P.orange], [6.9, 5.4, P.stoneDark]];
+    for (const [x, z, c] of cars) b.car(x, z, c, false);
+    // pay booth + barrier at the entrance (front left)
+    b.box(-11.8, 0.15, 7.9, -9.8, 2.5, 9.6, P.cream);
+    b.box(-12, 2.5, 7.7, -9.6, 2.75, 9.8, P.roofBlue, P.snow);
+    w.winX(-9.75, 1.6, 8.75, 1.2, 0.9);
+    b.box(-9.5, 0.15, 8.4, -9.2, 1.1, 8.7, P.red);
+    b.box(-9.2, 0.95, 8.48, -5.4, 1.1, 8.62, P.white);
+    // "P" sign on a pole
+    b.box(10.9, 0.15, 8.6, 11.1, 4.2, 8.8, P.stoneLight);
+    b.box(10.2, 3.2, 8.82, 11.8, 4.8, 8.92, P.blue);
+    b.box(10.75, 3.45, 8.93, 10.95, 4.55, 8.98, P.white);
+    b.box(10.95, 4.1, 8.93, 11.35, 4.55, 8.98, P.white);
+    b.box(11.15, 3.8, 8.93, 11.35, 4.3, 8.98, P.white);
+    // lamp posts (bulbs glow at night)
+    for (const x of [-4, 4]) { b.box(x - 0.08, 0.15, -0.08, x + 0.08, 5, 0.08, P.stoneDark); w.winZ(x, 4.9, 0.1, 0.6, 0.25); }
+    return { height: 5 };
+  },
+
   cafe(b, w) {
     const x0 = -3.5, x1 = 3.5, z0 = -3.8, z1 = 0.6;
     b.box(x0 - 0.1, 0, z0 - 0.1, x1 + 0.1, 0.4, z1 + 0.1, P.stone);

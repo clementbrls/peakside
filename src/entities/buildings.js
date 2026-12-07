@@ -2,7 +2,8 @@
 // services summary for demand, per-day stats. Contract: docs/ARCHITECTURE.md "Buildings".
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
-import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, WEATHER } from '../config/balance.js';
+import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS } from '../config/balance.js';
+import { realAlt } from '../world/altitude.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { getBuildingModel, bodyMaterial, windowMaterial, updateGlow, doorLocal, disposeMeshes } from './meshes.js';
@@ -270,6 +271,12 @@ export class BuildingSystem {
     }
     // land not bought yet (maps with zones, src/sim/zones.js); investors too
     if (g.zones && !g.zones.rectOwned(x, z, def.w, def.d, rot)) { res.reason = 'land'; return res; }
+    // road (procedural map, src/entities/road.js): nothing is built on it; a parking (def.road) must be beside it
+    if (def.road) {
+      if (!g.road || !g.road.enabled) { res.reason = 'noRoad'; return res; }
+      if (g.road.distanceTo(x, z) > def.road) { res.reason = 'roadFar'; return res; }
+    }
+    if (g.road && g.road.hitsRect(x, z, rot, hw, hd)) { res.reason = 'road'; return res; }
     const range = terrain.heightRange(x, z, def.w, def.d, rot);
     if (range.max - range.min > BUILDING_MAX_HEIGHT_DELTA) { res.reason = 'slope'; return res; }
     if (def.minAltitudeRatio && res.h < def.minAltitudeRatio * terrain.maxHeight) { res.reason = 'altitude'; return res; }
@@ -348,7 +355,7 @@ export class BuildingSystem {
     const pv = this.preview(type, x, z, rot, opts);
     if (!pv.valid) {
       if (!inv) {
-        const minAlt = Math.round(WEATHER.VILLAGE_ALTITUDE + (def.minAltitudeRatio || 0) * g.terrain.maxHeight);
+        const minAlt = Math.round(realAlt((def.minAltitudeRatio || 0) * g.terrain.maxHeight));
         g.events.emit('toast', { text: t(`building.invalid.${pv.reason}`, { alt: `${minAlt} m` }), kind: 'bad' });
         g.events.emit('sfx', { name: 'error' });
       }

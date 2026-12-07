@@ -44,6 +44,7 @@ export default {
   'ui.menu.resume': 'Resume',
   'ui.menu.backToMenu': 'Back to main menu',
   'ui.loading': 'Loading…',
+  'ui.terrainError': 'Could not load the terrain of this map',
   'ui.overlay.slope.tip': 'Show the terrain slope (green, blue, red, black): handy for laying out pistes',
   'ui.overlay.snow.tip': 'Show snow depth over the mountain: red = too little, blue = excellent',
   'ui.legend.snow.title': 'Snow depth',

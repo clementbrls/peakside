@@ -4,7 +4,8 @@
 import { el } from './dom.js';
 import { section, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t } from '../core/i18n.js';
-import { LIFTS, LIFT_ORDER, WEATHER } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER } from '../config/balance.js';
+import { realAlt } from '../world/altitude.js';
 
 const DIRS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -60,7 +61,7 @@ export function computeDomainStats(game) {
 }
 
 const km = (m) => `${(m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',')} km`;
-const alt = (y) => `${Math.round((WEATHER.VILLAGE_ALTITUDE + y) / 10) * 10} m`;
+const alt = (y) => `${Math.round(realAlt(y) / 10) * 10} m`;
 
 /** the exposure rose: 8 wedges, each stacked from the centre by difficulty (green -> black) */
 function roseSvg(rose, size = 210) {

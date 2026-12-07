@@ -16,9 +16,9 @@ import { buildWorld, terrainStats, printStats, renderTop, renderOblique } from '
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'previews');
 fs.mkdirSync(dir, { recursive: true });
 const only = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : null;
-for (const map of MAPS) {
-  if (only && map.id !== only) continue;
-  const { terrain, trees } = buildWorld(map);
+for (const map0 of MAPS) {
+  if (only && map0.id !== only) continue;
+  const { terrain, trees, map } = buildWorld(map0); // real-terrain maps: resolved (default seed / resort)
   const st = terrainStats(map, terrain, trees);
   console.log(printStats(st));
   fs.writeFileSync(path.join(dir, `${map.id}-top.png`), renderTop(map, terrain, trees, st));

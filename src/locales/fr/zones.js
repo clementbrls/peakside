@@ -30,4 +30,6 @@ export default {
   'ui.menu.seed': 'Graine',
   'ui.menu.newSeed': 'Nouvelle graine',
   'ui.menu.seedHint': 'Même graine = même vallée',
+  'ui.menu.site': 'Station',
+  'ui.menu.siteHint': 'Relief réel, domaine vierge',
 };

@@ -1,7 +1,7 @@
 // Developer mode: in-world debug overlays (graph nodes / edges / walk links) and the cursor probe.
 // Both are created on demand by the dev panel and fully removed on dispose().
 import * as THREE from 'three';
-import { WEATHER } from '../../config/balance.js';
+import { realAlt } from '../../world/altitude.js';
 
 const NODE_COLORS = {
   home: 0xffd54a, building: 0xb07cd6, junction: 0xffffff, pisteStart: 0x5cb85c, pisteEnd: 0xe05a5a,
@@ -146,7 +146,7 @@ export class CursorProbe {
     const aspect = g.terrain.aspectShiftAt ? g.terrain.aspectShiftAt(h.x, h.z, 12) : 0;
     const y = Math.max(0, h.y);
     return {
-      x: h.x, z: h.z, y: h.y, alt: WEATHER.VILLAGE_ALTITUDE + h.y,
+      x: h.x, z: h.z, y: h.y, alt: realAlt(h.y),
       slope: g.terrain.slopeAt(h.x, h.z), aspect,
       snow: g.weather ? g.weather.snowAt(y + aspect) : 0,
       temp: g.weather ? g.weather.temperature(h.y) : 0,

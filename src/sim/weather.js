@@ -7,7 +7,7 @@ import { WEATHER, PISTE, LIFTS, TIME } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import {
   startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
-  rollTemp, tempAt, snowDatum,
+  rollTemp, tempAt, snowDatum, glacierDepth,
 } from './snow.js';
 
 /** @typedef {'sunny'|'cloudy'|'snow'|'storm'} WeatherId */
@@ -128,16 +128,26 @@ export class WeatherSystem {
   pisteRange(p) {
     const g = this.game;
     const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
-    let lo = Infinity, hi = -Infinity;
+    let lo = Infinity, hi = -Infinity, lx = 0, lz = 0, hx = 0, hz = 0;
     if (rt && rt.polyline && rt.polyline.length >= 3) {
       const a = rt.polyline, sy = this.pisteSnowY(rt);
-      for (let i = 0; i < sy.length; i++) { const y = sy[i]; if (y < lo) lo = y; if (y > hi) hi = y; }
+      for (let i = 0; i < sy.length; i++) {
+        const y = sy[i];
+        if (y < lo) { lo = y; lx = a[i * 3]; lz = a[i * 3 + 2]; }
+        if (y > hi) { hi = y; hx = a[i * 3]; hz = a[i * 3 + 2]; }
+      }
     } else if (g.terrain && g.terrain.heightAt && p.points && p.points.length) {
       const asp = g.terrain.aspectShiftAt ? (x, z) => g.terrain.aspectShiftAt(x, z) : () => 0;
-      for (const q of p.points) { const y = g.terrain.heightAt(q.x, q.z) + asp(q.x, q.z); if (y < lo) lo = y; if (y > hi) hi = y; }
+      for (const q of p.points) {
+        const y = g.terrain.heightAt(q.x, q.z) + asp(q.x, q.z);
+        if (y < lo) { lo = y; lx = q.x; lz = q.z; }
+        if (y > hi) { hi = y; hx = q.x; hz = q.z; }
+      }
     }
     if (!(lo <= hi)) { lo = 0; hi = 0; }
-    return { low: lo, high: hi };
+    // glaciers (permanent snow): glacier amount at the lowest / highest point (0 on maps without glaciers)
+    const ga = g.terrain && g.terrain.glacierAt ? (x, z) => g.terrain.glacierAt(x, z) : () => 0;
+    return { low: lo, high: hi, gLow: ga(lx, lz), gHigh: ga(hx, hz) };
   }
 
   /** recompute p.snowDepth (bottom) and p.snowTop from the profile + the piste's layer (no closing logic) */
@@ -146,8 +156,8 @@ export class WeatherSystem {
     const w = this.game.state.weather;
     const r = this.pisteRange(p);
     const ex = Math.max(0, p.snowExtra || 0);
-    p.snowDepth = r1(naturalDepthAt(w, r.low) + ex);
-    p.snowTop = r1(naturalDepthAt(w, r.high) + ex);
+    p.snowDepth = r1(glacierDepth(naturalDepthAt(w, r.low) + ex, r.gLow));
+    p.snowTop = r1(glacierDepth(naturalDepthAt(w, r.high) + ex, r.gHigh));
   }
 
   refreshPistes() {
@@ -263,7 +273,7 @@ export class WeatherSystem {
         q = Math.min(1, q + 0.15);
       }
       extra = Math.max(0, Math.min(PISTE.MAX_EXTRA_CM, extra));
-      const depth = natLow + extra;
+      const depth = glacierDepth(natLow + extra, r.gLow); // a piste ending on a glacier always has snow
 
       // grooming (billed whenever enabled on a skiable piste) / quality
       const groomed = p.groom !== false && depth >= PISTE.CLOSE_BELOW_CM;
@@ -275,7 +285,7 @@ export class WeatherSystem {
 
       p.snowExtra = r1(extra);
       p.snowDepth = r1(depth);
-      p.snowTop = r1(depthAtBands(bands, r.high) + extra);
+      p.snowTop = r1(glacierDepth(depthAtBands(bands, r.high) + extra, r.gHigh));
       p.quality = Math.round(q * 1000) / 1000;
 
       // automatic closing / reopening on the bottom depth

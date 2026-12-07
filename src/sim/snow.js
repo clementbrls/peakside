@@ -74,6 +74,14 @@ export function extendBands(bands, maxH) {
   return bands;
 }
 
+// Glaciers (src/world/glaciers.js mask, Terrain.glacierAt): permanent snow -- the depth never goes below this floor
+// whatever the weather, so the ground stays white and a piste whose lowest point is on the ice always has snow.
+export const GLACIER_FLOOR_CM = 140;
+/** depth (cm) on ground with glacier amount g (0..1): natural depth, raised to the glacier floor on the ice */
+export function glacierDepth(depth, g) {
+  return g > 0.5 ? Math.max(depth, GLACIER_FLOOR_CM) : g > 0.2 ? Math.max(depth, GLACIER_FLOOR_CM * (g - 0.2) / 0.3) : depth;
+}
+
 /** depth (cm) at altitude y from a band array (linear interpolation, clamped at both ends) */
 export function depthAtBands(bands, y) {
   const n = bands.length;

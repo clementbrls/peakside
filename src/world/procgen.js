@@ -1,28 +1,45 @@
-// Procedural map ("Vallée inconnue", maps.js entry with `procedural: true`): a seeded alpine valley drawn with the
-// same landform primitives as the hand-made designs of heightgen.js (valleys, ridges, carves, benches, rocks).
-// Pure functions, Node-compatible. Same seed => same terrain (the seed is stored in the save: state.mapSeed).
+// Real-terrain maps (pure functions, Node-compatible): the relief is a 4.8 km crop of the Alps (Copernicus DEM
+// GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js), the game is placed on it here.
+//  - "Vallée inconnue" (maps.js entry with `procedural: true`, dem: 'zones'): the seed (state.mapSeed) picks one of the
+//    pre-selected zones (src/config/demZones.js DEM_ZONES) and one of 8 orientations (4 quarter turns x mirror);
+//  - "Stations des Alpes" (dem: 'resorts'): state.mapSite picks a famous ski area (DEM_RESORTS, north up), bare: the
+//    start village sits at the resort's main base.
+// Same seed / site => same terrain, bit for bit, in every browser (the asset is integer data; the upsampling and
+// everything below use only + - * / sqrt and the helpers of src/world/detmath.js).
 //
-// Layout (x grows east, z grows south; the camera looks north):
-//  - LOW VALLEY along the south edge (trunk valley, y = 0 = map.home, the valley village "en bas"): the lowest, least
-//    snowy ground, forested; map.snowDatum (plateau height) is meant for a snow-model hook that would put it below
-//    the snowline (not wired: src/sim/snow.js is not touched; today zones use it to price that land low). A steady
-//    forested step (~430-510 m) climbs from it to the mid-mountain plateau;
-//  - the PLATEAU village (homes[0], start of the game, snowy) sits on the floor of a hanging valley above the step;
-//    the player starts there and later links the valley village with an access lift (chair / gondola);
-//  - main valley: from the plateau lip through the plateau village, meandering north to a cirque head; one flank gentle
-//    (long blue/green slopes), the other steeper (red/black, rock band);
-//  - combes: 2-4 grooves carved into the flanks of the main valley (pistes go down them), cols at their tops;
-//  - side valley (usually): a parallel valley on one side that drains to the south edge on its own (second face);
-//  - summit crest across the north with 2-3 peaks (crags) above the cirque, and a back valley behind it
-//    draining west or east (north face);
-//  - an optional shoulder (bench) on the gentle flank: mid-mountain plateau / summit-restaurant site.
-// The plateau village is centred in its tile of the zone grid (map.zones.grid) so that the start area
-// (src/sim/zones.js, around homes[0]) is centred on it.
-import { mulberry32, clamp } from '../core/rng.js';
+// Placement on the real relief:
+//  - the VALLEY ROAD enters from the lowest point of the map border (y = 0, map.home: the datum, not a village) and
+//    follows the valley floor (least-cost path: side slope, climb and grades over ~10 % penalized), either to another
+//    edge (through valley) or up to the valley head (dead end); roads.js lays it on the ground (cut / fill <= 3 m);
+//  - BASE SITES (map.homes) are scored on the natural ground: gentle footprint, flat area around, no rock / ice,
+//    ski terrain around; the start base near the valley road (hairpin access road) and low enough that the snowless
+//    low ground stays small; 1-2 more bases apart from it (a ridge or a valley between). A resort's start base is its
+//    real main base. Each base is GRADED only locally and gently (fitted plane <= 3.5 %, blended over ~240 m);
+//  - glaciers where real ones can be: above the current equilibrium line (~2950 m), gentle and concave, with tongues
+//    (src/world/glaciers.js); rock on the steep real faces (> ~40 deg) + rock outcrop props;
+//  - climate: snowDatum = start village - 15 m (the snow model stays relative to the start village, as on every map:
+//    balance); treeline from the REAL altitude (trees thin out toward ~2200 m, none above ~2300 m);
+//  - map.altBase = real altitude of y = 0 (displayed altitudes, src/world/altitude.js).
+// The result is cached per crop + orientation (resolveMap and generateHeights both need it).
+import { mulberry32 } from '../core/rng.js';
+import { WEATHER } from '../config/balance.js';
+import { DEM_ZONES, DEM_RESORTS, DEM_GRID } from '../config/demZones.js';
+import { demGrid, orientPoint, preloadDem } from './dem.js';
+import { buildRoads } from './roads.js';
+import { glacierMask } from './glaciers.js';
+import { dhypot, dsin, dcos, dsmooth as sm, dclamp as clamp } from './detmath.js';
 
-/** true for the map entry generated from a seed */
+/** true for the map entry generated from a seed ("Vallée inconnue") */
 export function isProcedural(map) {
   return !!(map && map.procedural);
+}
+/** true for the maps on real terrain (seeded zone or famous resort) */
+export function isRealTerrain(map) {
+  return !!(map && map.dem);
+}
+/** true for the famous-resorts map (state.mapSite) */
+export function isResortMap(map) {
+  return !!(map && map.dem === 'resorts');
 }
 
 /** seeds are positive integers (shown in the menu) */
@@ -32,291 +49,657 @@ export function normalizeSeed(seed) {
   if (!Number.isFinite(n) || n <= 0) return 1;
   return ((n - 1) % SEED_MAX) + 1;
 }
-/** a fresh random seed (menu "New seed") */
+/** a fresh random seed (menu "New seed"; not part of the generation) */
 export function randomSeed() {
   return 1 + Math.floor(Math.random() * SEED_MAX);
 }
+/** resort ids (DEM_RESORTS order) */
+export const RESORT_IDS = DEM_RESORTS.map((r) => r.id);
+export function normalizeSite(site) {
+  return RESORT_IDS.includes(site) ? site : RESORT_IDS[0];
+}
 
-/**
- * Seeded layout: low (trunk) valley, step height, plateau village and valley village. Heights in design units:
- * the plateau floor is 0, the low valley floor is -drop (the game shifts everything so the valley village is y = 0).
- */
-export function procLayout(map, seed) {
-  const r = mulberry32((normalizeSeed(seed) * 2246822519) ^ 0x51ed27);
-  const R = (a, b) => a + (b - a) * r();
-  const S = map.size;
-  const g = (map.zones && map.zones.grid) || 12;
-  const tile = S / g;
-  const drop = Math.round(R(430, 510));               // plateau above the valley floor (m)
-  const trunkZ = S - R(230, 280);                     // axis of the low valley
-  const lipD = profileReach(STEP_PROFILE, drop);      // distance from the axis where the step reaches the plateau
-  const row = Math.floor((trunkZ - lipD - 230) / tile);
-  const col = Math.floor(g / 2) - 1 + (r() < 0.5 ? 0 : 1);
-  const plateau = {
-    x: Math.round((col + 0.5) * tile + (r() - 0.5) * tile * 0.4),
-    z: Math.round(Math.min((row + 0.6) * tile, trunkZ - lipD - 230)), rot: 0,
-  };
-  const vs = r() < 0.5 ? -1 : 1;
-  const valley = { x: Math.round(clamp(plateau.x + vs * R(180, 420), 400, S - 400)), z: Math.round(trunkZ + R(-15, 25)), rot: 0 };
-  const flow = r() < 0.5 ? -1 : 1;                    // the low valley drains west (-1) or east (+1)
-  return { drop, trunkZ, plateau, valley, flow, lipZ: trunkZ - lipD + 30 };
+/** integer hash (Math.imul: exact everywhere) */
+function hash32(x) {
+  let h = (x | 0) ^ 0x9e3779b9;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
 }
 
 /**
- * North flank of the low valley (rise/run vs distance from its axis): flat floor, then a steady forested slope
- * (~60 %, steeper than a blue but no rock) that keeps rising until it meets the upper landforms (valleys merge by
- * smooth min, so the hanging valleys / plateau cut it at their own floor: that line is the lip of the step).
+ * The real-terrain source of a game: asset id, orientation, metadata.
+ * @param {object} map entry of MAPS with `dem`
+ * @param {{seed?: number, site?: string, zone?: string, orient?: number}} sel zone / orient: explicit zone (tools)
  */
-const STEP_PROFILE = [[0, 0.02], [120, 0.04], [240, 0.18], [380, 0.44], [560, 0.6], [800, 0.62], [1100, 0.62], [1400, 0.68], [1700, 0.85]];
-/** distance at which a profile has climbed `h` m */
-function profileReach(knots, h) {
+export function demSource(map, sel = {}) {
+  if (sel.zone) {
+    // tools / dev: an explicit zone + orientation
+    const k = DEM_ZONES.findIndex((x) => x.id === sel.zone), z = DEM_ZONES[k < 0 ? 0 : k];
+    return { kind: 'zone', file: z.id, orient: (sel.orient | 0) & 7, seed: 1 + (k < 0 ? 0 : k), region: z.region, lat: z.lat, lon: z.lon, min: z.min, max: z.max, village: null };
+  }
+  if (isResortMap(map)) {
+    const id = normalizeSite(sel.site ?? map.site);
+    const r = DEM_RESORTS.find((x) => x.id === id);
+    let s = 0;
+    for (let i = 0; i < id.length; i++) s = (s * 31 + id.charCodeAt(i)) % 999983;
+    return { kind: 'resort', file: `r-${id}`, orient: 0, site: id, seed: 1 + s, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: r.min, max: r.max, village: r.village };
+  }
+  const seed = normalizeSeed(sel.seed ?? map.seed);
+  const h = hash32(seed), z = DEM_ZONES[h % DEM_ZONES.length];
+  return { kind: 'zone', file: z.id, orient: (h >>> 24) & 7, seed, region: z.region, lat: z.lat, lon: z.lon, min: z.min, max: z.max, village: null };
+}
+
+/** async: fetch the terrain asset a game needs (call before createState / createGame); no-op for other maps */
+export function preloadMapTerrain(map, sel = {}) {
+  if (!isRealTerrain(map)) return Promise.resolve(null);
+  return preloadDem(demSource(map, sel).file);
+}
+
+const FLAT_R = 48;          // = heightgen VILLAGE_FLAT: the village square
+const FOOT_R = 60;          // base footprint checked for slope
+const GRADE_R0 = 50, GRADE_R1 = 240; // grading: plane inside R0, blended to the natural ground by R1
+const GRADE_MAX = 0.035;    // grade of the fitted plane
+/** height under the climate reference where the season-start snow is 0 (snow.js startDepthAt) */
+const BARE_BELOW = (WEATHER.START_DEPTH_CM * 100) / WEATHER.START_DEPTH_PER_100M;
+const SNOWLESS_MAX = 0.12;  // share of the map allowed > 100 m below the start village (so also below the snow line)
+const VALLEY_MAX = 0.095;   // share of the map in the valley: road floor + more than 60 m below the start village
+const ELA = 2950;           // real altitude of the current glacier equilibrium line (Western Alps)
+/** real altitude where the forest ends (scattered trees ~100 m higher): drier inner Alps higher, Tyrol lower */
+const treeTop = (lat) => (lat >= 46.8 ? 2050 : lat >= 45.9 ? 2300 : 2200);
+
+const cache = new Map();
+
+/**
+ * Terrain + game placement of a real-terrain map (cached).
+ * @param {object} map entry with `dem` (size 4800, cell 12)
+ * @param {object} src demSource(map, sel)
+ */
+export function procTerrain(map, src) {
+  const key = `${src.file}|${src.orient}|${map.size}|${map.cell}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  const res = place(map, src);
+  res.ms = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+  cache.set(key, res);
+  while (cache.size > 2) cache.delete(cache.keys().next().value);
+  return res;
+}
+
+/** slope magnitude per vertex */
+function slopes(H, V, cell) {
+  const s = new Float64Array(V * V);
+  for (let iz = 0; iz < V; iz++) {
+    for (let ix = 0; ix < V; ix++) {
+      const i = iz * V + ix;
+      const xm = ix > 0 ? i - 1 : i, xp = ix < V - 1 ? i + 1 : i, zm = iz > 0 ? i - V : i, zp = iz < V - 1 ? i + V : i;
+      const gx = (H[xp] - H[xm]) / ((xp - xm) * cell), gz = (H[zp] - H[zm]) / (((zp - zm) / V) * cell);
+      s[i] = Math.sqrt(gx * gx + gz * gz);
+    }
+  }
+  return s;
+}
+
+/** distance from (x, z) to a polyline [[x, z, ...], ...] */
+export function polyDist(P, x, z) {
+  let best = Infinity;
+  for (let i = 0; i < P.length - 1; i++) {
+    const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = dhypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** binary min-heap over node indices keyed by a Float64Array (ties broken by index: deterministic) */
+function heap(N, key) {
+  const a = new Int32Array(N * 8);
+  let size = 0;
+  const less = (p, q) => key[p] < key[q] || (key[p] === key[q] && p < q);
+  return {
+    get size() { return size; },
+    push(i) {
+      if (size >= a.length) return;
+      let c = size++; a[c] = i;
+      while (c > 0) { const p = (c - 1) >> 1; if (!less(a[c], a[p])) break; const t = a[p]; a[p] = a[c]; a[c] = t; c = p; }
+    },
+    pop() {
+      const top = a[0]; a[0] = a[--size]; let c = 0;
+      for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < size && less(a[l], a[m])) m = l; if (r < size && less(a[r], a[m])) m = r; if (m === c) break; const t = a[m]; a[m] = a[c]; a[c] = t; c = m; }
+      return top;
+    },
+  };
+}
+
+/**
+ * The valley road. From the outlet (lowest border vertex), a least-cost field over the whole terrain: distance x
+ * (1 + side slope), every metre climbed or descended, grades over ~10 % strongly penalized, the map border avoided.
+ * The other end: a border vertex reached along a valley floor (no col on the way, not much longer than the straight
+ * line: a through valley), else the farthest gentle valley-floor point not much higher than the outlet (dead end).
+ * @returns {{pts: number[][], deadEnd: boolean}} 2D polyline outlet -> far end, every ~16 m
+ */
+function routeRoad(H, sl, V, cell, S) {
+  const n = V - 1, N = V * V;
+  let a = 0;
+  for (let k = 0; k <= n; k++) {
+    for (const i of [k, n * V + k, k * V, k * V + n]) if (H[i] < H[a] || (H[i] === H[a] && i < a)) a = i;
+  }
+  const ax = a % V, az = (a - ax) / V;
+  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const q = heap(N, dist);
+  const edgeM = Math.round(40 / cell), endR2 = (200 / cell) * (200 / cell);
+  dist[a] = 0; q.push(a);
+  while (q.size > 0) {
+    const i = q.pop();
+    if (done[i]) continue;
+    done[i] = 1;
+    const ix = i % V, iz = (i - ix) / V;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const jx = ix + dx, jz = iz + dz;
+      if ((!dx && !dz) || jx < 0 || jz < 0 || jx > n || jz > n) continue;
+      const j = jz * V + jx;
+      if (done[j]) continue;
+      const len = (dx && dz ? Math.SQRT2 : 1) * cell, dh = H[j] - H[i], gr = Math.abs(dh) / len;
+      const ex = gr > 0.1 ? gr - 0.1 : 0;
+      let c = len * (1 + 6 * (sl[i] + sl[j])) + 3 * Math.abs(dh) + len * 900 * ex * ex;
+      const e = Math.min(jx, jz, n - jx, n - jz);
+      if (e < edgeM && (jx - ax) * (jx - ax) + (jz - az) * (jz - az) > endR2) c *= 4; // keep off the border
+      const nd = dist[i] + c;
+      if (nd < dist[j]) { dist[j] = nd; prev[j] = i; q.push(j); }
+    }
+  }
+  const pathTo = (b) => { const p = []; for (let i = b; i >= 0; i = prev[i]) { p.push(i); if (i === a) break; } return p.reverse(); };
+  // through valley: border vertices far enough, not much higher, cheap per metre; the path may not climb over a col
+  const cands = [];
+  for (let k = 0; k <= n; k++) {
+    for (const i of [k, n * V + k, k * V, k * V + n]) {
+      const ix = i % V, iz = (i - ix) / V, d = dhypot(ix - ax, iz - az) * cell;
+      if (d < 1800 || H[i] > H[a] + 450 || !(dist[i] < Infinity)) continue;
+      cands.push({ i, r: dist[i] / d, d });
+    }
+  }
+  cands.sort((p, q2) => p.r - q2.r || p.i - q2.i);
+  let b = -1, deadEnd = false;
+  for (const c of cands.slice(0, 40)) {
+    const p = pathTo(c.i);
+    let mx = -Infinity, len = 0;
+    for (let k = 0; k < p.length; k++) {
+      if (H[p[k]] > mx) mx = H[p[k]];
+      if (k) { const u = p[k - 1], w = p[k]; len += dhypot((u % V) - (w % V), Math.floor(u / V) - Math.floor(w / V)) * cell; }
+    }
+    if (mx <= H[c.i] + 40 && len <= 1.7 * c.d) { b = c.i; break; }
+  }
+  if (b < 0) {
+    // dead end: the farthest gentle valley-floor point not much higher, reached without a big detour
+    deadEnd = true;
+    let best = -1;
+    for (let i = 0; i < N; i++) {
+      if (!(dist[i] < Infinity) || H[i] > H[a] + 380 || sl[i] > 0.16) continue;
+      const ix = i % V, iz = (i - ix) / V;
+      if (Math.min(ix, iz, n - ix, n - iz) * cell < 300) continue;
+      const d = dhypot(ix - ax, iz - az) * cell;
+      if (d < 600 || dist[i] > 2.6 * d) continue;
+      if (d > best) { best = d; b = i; }
+    }
+    if (b < 0) b = Math.floor(n / 2) * V + Math.floor(n / 2);
+  }
+  const path = pathTo(b).map((i) => [(i % V) * cell, Math.floor(i / V) * cell]);
+  // light smoothing (grid stairs), the ends stay put
+  const pts = path;
+  for (let pass = 0; pass < 2; pass++) {
+    const c = pts.map((p) => p.slice());
+    for (let k = 1; k < pts.length - 1; k++) {
+      let sx = 0, sz = 0, w = 0;
+      for (let d = -2; d <= 2; d++) { const qq = c[clamp(k + d, 0, c.length - 1)]; sx += qq[0]; sz += qq[1]; w++; }
+      pts[k] = [sx / w, sz / w];
+    }
+  }
+  // resample every ~16 m inside [6, S - 6]
+  const out = [];
+  const put = (p) => out.push([Math.round(clamp(p[0], 6, S - 6) * 10) / 10, Math.round(clamp(p[1], 6, S - 6) * 10) / 10]);
   let acc = 0;
-  for (let d = 0; d < 3000; d += 2) {
-    let s = knots[knots.length - 1][1];
-    for (let i = 1; i < knots.length; i++) if (d <= knots[i][0]) { const [a, sa] = knots[i - 1], [b, sb] = knots[i]; s = sa + ((sb - sa) * (d - a)) / (b - a); break; }
-    acc += s * 2;
-    if (acc >= h) return d;
+  put(pts[0]);
+  for (let k = 1; k < pts.length - 1; k++) {
+    acc += dhypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+    if (acc >= 16) { put(pts[k]); acc = 0; }
   }
-  return 3000;
+  put(pts[pts.length - 1]);
+  return { pts: out.filter((p, k) => k === 0 || dhypot(p[0] - out[k - 1][0], p[1] - out[k - 1][1]) > 0.5), deadEnd };
 }
 
-/**
- * The map definition actually played: for the procedural entry, a copy with the seed, the seeded villages (map.home
- * = the valley village at y = 0, the lowest base; homes = [plateau village (start), valley village]), startHome
- * (start of the game, camera, start plots) and snowDatum (plateau height: land below it is priced as non-skiable,
- * see zoneRules.skiableVert); other maps unchanged.
- * @param {object} map entry of MAPS
- * @param {number} [seed] state.mapSeed (default: map.seed)
- */
-export function resolveMap(map, seed) {
-  if (!isProcedural(map)) return map;
-  const s = normalizeSeed(seed ?? map.seed);
-  const L = procLayout(map, s);
-  const plateau = { ...L.plateau, nameKey: 'map.procedural.village.1' };
-  const valley = { ...L.valley, nameKey: 'map.procedural.village.2' };
-  return { ...map, seed: s, home: valley, homes: [plateau, valley], startHome: plateau, snowDatum: L.drop - 15, proc: L };
+/** max / min of the terrain along a segment (ridge / valley between two bases) */
+function alongSeg(H, V, cell, a, b) {
+  const l = dhypot(b.x - a.x, b.z - a.z), k = Math.max(2, Math.ceil(l / 20));
+  let mx = -Infinity, mn = Infinity;
+  for (let j = 1; j < k; j++) {
+    const x = a.x + ((b.x - a.x) * j) / k, z = a.z + ((b.z - a.z) * j) / k;
+    const h = H[clamp(Math.round(z / cell), 0, V - 1) * V + clamp(Math.round(x / cell), 0, V - 1)];
+    if (h > mx) mx = h;
+    if (h < mn) mn = h;
+  }
+  return [mx, mn];
 }
 
-// ------------------------------------------------------------------ design
-const lerp = (a, b, t) => a + (b - a) * t;
-/** multiply the slopes of a profile [[d, slope], ...] */
-const scaleProf = (p, k) => p.map(([d, s]) => [d, s * k]);
-
-/**
- * Seeded design (same format as the hand-made designs in heightgen.js), drawn at the map's own size.
- * Uses map.seed and map.home (resolveMap()).
- */
-export function designProcedural(map) {
+function place(map, src) {
   const S = map.size;
-  const L = map.proc || procLayout(map, map.seed);
-  const H = L.plateau; // the upper design is drawn around the plateau village (floor 0)
-  const k = 1;         // distances tuned for the upper mountain (the map is wider / longer than it)
-  const r = mulberry32((normalizeSeed(map.seed) * 2654435761) ^ 0xa11e5);
-  const R = (a, b) => a + (b - a) * r();
-  const side0 = r() < 0.5 ? -1 : 1; // side (x sign) of the steep flank of the main valley
+  const g = demGrid(src.file, src.orient);
+  const V = g.V, n = V - 1, N = V * V, cell = g.cell;
+  if (Math.abs(n * cell - S) > 1e-6) throw new Error(`terrain ${src.file}: ${n * cell} m, map is ${S} m`);
+  const H = g.H;
+  const sl = slopes(H, V, cell);
+  const r = mulberry32((src.seed * 374761393 + 668265263) >>> 0);
+  let maxH0 = 0;
+  for (let i = 0; i < N; i++) if (H[i] > maxH0) maxH0 = H[i];
+  // rock: the steep real faces (~37 deg and more); the terrain shading adds the slope term (Terrain.rockAt)
+  const rock = new Float32Array(N);
+  for (let i = 0; i < N; i++) rock[i] = sm(0.75, 1.0, sl[i]);
+  // glaciers: accumulation above the equilibrium line, gentle and hollow, tongues down the steepest descent
+  const gStart = (ELA - g.min) / Math.max(1, maxH0);
+  const gm = gStart < 1.02 ? glacierMask(H, n, cell, { start: gStart, tongue: 520 }) : { glacier: new Float32Array(N), moraine: new Float32Array(N) };
 
-  // --- lateral profiles (rise/run vs distance from the thalweg). They level off far from the axis so the
-  // back-country stays below the summit crest.
-  const gentle = scaleProf([[0, 0.02], [100, 0.04], [220, 0.16], [360, 0.26], [520, 0.33], [700, 0.4], [900, 0.4], [1150, 0.26], [1500, 0.08]], R(0.85, 1.1));
-  const steep = scaleProf([[0, 0.02], [80, 0.05], [180, 0.24], [300, 0.4], [440, 0.52], [600, 0.56], [800, 0.48], [1050, 0.28], [1400, 0.08]], R(0.92, 1.08));
-  const head = [[0, 0.03], [80, 0.12], [180, 0.4], [300, 0.62], [420, 0.7], [600, 0.5], [800, 0.2], [1000, 0.05]];
-  const vside = [[0, 0.02], [70, 0.04], [160, 0.18], [270, 0.34], [400, 0.48], [550, 0.55], [750, 0.4], [1000, 0.12]];
-  const vout = [[0, 0.02], [70, 0.05], [160, 0.24], [270, 0.44], [400, 0.6], [550, 0.66], [750, 0.45], [1000, 0.15]];
-  const vhead = [[0, 0.03], [70, 0.1], [160, 0.32], [260, 0.55], [360, 0.66], [500, 0.45], [700, 0.12]];
-  const nface = [[0, 0.02], [80, 0.05], [170, 0.22], [270, 0.42], [380, 0.52], [500, 0.5], [700, 0.25]];
-  const nrim = [[0, 0.02], [90, 0.05], [190, 0.2], [300, 0.3], [420, 0.32], [600, 0.2]];
-  const crest = [[0, 0.05], [15, 0.5], [60, 0.66], [150, 0.6], [260, 0.62], [400, 0.85], [600, 1.2]];
-  const crestN = [[0, 0.05], [15, 0.45], [60, 0.6], [150, 0.55], [260, 0.5], [400, 0.6], [600, 1.0]];
-  const peakP = [[0, 0.04], [12, 0.4], [40, 0.66], [90, 0.62], [160, 0.7], [300, 1.0]];
-  const arete = [[0, 0.03], [30, 0.25], [80, 0.45], [150, 0.6], [230, 0.9], [320, 1.4]];
-
-  // --- main valley: south edge -> village (floor 0) -> meandering north to the cirque head
-  const headZ = Math.max(R(520, 640), H.z - R(1350, 1550)); // cirque head (room left for the crest behind it)
-  const headX = clamp(H.x + R(-360, 360) * k, 700 * k, S - 700 * k);
-  const headFloor = R(330, 450);
-  const pexp = R(1.25, 1.7);
-  const mA = R(50, 170) * k, mF = R(0.8, 1.7), mP = R(0, Math.PI * 2);
-  const NA = 7;
-  const axis = [[H.x + R(-50, 50) * k, L.lipZ, -12]];
-  for (let i = 0; i <= NA; i++) {
-    const t = i / NA;
-    const x = lerp(H.x, headX, t) + Math.sin(t * Math.PI * mF + mP) * mA * Math.sin(Math.PI * t);
-    axis.push([x, lerp(H.z, headZ, t), headFloor * Math.pow(t, pexp)]);
-  }
-  const axisAt = (t) => { // point, unit tangent (uphill, i.e. north-ish) and floor at parameter t of the village->head part
-    const f = clamp(t, 0, 1) * NA;
-    const i = Math.min(NA - 1, Math.floor(f)), u = f - i;
-    const a = axis[1 + i], b = axis[2 + i];
-    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
-    return { x: lerp(a[0], b[0], u), z: lerp(a[1], b[1], u), tx: dx / l, tz: dz / l, floor: lerp(a[2], b[2], u) };
+  const { pts: road, deadEnd } = routeRoad(H, sl, V, cell, S);
+  const roadY = (x, z) => {
+    let best = Infinity, y = 0;
+    for (const p of road) { const d = dhypot(p[0] - x, p[1] - z); if (d < best) { best = d; y = H[clamp(Math.round(p[1] / cell), 0, n) * V + clamp(Math.round(p[0] / cell), 0, n)]; } }
+    return y;
   };
-  const valleys = [{
-    pts: axis,
-    prof: side0 > 0 ? gentle : steep,
-    alt: { dir: [side0, 0], prof: side0 > 0 ? steep : gentle, spread: 0.35 },
-    head, k: 65,
-  }];
-  // normal of the axis pointing to side `s` (x sign)
-  const normal = (p, s) => { let nx = -p.tz, nz = p.tx; if (nx * s < 0) { nx = -nx; nz = -nz; } return [nx, nz]; };
-
-  // --- side valley (parallel, drains south on its own)
-  let sideV = null;
-  if (r() < 0.8) {
-    let sv = r() < 0.5 ? -1 : 1;
-    let mx = H.x + sv * R(820, 1000) * k;
-    if (mx < 420 * k || mx > S - 420 * k) { sv = -sv; mx = H.x + sv * R(820, 1000) * k; }
-    mx = clamp(mx, 420 * k, S - 420 * k);
-    const hz = R(1000, 1300) * k, hx = clamp(mx + R(-220, 220) * k, 380 * k, S - 380 * k);
-    const f0 = R(70, 150), f1 = f0 + R(260, 360);
-    const pts = [[mx + R(-60, 60) * k, L.lipZ + R(0, 80), f0 - 12]];
-    const NS = 5;
-    for (let i = 0; i <= NS; i++) {
-      const t = i / NS;
-      const z = lerp(L.lipZ - 140, hz, t);
-      pts.push([lerp(mx, hx, t) + Math.sin(t * 3.1 + mP) * 50 * k * Math.sin(Math.PI * t), z, lerp(f0, f1, Math.pow(t, 1.25))]);
+  // height quantiles (snowless share)
+  const sorted = Float64Array.from(H).sort();
+  const q = (f) => sorted[Math.min(N - 1, Math.floor(f * (N - 1)))];
+  // valley share: the road's valley floor + everything more than 60 m below the start village stays under VALLEY_MAX
+  let yValley;
+  {
+    // the road's floor: vertices within 90 m of the road (stamped segment by segment)
+    const floor = new Uint8Array(N), R = 90, rc = Math.ceil(R / cell);
+    for (let k = 0; k < road.length - 1; k++) {
+      const P = [road[k], road[k + 1]];
+      const x0 = Math.max(0, Math.floor(Math.min(P[0][0], P[1][0]) / cell) - rc), x1 = Math.min(n, Math.ceil(Math.max(P[0][0], P[1][0]) / cell) + rc);
+      const z0 = Math.max(0, Math.floor(Math.min(P[0][1], P[1][1]) / cell) - rc), z1 = Math.min(n, Math.ceil(Math.max(P[0][1], P[1][1]) / cell) + rc);
+      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) if (polyDist(P, ix * cell, iz * cell) < R) floor[iz * V + ix] = 1;
     }
-    valleys.push({ pts, prof: vside, alt: { dir: [sv, 0], prof: vout, spread: 0.4 }, head: vhead, k: 60 });
-    sideV = { side: sv, pts };
+    const rest = [];
+    let nf = 0;
+    for (let i = 0; i < N; i++) { if (floor[i]) nf++; else rest.push(H[i]); }
+    rest.sort((x, y) => x - y);
+    const k = Math.floor(VALLEY_MAX * N) - nf;
+    yValley = k <= 0 ? -Infinity : rest[Math.min(rest.length - 1, k)] + 60;
   }
 
-  // --- summit crest across the north (wavy, lower toward the map sides) + back valley behind it
-  const zc = headZ - R(280, 380) * k;
-  const crestH = R(640, 760);
-  const cA1 = R(60, 140) * k, cF1 = (Math.PI * 2) / (R(900, 1500) * k), cP1 = R(0, 6.3);
-  const cA2 = R(20, 60) * k, cF2 = (Math.PI * 2) / (R(350, 600) * k), cP2 = R(0, 6.3);
-  const crestPts = [];
-  const NC = 9;
-  for (let i = 0; i <= NC; i++) {
-    const x = lerp(-80 * k, S + 80 * k, i / NC);
-    const dxh = Math.abs(x - headX) / S;
-    const z = zc + cA1 * Math.sin(x * cF1 + cP1) + cA2 * Math.sin(x * cF2 + cP2);
-    crestPts.push([x, z, crestH - dxh * R(80, 240) + R(-35, 35)]);
-  }
-  const crestZ = (x) => zc + cA1 * Math.sin(x * cF1 + cP1) + cA2 * Math.sin(x * cF2 + cP2);
-  const ridges = [{ pts: crestPts, prof: crest, alt: { dir: [0, -1], prof: crestN, spread: 0.5 }, k: 70 }];
-  const peaks = [];
-  const nPeaks = 2 + (r() < 0.5 ? 1 : 0);
-  for (let i = 0; i < nPeaks; i++) {
-    // spread the peaks along the crest, the first one above the cirque
-    const x = i === 0 ? clamp(headX + R(-250, 250) * k, 300 * k, S - 300 * k) : R(280, S / k - 280) * k;
-    if (peaks.some((p) => Math.abs(p.x - x) < 500 * k)) continue;
-    const z = crestZ(x) + R(-40, 30) * k;
-    let ch = crestPts[0][2]; // crest height at x (the peak rises above the local crest)
-    for (let j = 1; j < crestPts.length; j++) if (x <= crestPts[j][0]) { const a = crestPts[j - 1], b = crestPts[j]; ch = lerp(a[2], b[2], (x - a[0]) / (b[0] - a[0])); break; }
-    const h = ch + R(70, 150);
-    peaks.push({ x, z });
-    ridges.push({ pts: [[x, z, h]], prof: peakP });
-  }
-  const backDir = r() < 0.5 ? -1 : 1; // the back valley drains west (-1) or east (+1)
-  const bz = Math.min(zc - 240 * k, Math.max(zc - R(320, 430) * k, 60)); // may run along the north edge
-  const bOut = R(300, 420), bIn = bOut + R(80, 150);
-  const bpts = [];
-  for (let i = 0; i <= 5; i++) {
-    const t = i / 5; // 0 = outlet edge, 1 = upper end
-    const x = backDir < 0 ? lerp(-60 * k, S - 120 * k, t) : lerp(S + 60 * k, 120 * k, t);
-    bpts.push([x, bz + Math.sin(t * 4 + mP) * 50 * k, lerp(bOut, bIn, t)]);
-  }
-  valleys.push({ pts: bpts, prof: nface, alt: { dir: [0, -1], prof: nrim, spread: 0.5 }, k: 60 });
-
-  // --- spurs (relative crests above the valley surfaces) from the summit crest down to the south: the divide
-  // between the main and the side valley, and the outer rim of the main valley on the other side(s)
-  const xAt = (pts, z) => { // x of a south->north polyline at latitude z (clamped to its ends)
-    if (z >= pts[0][1]) return pts[0][0];
-    for (let i = 1; i < pts.length; i++) {
-      if (z >= pts[i][1]) { const a = pts[i - 1], b = pts[i]; return lerp(a[0], b[0], (z - a[1]) / (b[1] - a[1])); }
+  // --- candidate base sites
+  const rf = Math.round(FOOT_R / cell), rr = Math.round(150 / cell), ra = Math.round(220 / cell);
+  const margin = Math.ceil(420 / cell);
+  const cands = [];
+  for (let iz = margin; iz < V - margin; iz += 2) {
+    for (let ix = margin; ix < V - margin; ix += 2) {
+      const i = iz * V + ix;
+      if (sl[i] > 0.22) continue;
+      let mx = 0, sum = 0, c = 0, bad = false;
+      for (let dz = -rf; dz <= rf && !bad; dz++) {
+        for (let dx = -rf; dx <= rf; dx++) {
+          if (dx * dx + dz * dz > rf * rf) continue;
+          const j = i + dz * V + dx;
+          if (sl[j] > mx) mx = sl[j];
+          sum += sl[j]; c++;
+          if (rock[j] > 0.2 || gm.glacier[j] > 0.05) { bad = true; break; }
+        }
+      }
+      // strict: natural shelf / floor; loose (fallback, graded more): a gentle slope
+      if (bad || mx > 0.42 || sum / c > 0.21) continue;
+      cands.push({ ix, iz, x: ix * cell, z: iz * cell, y: H[i], maxS: mx, meanS: sum / c, strict: mx <= 0.26 && sum / c <= 0.13 });
     }
-    return pts[pts.length - 1][0];
+  }
+  // surroundings: slope distribution within 150 m, flat area within 220 m, no rock / ice nearby; lakes (dead flat) avoided
+  const tmp = [];
+  for (const c of cands) {
+    tmp.length = 0;
+    let flat = 0, hazard = 0, lake = 0;
+    for (let dz = -ra; dz <= ra; dz++) {
+      for (let dx = -ra; dx <= ra; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > ra * ra) continue;
+        const j = (c.iz + dz) * V + c.ix + dx;
+        if (sl[j] < 0.22) flat++;
+        if (d2 <= rr * rr) {
+          tmp.push(sl[j]);
+          if (rock[j] > 0.5 || gm.glacier[j] > 0.3) hazard++;
+          if (d2 <= rf * rf && sl[j] < 0.003) lake++;
+        }
+      }
+    }
+    tmp.sort((a, b) => a - b);
+    c.p50 = tmp[Math.floor(tmp.length * 0.5)];
+    c.p90 = tmp[Math.floor(tmp.length * 0.9)];
+    c.flatHa = (flat * cell * cell) / 1e4;
+    c.score = c.flatHa - 40 * c.p50 - 12 * c.p90 - 60 * c.meanS - 30 * c.maxS - hazard - 2 * lake;
+  }
+  cands.sort((a, b) => b.score - a.score || a.iz - b.iz || a.ix - b.ix);
+  const kept = [];
+  for (const c of cands) if (kept.every((k) => dhypot(k.x - c.x, k.z - c.z) > 260)) kept.push(c);
+  // the ski terrain around (ring 200-700 m): long 15-30 deg slopes wanted, walls (> 38 deg) not
+  const r0 = Math.round(200 / cell), r1 = Math.round(700 / cell);
+  const around = (c) => {
+    c.dRoad = polyDist(road, c.x, c.z); c.rise = c.y - roadY(c.x, c.z);
+    let good = 0, wall = 0, tot = 0;
+    for (let dz = -r1; dz <= r1; dz += 2) for (let dx = -r1; dx <= r1; dx += 2) {
+      const d2 = dx * dx + dz * dz, x = c.ix + dx, z = c.iz + dz;
+      if (d2 < r0 * r0 || d2 > r1 * r1 || x < 0 || z < 0 || x > n || z > n) continue;
+      const s = sl[z * V + x];
+      tot++;
+      if (s > 0.27 && s < 0.58) good++;
+      else if (s > 0.78) wall++;
+    }
+    c.good = good / tot; c.wall = wall / tot;
+    c.score += 30 * c.good - 60 * c.wall;
   };
-  const spur = (xOf, hTop, hEnd, wob) => {
-    const pts = [];
-    const z0 = crestZ(xOf(zc + 200 * k)) + 60 * k, z1 = L.lipZ + 120;
-    const n = 7;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, z = lerp(z0, z1, t);
-      pts.push([xOf(z) + Math.sin(t * 5 + wob) * 45 * k, z, lerp(hTop, hEnd, Math.pow(t, 0.8))]);
+  for (const c of kept) around(c);
+  kept.sort((a, b) => b.score - a.score || a.iz - b.iz || a.ix - b.ix);
+
+  // the access road climbs (switchbacks, src/world/roads.js) in a corridor around the line valley road -> village:
+  // the ground along it must rise steadily (no ridge to cross, no gully to dive into)
+  const climb = (c) => {
+    let jd = Infinity, J = road[0];
+    for (const p of road) { const d = dhypot(p[0] - c.x, p[1] - c.z); if (d < jd) { jd = d; J = p; } }
+    const k = Math.max(4, Math.ceil(jd / 10));
+    let hmax = -Infinity, desc = 0, prv = null, lipT = -1;
+    const ss = [];
+    for (let j = 0; j <= k; j++) {
+      const t = j / k, x = J[0] + (c.x - J[0]) * t, z = J[1] + (c.z - J[1]) * t;
+      const i = clamp(Math.round(z / cell), 0, n) * V + clamp(Math.round(x / cell), 0, n);
+      const h = H[i];
+      if ((1 - t) * jd > 60 && h > hmax) hmax = h;
+      if (prv !== null && h < prv) desc += prv - h;
+      if (lipT < 0 && h >= c.y - 15) lipT = t;
+      prv = h;
+      ss.push(sl[i]);
     }
-    ridges.push({ pts, prof: arete, rel: true, k: 45 });
+    ss.sort((a, b) => a - b);
+    if (lipT < 0 || (1 - lipT) * jd < 50) lipT = Math.max(0, 1 - 60 / Math.max(60, jd));
+    const lip = { x: J[0] + (c.x - J[0]) * lipT, z: J[1] + (c.z - J[1]) * lipT };
+    return { over: hmax - c.y, desc, p90: ss[Math.floor(ss.length * 0.9)], lip };
   };
-  const rimSides = sideV ? [-sideV.side] : [-1, 1];
-  if (sideV) spur((z) => (xAt(axis, z) + xAt(sideV.pts, z)) / 2, R(120, 180), R(20, 45), R(0, 6.3));
-  for (const s of rimSides) {
-    const D = R(720, 900) * k;
-    spur((z) => clamp(xAt(axis, z) + s * D, 160 * k, S - 160 * k), R(70, 120), R(15, 35), R(0, 6.3));
-  }
 
-  // --- combes carved into the main valley flanks
-  const carves = [];
-  const nComb = 2 + Math.floor(r() * 3);
-  const ts = [];
-  for (let i = 0; i < nComb; i++) {
-    let t = 0;
-    for (let tries = 0; tries < 8; tries++) {
-      t = R(0.25, 0.85);
-      if (!ts.some((u) => Math.abs(u - t) < 0.14)) break;
+  // --- start base
+  let start = null;
+  if (src.village) {
+    // famous resort: its real main base (the nearest workable site within ~450 m, strict sites preferred)
+    const v = orientPoint(src.village.x, src.village.z, src.orient, S);
+    let best = Infinity;
+    for (const c of cands) {
+      const d = dhypot(c.x - v.x, c.z - v.z);
+      if (d > 450) continue;
+      const sc = d + (c.strict ? 0 : 120) + 400 * c.meanS;
+      if (sc < best) { best = sc; start = c; }
     }
-    ts.push(t);
-    const s = i % 2 === 0 ? side0 : -side0;
-    const p = axisAt(t);
-    const [nx, nz] = normal(p, s);
-    const dTop = R(430, 620) * k, sh = R(-60, 60) * k;
-    const top = [p.x + nx * dTop - p.tx * sh, p.z + nz * dTop - p.tz * sh];
-    const mid = [p.x + nx * dTop * 0.55, p.z + nz * dTop * 0.55];
-    const bot = [p.x + nx * 140 * k + p.tx * 40 * k, p.z + nz * 140 * k + p.tz * 40 * k];
-    const depth = R(45, 85), hw = R(120, 190) * k;
-    carves.push({ pts: [[top[0], top[1], depth, hw], [mid[0], mid[1], depth * 0.5, hw * 0.8], [bot[0], bot[1], 0, hw * 0.5]], pow: 1.1 });
-  }
-
-  // --- shoulder on the gentle flank (plateau)
-  const benches = [];
-  if (r() < 0.7) {
-    const p = axisAt(R(0.45, 0.7));
-    const [nx, nz] = normal(p, -side0);
-    const d = R(360, 480) * k;
-    benches.push({ x: p.x + nx * d, z: p.z + nz * d, rx: R(110, 170) * k, rz: R(70, 110) * k, rot: R(0, Math.PI), edge: 90 * k, dl: 0, keep: 0.3, strength: 0.7 });
-  }
-
-  // --- rocks: steep-flank band, cirque band, side-valley wall, crags on the peaks
-  const rocks = [];
-  {
-    const p = axisAt(R(0.5, 0.8));
-    const [nx, nz] = normal(p, side0);
-    const d = R(300, 400) * k;
-    rocks.push({ x: p.x + nx * d, z: p.z + nz * d, len: R(220, 340) * k, h: R(38, 52), gaps: [[R(-40, 40) * k, 32 * k]] });
-  }
-  {
-    const p = axisAt(1);
-    const d = R(150, 230) * k;
-    rocks.push({ x: p.x + p.tx * d, z: p.z + p.tz * d, len: R(360, 480) * k, h: R(40, 54), gaps: [[R(-40, 40) * k, 34 * k]] });
-  }
-  if (sideV && r() < 0.75) {
-    const P = sideV.pts, a = P[3], b = P[4];
-    const d = R(300, 400) * k;
-    rocks.push({ x: (a[0] + b[0]) / 2 + sideV.side * d, z: (a[1] + b[1]) / 2, len: R(300, 420) * k, h: R(38, 50), gaps: [[R(-40, 40) * k, 30 * k]] });
-  }
-  peaks.forEach((pk, i) => { if (i === 0 || r() < 0.5) rocks.push({ crag: true, x: pk.x, z: pk.z + 30 * k, rx: R(110, 170) * k, rz: R(60, 95) * k, h: R(10, 13) }); });
-  // --- low (trunk) valley along the south edge, -drop below the plateau, gently draining to one side. North flank =
-  // the steep forested step up to the plateau (profile scaled to the drop), south flank = low wooded foothills.
-  {
-    const stepP = STEP_PROFILE;
-    const foot = [[0, 0.02], [120, 0.05], [220, 0.16], [320, 0.26], [450, 0.3], [600, 0.2]];
-    const pts = [];
-    const NT = 6;
-    for (let i = 0; i <= NT; i++) {
-      const t = i / NT;
-      const x = L.flow < 0 ? lerp(-80, S + 80, t) : lerp(S + 80, -80, t); // outlet first
-      const fl = -L.drop + lerp(-22, 38, t);
-      const wob = Math.sin(t * 5.3 + mP) * 40 * Math.sin(Math.PI * t);
-      pts.push([x, L.trunkZ + wob + (x - L.valley.x) * 0, fl]);
+    if (!start) {
+      const ix = clamp(Math.round(v.x / cell), margin, n - margin), iz = clamp(Math.round(v.z / cell), margin, n - margin);
+      start = { ix, iz, x: ix * cell, z: iz * cell, y: H[iz * V + ix], strict: false, score: 0 };
     }
-    // the valley village sits on the floor: pin the axis on it
-    let best = 0;
-    for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - L.valley.x) < Math.abs(pts[best][0] - L.valley.x)) best = i;
-    const fv = pts[best][2];
-    pts.splice(best, 1, [L.valley.x, L.valley.z, fv]);
-    valleys.push({ pts, prof: stepP, alt: { dir: [0, 1], prof: foot, spread: 0.3 }, k: 70 });
-    // a rock band in the step, away from the line between the two villages (the access lift goes there)
-    const rx = clamp(L.valley.x + (L.valley.x < S / 2 ? 1 : -1) * R(700, 1000), 400, S - 400);
-    rocks.push({ x: rx, z: L.trunkZ - 600, len: R(260, 380), h: R(30, 44), gaps: [[R(-40, 40), 32]] });
+    if (start.dRoad === undefined) around(start);
+    if (!kept.includes(start)) kept.unshift(start);
+  } else {
+    const relax = [[SNOWLESS_MAX, 1700, 110, 25, 50, 1], [0.15, 2200, 90, 40, 90, 1], [0.15, 2200, 90, 40, 90, 0],
+      [0.2, 2800, 60, 80, 160, 0], [0.3, 4000, 30, 1e9, 1e9, 0], [1, 1e9, -1e9, 1e9, 1e9, 0]];
+    for (const [share, dMax, riseMin, overMax, descMax, strict] of relax) {
+      // hypsometry: at most `share` of the map more than 100 m below the start village (and so at most that much
+      // snowless: the snow line is BARE_BELOW + 15 m below it); the highest such shelf is preferred (in the ski area)
+      const yMax = Math.min(q(share) + 100, q(share) + BARE_BELOW + 15, share < 1 ? yValley : Infinity);
+      let best = -Infinity;
+      for (const c of kept) {
+        if ((strict && !c.strict) || c.y > yMax || c.rise < riseMin || c.dRoad < 220 || c.dRoad > dMax) continue;
+        const cl = c.climb || (c.climb = climb(c));
+        if (cl.over > overMax || cl.desc > descMax) continue;
+        // ski potential: vertical available above within ~1.8 km
+        let top = c.y;
+        const R2 = Math.round(1800 / cell);
+        for (let dz = -R2; dz <= R2; dz += 4) for (let dx = -R2; dx <= R2; dx += 4) {
+          const x = c.ix + dx, z = c.iz + dz;
+          if (x < 0 || z < 0 || x > n || z > n) continue;
+          if (H[z * V + x] > top) top = H[z * V + x];
+        }
+        c.vert = top - c.y;
+        const sc = c.score + 0.012 * Math.min(900, c.vert) - 0.0025 * Math.abs(c.dRoad - 700) - 0.01 * Math.abs(c.rise - 250)
+          - 0.05 * cl.desc - 10 * cl.p90 - 0.03 * (yMax - c.y);
+        if (sc > best) { best = sc; start = c; }
+      }
+      if (start) break;
+    }
+    if (!start) start = kept[0] || { x: S / 2, z: S / 2, ix: Math.round(n / 2), iz: Math.round(n / 2), y: H[Math.round(n / 2) * V + Math.round(n / 2)] };
   }
-  return { size: S, k: 60, kv: 65, valleys, ridges, carves, benches, rocks };
+  const bases = [start];
+  // --- other bases: ski band around / above the start, apart, a ridge or a valley between them. 1-2 of them; at least
+  // one whenever the terrain has a site (the rules relax step by step: distance, separation, altitude band)
+  const want = r() < 0.6 ? 2 : 1;
+  const ordered = [...kept.filter((k) => k.strict), ...kept.filter((k) => !k.strict)];
+  const rounds = [[900, 40, 80, -40, 600, 60, want], [700, 25, 50, -80, 700, 30, 1], [550, 15, 30, -120, 800, 0, 1]];
+  for (const [dMin, ridge, vall, lo, hi, riseMin, extra] of rounds) {
+    for (const c of ordered) {
+      if (bases.length > extra) break;
+      if (bases.includes(c)) continue;
+      if (c.y < start.y + lo || c.y > start.y + hi || c.rise < riseMin || c.dRoad < 200) continue;
+      let ok = true;
+      for (const b of bases) {
+        if (dhypot(b.x - c.x, b.z - c.z) < dMin) { ok = false; break; }
+        const [mx, mn] = alongSeg(H, V, cell, b, c);
+        if (!(mx >= Math.max(b.y, c.y) + ridge || mn <= Math.min(b.y, c.y) - vall)) { ok = false; break; }
+      }
+      if (ok) bases.push(c);
+    }
+  }
+
+  // --- grading: a gentle plane fitted to the natural ground, blended back over GRADE_R1
+  for (const b of bases) {
+    const R0 = Math.round(FOOT_R / cell);
+    let m = 0, c = 0;
+    for (let dz = -R0; dz <= R0; dz++) for (let dx = -R0; dx <= R0; dx++) { if (dx * dx + dz * dz > R0 * R0) continue; m += H[(b.iz + dz) * V + b.ix + dx]; c++; }
+    m /= c;
+    let sxx = 0, sxh = 0, szh = 0;
+    for (let dz = -R0; dz <= R0; dz++) for (let dx = -R0; dx <= R0; dx++) {
+      if (dx * dx + dz * dz > R0 * R0) continue;
+      const h = H[(b.iz + dz) * V + b.ix + dx] - m;
+      sxx += dx * dx * cell * cell; sxh += dx * cell * h; szh += dz * cell * h;
+    }
+    let gx = sxh / sxx, gz = szh / sxx;
+    const gl = dhypot(gx, gz);
+    if (gl > GRADE_MAX) { gx *= GRADE_MAX / gl; gz *= GRADE_MAX / gl; }
+    const R1 = Math.ceil(GRADE_R1 / cell);
+    for (let dz = -R1; dz <= R1; dz++) {
+      for (let dx = -R1; dx <= R1; dx++) {
+        const x = b.ix + dx, z = b.iz + dz;
+        if (x < 0 || z < 0 || x > n || z > n) continue;
+        const d = dhypot(dx, dz) * cell;
+        if (d >= GRADE_R1) continue;
+        const w = 1 - sm(GRADE_R0, GRADE_R1, d);
+        const j = z * V + x;
+        H[j] += (m + gx * dx * cell + gz * dz * cell - H[j]) * w;
+      }
+    }
+    b.y = H[b.iz * V + b.ix];
+  }
+  // --- final drainage: border + village squares are the outlets (skiable down to a village or the map edge)
+  fill(H, V, cell, bases);
+  let mn = Infinity, mx = 0;
+  for (let i = 0; i < N; i++) { if (H[i] < mn) mn = H[i]; }
+  for (let i = 0; i < N; i++) { H[i] -= mn; if (H[i] > mx) mx = H[i]; }
+  for (const b of bases) b.y = H[b.iz * V + b.ix];
+  const altBase = Math.round((g.min + mn) * 10) / 10; // real altitude of y = 0
+  const sY = bases[0].y;
+  // glaciers never at a village
+  const glacier = gm.glacier, moraine = gm.moraine;
+  for (const b of bases) {
+    const R = Math.ceil(400 / cell);
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const x = b.ix + dx, z = b.iz + dz;
+      if (x < 0 || z < 0 || x > n || z > n) continue;
+      const w = sm(175, 400, dhypot(dx, dz) * cell), j = z * V + x;
+      glacier[j] *= w; moraine[j] *= w;
+    }
+  }
+  // access road: switchbacks from the valley road up to the lip (where the ground reaches the village height),
+  // then along the shelf / valley floor to the start village
+  const lip = (start.climb || climb(start)).lip;
+  // datum (y = 0): the road end at the outlet
+  const home = road[0];
+  // uphill direction from the start village (highest ground within 1.5 km): the start land extends that way
+  let up = [0, -1], top = -Infinity;
+  const RU = Math.round(1500 / cell);
+  for (let dz = -RU; dz <= RU; dz += 2) for (let dx = -RU; dx <= RU; dx += 2) {
+    const x = start.ix + dx, z = start.iz + dz;
+    if (x < 0 || z < 0 || x > n || z > n || dx * dx + dz * dz > RU * RU) continue;
+    if (H[z * V + x] > top) { top = H[z * V + x]; up = [dx, dz]; }
+  }
+  const heights = Float32Array.from(H);
+  // treeline (fraction of the relief, src/world/trees.js): none ~100 m above the real tree limit, thinning below it
+  const treeline = clamp((treeTop(src.lat) - altBase) / mx + 0.08, -0.2, 1.2);
+  const rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, lip, mx);
+  return {
+    heights, n, cell, rock, glacier, moraine, road, deadEnd, rockSites,
+    bases: bases.map((b) => ({ x: Math.round(b.x), z: Math.round(b.z), y: b.y, ix: b.ix, iz: b.iz })),
+    access: { lip, base: { x: Math.round(start.x), z: Math.round(start.z) } }, up,
+    home: { x: home[0], z: home[1] },
+    snowDatum: Math.max(1, Math.round(sY - 15)), treeline, maxHeight: mx, altBase,
+  };
 }
+
+/** priority flood (eps) from the border and the village squares */
+function fill(H, V, cell, bases) {
+  const N = V * V, n = V - 1;
+  const done = new Uint8Array(N);
+  const q = heap(N, H);
+  const rf = Math.ceil(FLAT_R / cell);
+  for (let iz = 0; iz <= n; iz++) for (let ix = 0; ix <= n; ix++) {
+    const i = iz * V + ix;
+    if (ix === 0 || iz === 0 || ix === n || iz === n) { done[i] = 1; q.push(i); }
+  }
+  for (const b of bases) for (let dz = -rf; dz <= rf; dz++) for (let dx = -rf; dx <= rf; dx++) {
+    const x = b.ix + dx, z = b.iz + dz, i = z * V + x;
+    if (x < 0 || z < 0 || x > n || z > n || done[i] || dhypot(dx, dz) * cell > FLAT_R) continue;
+    done[i] = 1; q.push(i);
+  }
+  const eps = 0.01 * cell;
+  while (q.size > 0) {
+    const i = q.pop();
+    const ix = i % V, iz = (i - ix) / V;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const jx = ix + dx, jz = iz + dz;
+      if ((!dx && !dz) || jx < 0 || jz < 0 || jx > n || jz > n) continue;
+      const j = jz * V + jx;
+      if (done[j]) continue;
+      done[j] = 1;
+      const m = H[i] + eps * (dx && dz ? Math.SQRT2 : 1);
+      if (H[j] < m) H[j] = m;
+      q.push(j);
+    }
+  }
+}
+
+/**
+ * Rock outcrops (props, src/entities/rocks.js): clusters of boulders / slabs on the steep real faces (> ~40 deg),
+ * the crest shoulders and the high ground, never on ice, near a village, the valley road or the access climb.
+ * Cluster centres are drawn (seeded) with a probability growing with steepness, convexity and altitude, at least
+ * ~110 m apart; each cluster has 3-11 rocks of 1.2-6 m (a few up to 9 m).
+ * @returns {{x: number, z: number, size: number, rot: number, seed: number}[]}
+ */
+function placeRocks(H, V, cell, S, seed, glacier, road, bases, lip, mx) {
+  const n = V - 1, N = V * V, r = mulberry32((seed * 2246822519 + 3266489917) >>> 0);
+  const sl = slopes(H, V, cell);
+  // convexity: height above the mean of a ~60 m ring (crests, shoulders, knolls > 0)
+  const conv = new Float64Array(N), K = 5;
+  for (let iz = K; iz <= n - K; iz++) for (let ix = K; ix <= n - K; ix++) {
+    const i = iz * V + ix;
+    conv[i] = H[i] - 0.25 * (H[i - K] + H[i + K] + H[i - K * V] + H[i + K * V]);
+  }
+  const access = [[lip.x, lip.z], [bases[0].x, bases[0].z]];
+  const ok = (x, z, i) => {
+    if (x < 30 || z < 30 || x > S - 30 || z > S - 30 || glacier[i] > 0.05) return false;
+    for (const b of bases) if (dhypot(x - b.x, z - b.z) < 200) return false;
+    return polyDist(road, x, z) > 60 && polyDist(access, x, z) > 70;
+  };
+  const score = (i) => {
+    const s = sl[i], hi = sm(0.55, 0.9, H[i] / mx);
+    return sm(0.7, 1.05, s) * (0.6 + 0.4 * hi) + 0.6 * sm(3, 10, conv[i]) * (0.3 + 0.7 * hi) * sm(0.3, 0.6, s) + 0.2 * hi * sm(0.4, 0.7, s);
+  };
+  const centres = [], sites = [], tries = 2600, minD = 110;
+  for (let k = 0; k < tries && centres.length < 110; k++) {
+    const x = 30 + r() * (S - 60), z = 30 + r() * (S - 60);
+    const i = clamp(Math.round(z / cell), 0, n) * V + clamp(Math.round(x / cell), 0, n);
+    const sc = score(i);
+    if (r() > sc || !ok(x, z, i)) continue;
+    let near = false;
+    for (const c of centres) if (dhypot(c[0] - x, c[1] - z) < minD) { near = true; break; }
+    if (near) continue;
+    centres.push([x, z]);
+    const m = 3 + Math.floor(r() * 9 * Math.min(1, 0.4 + sc)), rad = 10 + r() * 30;
+    for (let j = 0; j < m; j++) {
+      const a = r() * 6.2832, d = rad * Math.sqrt(r());
+      const rx = x + d * dcos(a), rz = z + d * dsin(a);
+      const ri = clamp(Math.round(rz / cell), 0, n) * V + clamp(Math.round(rx / cell), 0, n);
+      if (!ok(rx, rz, ri)) continue;
+      const big = r() < 0.08 ? 1.6 : 1;
+      sites.push({ x: Math.round(rx * 10) / 10, z: Math.round(rz * 10) / 10, size: Math.round((1.2 + 4.8 * r() * r()) * big * 10) / 10 + (j === 0 ? 1.5 : 0), rot: Math.round(r() * 6283) / 1000, seed: Math.floor(r() * 1e9) });
+    }
+  }
+  return sites;
+}
+
+/**
+ * The map definition actually played. For the real-terrain maps: a copy with the seed, map.home = the datum point
+ * at the outlet of the valley road (y = 0, not a village), homes = the base areas (start first), startHome, startYaw
+ * (the camera looks uphill), altBase (real altitude of y = 0), snowDatum (start village - 15 m: the climate
+ * reference), treeline, glaciers, proc (road polyline, access), rockSites and demInfo (zone / resort metadata).
+ * Other maps are returned unchanged. Runs the placement (cached). The terrain asset must be preloaded
+ * (preloadMapTerrain).
+ * @param {object} map entry of MAPS
+ * @param {{seed?: number, site?: string}} [sel] state.mapSeed / state.mapSite
+ */
+export function resolveMap(map, sel = {}) {
+  if (!isRealTerrain(map)) return map;
+  const src = demSource(map, sel);
+  const P = procTerrain(map, src);
+  const resort = src.kind === 'resort';
+  const homes = P.bases.map((b, i) => ({
+    x: b.x, z: b.z, rot: 0,
+    nameKey: resort && i === 0 ? `map.stations.site.${src.site}` : `map.procedural.village.${i + 1}`,
+  }));
+  // start land: 3 x 4 tiles, the long side uphill of the start village
+  let zones = map.zones;
+  const [ux, uz] = P.up;
+  if (zones && zones.start) {
+    const k = Math.abs(ux) >= Math.abs(uz);
+    zones = { ...zones, start: { left: k && ux < 0 ? 2 : 1, right: k && ux > 0 ? 2 : 1, up: !k && uz < 0 ? 2 : 1, down: !k && uz > 0 ? 2 : 1 } };
+  }
+  // camera: from below the village, looking uphill (yaw 0 = looking north); display only (not in the height path)
+  const ul = Math.hypot(ux, uz) || 1;
+  const startYaw = Math.round(Math.atan2(-ux / ul, -uz / ul) * 100) / 100;
+  return {
+    ...map, zones, seed: src.seed, home: { x: P.home.x, z: P.home.z, rot: 0 }, homes, startHome: homes[0], startYaw,
+    altBase: P.altBase, snowDatum: P.snowDatum, treeline: P.treeline, glaciers: { generated: true },
+    proc: { road: P.road, access: P.access, deadEnd: P.deadEnd },
+    rockSites: P.rockSites,
+    road: P.road,
+    ...(resort ? { site: src.site } : {}),
+    demSrc: src, // the crop + orientation (generateProceduralHeights)
+    demInfo: { kind: src.kind, file: src.file, orient: src.orient, region: src.region, lat: src.lat, lon: src.lon, name: src.name || null },
+  };
+}
+
+/**
+ * Heights of a resolved real-terrain map (heightgen.generateHeights delegates here): the cached graded terrain, then
+ * the roads cut into it (src/world/roads.js), glaciers cleared off the road.
+ */
+export function generateProceduralHeights(map) {
+  const src = map.demSrc || demSource(map, { seed: map.seed, site: map.site });
+  const P = procTerrain(map, src);
+  const out = Float32Array.from(P.heights);
+  const road = buildRoads(out, P.n, P.cell, map);
+  const glacier = Float32Array.from(P.glacier), moraine = Float32Array.from(P.moraine);
+  if (road) for (let i = 0; i < glacier.length; i++) if (road.mask[i]) { glacier[i] = 0; moraine[i] = 0; }
+  let maxH = 0;
+  for (let i = 0; i < out.length; i++) if (out[i] > maxH) maxH = out[i];
+  if (road) road.deadEnd = !!(map.proc && map.proc.deadEnd);
+  return { heights: out, n: P.n, cell: P.cell, maxHeight: maxH, rock: Float32Array.from(P.rock), road, glacier, moraine };
+}
+
+export { DEM_GRID };

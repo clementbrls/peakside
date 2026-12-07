@@ -4,7 +4,7 @@
 // highlighted with a tooltip (price, vertical drop available, altitude, stars); click a buyable tile -> confirm ->
 // pay. Right click / Esc leaves. Touch: first tap shows the tile, a second tap on the same tile buys.
 import * as THREE from 'three';
-import { WEATHER } from '../../config/balance.js';
+import { realAlt } from '../../world/altitude.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney, fmtMoneyShort } from '../../ui/dom.js';
 import { confirmModal, modalCount } from '../../ui/kit.js';
@@ -120,7 +120,7 @@ export class ZonesTool {
     const key = `${i}|${inf.reason}|${inf.price}|${s.stars}`;
     if (key !== this._tipKey) {
       this._tipKey = key;
-      const alt = (y) => Math.round(WEATHER.VILLAGE_ALTITUDE + y);
+      const alt = (y) => Math.round(realAlt(y));
       const row = (label, value, bad) => el('div', { class: 'zn-row' }, [el('span', { text: label }), el('span', { class: bad ? 'bad' : '', text: value })]);
       const status = inf.owned ? t('zones.status.owned') : inf.adjacent ? t('zones.status.buyable') : t('zones.status.far');
       const rows = [

@@ -5,7 +5,8 @@ import { TIME, WEATHER, PISTE, LIFTS, LEVEL_MIX, INVESTORS, BUILDINGS } from '..
 import { BAND_M, snowDatum, depthAtBands, naturalDepthAt } from '../../sim/snow.js';
 import { exportToFile } from '../../core/save.js';
 import { MAPS, getMap } from '../../config/maps.js';
-import { isProcedural, normalizeSeed, randomSeed } from '../../world/procgen.js';
+import { isProcedural, isResortMap, normalizeSeed, normalizeSite, randomSeed, RESORT_IDS } from '../../world/procgen.js';
+import { realAlt } from '../../world/altitude.js';
 import { t } from '../../core/i18n.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -615,11 +616,15 @@ export class DevTools {
   isProceduralNow() { return isProcedural(getMap(this.s.mapId)); }
   randomSeed() { return randomSeed(); }
   normalizeSeed(v) { return normalizeSeed(v); }
+  resortList() { return RESORT_IDS.slice(); }
 
-  /** fresh game on a map (main.js handles 'game:new': same path as the menu's start). Keeps the sandbox flag. */
-  newGame(mapId, seed) {
+  /** fresh game on a map (main.js handles 'game:new': same path as the menu's start). Keeps the sandbox flag.
+   *  seed: "Vallée inconnue"; site: "Stations des Alpes" (default: the current game's resort) */
+  newGame(mapId, seed, site) {
     const opts = { sandbox: !!this.s.sandbox };
-    if (isProcedural(getMap(mapId))) opts.seed = normalizeSeed(seed ?? randomSeed());
+    const m = getMap(mapId);
+    if (isProcedural(m)) opts.seed = normalizeSeed(seed ?? randomSeed());
+    if (isResortMap(m)) opts.site = normalizeSite(site ?? this.s.mapSite);
     this.game.events.emit('game:new', { mapId, opts });
   }
 
@@ -693,7 +698,7 @@ export class DevTools {
     let ev = null;
     try { const c = g.dailyEvents?.current?.(); ev = c ? { id: c.id, day: c.day, active: g.dailyEvents.data.active === c } : null; } catch (e) { ev = null; }
     const out = {
-      v: 1, map: s.mapId, seed: s.mapSeed ?? null, sandbox: !!s.sandbox,
+      v: 1, map: s.mapId, seed: s.mapSeed ?? null, site: s.mapSite ?? null, sandbox: !!s.sandbox,
       time: { season: tm.season, day: tm.day, minutes: Math.round(tm.minutes), phase: tm.phase, dow: g.clock.dayOfWeek(), period: g.clock.period() },
       money: Math.round(s.money), stars: s.stars, reputation: r1(s.reputation), prices: s.prices,
       visitors: { today: today.visitors, present: g.skiers.presentCount(), best: s.stats.bestDayVisitors, agents: g.skiers.active },
@@ -704,7 +709,7 @@ export class DevTools {
       weather: {
         today: w.today, forecast: w.forecast, tempBase: w.tempBase, fresh: w.freshSnowCm, village: w.villageDepthCm, summit: r1(g.weather.summitDepth()),
         bands: (w.snowBands || []).map((v) => Math.round(v)), bandM: BAND_M, datum: snowDatum(),
-        snowline8: this.snowline(8), snowline15: this.snowline(PISTE.CLOSE_BELOW_CM), villageAltitude: WEATHER.VILLAGE_ALTITUDE,
+        snowline8: this.snowline(8), snowline15: this.snowline(PISTE.CLOSE_BELOW_CM), villageAltitude: realAlt(0),
       },
       pistes,
       lifts: this.liftRows().map((r) => ({

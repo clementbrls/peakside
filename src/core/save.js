@@ -112,6 +112,7 @@ function metaOf(state, thumb) {
     mapId: state.mapId, terrainVersion: (state.terrainVersion | 0) || 1, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
     stars: state.stars | 0, sandbox: !!state.sandbox, reputation: Math.round(state.reputation || 0), thumb: thumb || null,
     ...(state.mapSeed != null ? { mapSeed: state.mapSeed } : {}), // procedural map (shown in the save list)
+    ...(state.mapSite != null ? { mapSite: state.mapSite } : {}), // famous-resorts map (shown in the save list)
   };
 }
 

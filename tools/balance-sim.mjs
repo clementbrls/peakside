@@ -151,7 +151,7 @@ const PLANS = {
     L('chair6', 1500, [[2, 1800], [3, 1300]]),
     L('gondola', 2000, [[1, 2400], [2, 2200], [3, 1400]]),
   ],
-  // Vallée inconnue (procedural): starts on the plateau with 12 plots (~900 x 1200 m, ~350 m of drop); land is bought
+  // Vallée inconnue (procedural): starts at the start village with 12 plots (~900 x 1200 m, ~350 m of drop); land is bought
   // plot by plot before the bigger lifts; the valley village (2-3 star plots) is linked by an access chair later.
   procedural: [
     L('carpet', 90, [[0, 400]]),

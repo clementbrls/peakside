@@ -30,4 +30,6 @@ export default {
   'ui.menu.seed': 'Seed',
   'ui.menu.newSeed': 'New seed',
   'ui.menu.seedHint': 'Same seed = same valley',
+  'ui.menu.site': 'Resort',
+  'ui.menu.siteHint': 'Real relief, untouched ski area',
 };

@@ -232,6 +232,8 @@ export default {
   'dev.map.generate': 'Generate',
   'dev.map.same': 'Regenerate same seed',
   'dev.map.sameHint': 'New game on the same map / seed.',
+  'dev.map.site': 'Resort',
+  'dev.map.real': 'Real terrain',
   'dev.map.switch': 'Change map',
   'dev.map.pick': 'Map',
   'dev.map.go': 'New game',

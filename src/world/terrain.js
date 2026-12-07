@@ -7,7 +7,7 @@ import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
 import { addContours, setContours } from './contours.js';
-import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
+import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
@@ -28,6 +28,9 @@ const C = {
   red: new THREE.Color('#e05a5a'),
   black: new THREE.Color('#2b2b33'),
   skirtTop: new THREE.Color('#e3eaf5'),
+  ice: new THREE.Color('#bfe0f4'),         // glacier: blue-white ice
+  iceDeep: new THREE.Color('#8fc2e6'),     // crevasses / seracs
+  moraine: new THREE.Color('#9a8f86'),     // grey-brown moraine at the snout
   skirtMid: new THREE.Color('#8f90a6'),
   skirtLow: new THREE.Color('#5a6285'),
   depthLow: new THREE.Color('#e06b6b'),
@@ -84,6 +87,10 @@ export class Terrain {
     // one value 0..1 per heightmap vertex; recomputed locally on flatten. See rockAt / isRock.
     this.rockMask = new Float32Array(this.V * this.V);
     this.rock = new Float32Array(this.V * this.V);
+    // glaciers (maps with `glaciers`, src/world/glaciers.js) and roads (real-terrain maps, src/world/roads.js)
+    this.glacier = null; this.moraine = null;
+    this._genIce = !!(map && map.glaciers && map.glaciers.generated); // real-terrain maps: masked glaciers (see _colorize)
+    this.road = null;      // {valley: [[x,z,y]...], access: [[x,z,y]...]|null, junction, hairpins, mask}
     this._ix0 = 0; this._ix1 = 0; this._iz0 = 0; this._iz1 = 0; // scratch
   }
 
@@ -133,6 +140,8 @@ export class Terrain {
     const g = generateHeights(this.map);
     this.heights.set(g.heights);
     this.rockMask.set(g.rock);
+    this.glacier = g.glacier || null; this.moraine = g.moraine || null;
+    this.road = g.road || null;
     this.maxHeight = g.maxHeight;
     for (const e of this.game.state.terrainEdits || []) this._applyFlatten(e);
     this._recomputeMax();
@@ -156,6 +165,7 @@ export class Terrain {
         const gz = (H[zp] - H[zm]) / (((zp - zm) / V || 1) * cell);
         const s = Math.sqrt(gx * gx + gz * gz);
         let r = Math.max(M[i] * smoothstep(0.5, 0.8, s), smoothstep(0.95, 1.1, s));
+        if (this.glacier && this.glacier[i] > 0) r *= 1 - this.glacier[i]; // ice covers the rock
         if (r > 0) {
           let dh = Infinity;
           for (const hm of homes) dh = Math.min(dh, Math.hypot(ix * cell - hm.x, iz * cell - hm.z));
@@ -176,6 +186,27 @@ export class Terrain {
     fx -= ix; fz -= iz;
     const R = this.rock, i = iz * V + ix;
     return (R[i] * (1 - fx) + R[i + 1] * fx) * (1 - fz) + (R[i + V] * (1 - fx) + R[i + V + 1] * fx) * fz;
+  }
+
+  /** glacier amount 0..1 at world (x, z) (nearest vertex; 0 on maps without glaciers) */
+  glacierAt(x, z) {
+    if (!this.glacier) return 0;
+    const ix = clamp(Math.round(x / this.cell), 0, this.n), iz = clamp(Math.round(z / this.cell), 0, this.n);
+    return this.glacier[iz * this.V + ix];
+  }
+
+  /** true within the road corridor (real-terrain maps): no trees, no buildings there. `wide`: any of the 4 vertices
+   *  around the point (a wider margin, used to clear the trees). */
+  onRoad(x, z, wide = false) {
+    const m = this.road && this.road.mask;
+    if (!m) return false;
+    if (!wide) {
+      const ix = clamp(Math.round(x / this.cell), 0, this.n), iz = clamp(Math.round(z / this.cell), 0, this.n);
+      return m[iz * this.V + ix] === 1;
+    }
+    const fx = clamp(Math.floor(x / this.cell), 0, this.n - 1), fz = clamp(Math.floor(z / this.cell), 0, this.n - 1);
+    const i = fz * this.V + fx;
+    return m[i] === 1 || m[i + 1] === 1 || m[i + this.V] === 1 || m[i + this.V + 1] === 1;
   }
 
   /** true on rock bands / cliffs: pistes may not cross them, lift stations / trees not stand on them. */
@@ -555,7 +586,8 @@ export class Terrain {
         _c.copy(C.shade).lerp(C.snow, smoothstep(0.45, 0.95, nl));
         const px = ix * cell, pz = iz * cell;
         // snow by altitude: thin snow breaks into patches, bare = alpine meadow / dry grass / brown earth
-        const depth = naturalDepthAt(wst, H[i] + aspectShift(gx, gz)); // north faces keep their snow, south faces lose it
+        const gl = this.glacier ? this.glacier[i] : 0;
+        const depth = glacierDepth(naturalDepthAt(wst, H[i] + aspectShift(gx, gz)), gl); // north faces keep their snow; glaciers never bare
         const sc = this._snowCover(depth, px, pz, nl, s, jitter);
         if (cov) cov[i] = sc;
         if (sc < 1) {
@@ -586,6 +618,17 @@ export class Terrain {
           if (st > 0.3) rc.lerp(C.rockStrata, (st - 0.3) * 0.6);
           _c.lerp(rc, rockK);
         }
+        // glacier: blue-white ice under the snow, crevasse stripes across the flow; moraine (grey-brown) at the snout
+        if (gl > 0.02) {
+          const u = -(px * gx + pz * gz) / Math.max(0.05, s); // distance along the flow (downhill)
+          const st = Math.sin(u * 0.09 + jitter * 0.8);
+          // generated glaciers (real-terrain maps: smooth ice surface) crack only where the ice steepens (icefalls)
+          const crev = this._genIce ? smoothstep(0.3, 0.5, s) : smoothstep(0.12, 0.35, s);
+          const ice = _tmpD.copy(C.ice).lerp(C.iceDeep, smoothstep(0.55, 0.95, st) * crev * 0.8 + (1 - nl) * 0.25);
+          _c.lerp(ice, smoothstep(0.05, 0.55, gl) * 0.62);
+        }
+        const mo = this.moraine ? this.moraine[i] : 0;
+        if (mo > 0.02) _c.lerp(_tmpRock.copy(C.moraine).lerp(C.rockDark, jitter * 0.4), smoothstep(0.05, 0.6, mo) * 0.7);
         // subtle per-vertex brightness variation (hand-painted feel)
         const v = 1 + (jitter - 0.5) * 0.03;
         _c.r *= v; _c.g *= v; _c.b *= v;
