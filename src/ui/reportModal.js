@@ -10,7 +10,7 @@ import { TIME, waitMinutes } from '../config/balance.js';
 import { adviceText } from '../sim/advice.js';
 
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
-const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', loan: '#c9a0e0', interest: '#e08fb0' };
+const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
 
 export class ReportModal {
   constructor(game, parent) {
@@ -203,6 +203,7 @@ export class ReportModal {
       if (pr && pr.injuries > 0) {
         waitLines.push(t('patrol.report.line', { n: pr.injuries, rescued: pr.rescued, wait: waitMinutes(pr.resp) }));
         if (pr.limped > 0) waitLines.push(t('patrol.report.limped', { n: pr.limped }));
+        if (pr.heli > 0) waitLines.push(t('patrol.report.heli', { n: pr.heli, cost: fmtMoney(pr.heliCost || 0) }));
       }
       const waitBox = waitLines.length ? el('div', { class: 'rp-wait' }, waitLines.map((x) => el('div', { text: x }))) : null;
 

@@ -121,6 +121,13 @@ export class EconomySystem {
     return m > 0 ? m : 1;
   }
 
+  /**
+   * Unavoidable fee (e.g. a rescue helicopter, category 'heli'): booked even when it overdraws.
+   * @param {number} amount euros (> 0)
+   * @param {string} category key of stats.today.expenses
+   */
+  payFee(amount, category) { this._charge(amount, category); }
+
   /** Unconditional charge (upkeep, loans...). Overdraft is handled at night. */
   _charge(amount, category) {
     if (!(amount > 0)) return;
@@ -366,6 +373,7 @@ export class EconomySystem {
       report.patrol = {
         injuries: ps.injuries || 0, rescued: ps.rescued || 0, limped: ps.limped || 0, healed: ps.healed || 0,
         resp: ps.rescued ? Math.round((ps.respSum || 0) / ps.rescued * 10) / 10 : 0,
+        heli: ps.heli || 0, heliCost: ps.heliCost || 0,
       };
       s.stats.patrolHealed = (s.stats.patrolHealed || 0) + report.patrol.healed; // all time ('healed20' mission)
     }
@@ -378,6 +386,7 @@ export class EconomySystem {
       revenue: report.revenue, expenses: report.expenses, net, mood: report.mood,
       wait: report.wait, queueShare: report.queueShare, missedReturns: report.missedReturns,
       injuries: report.patrol.injuries, limped: report.patrol.limped, healed: report.patrol.healed,
+      heli: report.patrol.heli,
     });
     if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
     s.stats.seasonNet = (s.stats.seasonNet || 0) + net;

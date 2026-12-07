@@ -147,6 +147,17 @@ export const PATROL = {
   SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
+  // rescue helicopter (src/sim/helicopter.js): instead of limping down, HELI_CHANCE of the casualties cannot walk and
+  // are flown out to the valley hospital (they leave the game); each flight costs HELI_COST and HELI_REPUTATION
+  HELI_CHANCE: 0.25,
+  HELI_COST: 1500,          // € per flight (expense category 'heli')
+  HELI_REPUTATION: -0.5,    // per flight, at once (the slopes were unsafe)
+  HELI_SPEED: 90,           // m/s (sim time) cruising
+  HELI_CLIMB: 10,           // m/s climbing / descending
+  HELI_CRUISE: 70,          // m above the ground while cruising
+  HELI_HOVER: 14,           // m above the casualty while winching
+  HELI_WINCH: 5,            // s to winch the casualty up
+  HELI_SPAWN_MAX: 1800,     // m: appears at most this far from the casualty (valley side), leaves the same way
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
   CENTER_FROM_STARS: 4,     // (> the station's own unlock, 3★) from this star on, the resort needs an open, connected main patrol station

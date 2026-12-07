@@ -206,7 +206,7 @@ export class ProblemIcons {
         if (b) this._put('careFull', 'building', c.bid, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
       }
     }
-    // skiers: injured on a piste with no patroller assigned yet, or limping down alone
+    // skiers: injured on a piste with no patroller assigned yet, limping down alone or waiting for the helicopter
     const sk = g.skiers;
     if (sk?.injured) {
       for (const a of sk.injured) {
@@ -215,7 +215,7 @@ export class ProblemIcons {
       }
       for (const a of sk.agents) {
         if (a.active && a.state === SKIER_STATE.STUCK && a.stuckMode === 4 && a.rescuer < 0) this._put('lost', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
-        if (a.active && a.state === SKIER_STATE.LIMPING) this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
+        if (a.active && (a.state === SKIER_STATE.LIMPING || (a.state === SKIER_STATE.HELI && !a.heliUp))) this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
       }
     }
     for (let i = this.active; i < this.pool.length; i++) this.pool[i].visible = false;

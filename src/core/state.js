@@ -46,7 +46,7 @@ export function dayLiftStats(state) {
  */
 export function dayPatrolStats(state) {
   const today = state.stats.today;
-  return today.patrol || (today.patrol = { injuries: 0, rescued: 0, respSum: 0, limped: 0, healed: 0, byPiste: {}, slowByPiste: {} });
+  return today.patrol || (today.patrol = { injuries: 0, rescued: 0, respSum: 0, limped: 0, healed: 0, heli: 0, heliCost: 0, byPiste: {}, slowByPiste: {} });
 }
 
 /**

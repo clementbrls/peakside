@@ -22,10 +22,12 @@ const ST_ARRIVING = 0, ST_TICKET = 1, ST_RENTAL = 2, ST_LESSON = 3, ST_CHOOSE = 
   // ski patrol: lying on the piste / towed on a patroller's sled / limping down alone / in care (main station, welcome center)
   ST_INJURED = 13, ST_CARRIED = 14, ST_LIMPING = 15, ST_CARE = 16,
   // ski patrol: a lost skier on the patroller's snowmobile, driven back to the village
-  ST_ESCORT = 17;
+  ST_ESCORT = 17,
+  // ski patrol: cannot limp down, waits for (then is winched into) the rescue helicopter (src/sim/helicopter.js)
+  ST_HELI = 18;
 const STATE_NAMES = ['arriving', 'ticket', 'rental', 'lesson', 'choose', 'walk', 'queue', 'ride', 'ski', 'eat', 'leaving', 'gone', 'stuck',
-  'injured', 'carried', 'limping', 'care', 'escort'];
-export const SKIER_STATE = { INJURED: ST_INJURED, CARRIED: ST_CARRIED, LIMPING: ST_LIMPING, CARE: ST_CARE, STUCK: ST_STUCK, ESCORT: ST_ESCORT };
+  'injured', 'carried', 'limping', 'care', 'escort', 'heli'];
+export const SKIER_STATE = { INJURED: ST_INJURED, CARRIED: ST_CARRIED, LIMPING: ST_LIMPING, CARE: ST_CARE, STUCK: ST_STUCK, ESCORT: ST_ESCORT, HELI: ST_HELI };
 // goals
 const G_NONE = 0, G_HOME = 1, G_FOOD = 2, G_CAFE = 3, G_RENTAL = 4, G_SCHOOL = 5;
 const GOAL_KIND = ['', 'home', 'food', 'cafe', 'rental', 'school'];
@@ -51,7 +53,7 @@ const EM_LOVE = 0, EM_HAPPY = 1, EM_ANGRY = 2, EM_COLD = 3, EM_HUNGRY = 4, EM_TI
 const EMOTE_NAMES = { love: EM_LOVE, happy: EM_HAPPY, angry: EM_ANGRY, cold: EM_COLD, hungry: EM_HUNGRY, tired: EM_TIRED, wow: EM_WOW };
 /** thought key -> emote */
 const EMOTE_FOR = {
-  greatView: EM_WOW, powder: EM_WOW, foundByPatrol: EM_HAPPY, lostAlone: EM_ANGRY,
+  greatView: EM_WOW, powder: EM_WOW, foundByPatrol: EM_HAPPY, lostAlone: EM_ANGRY, heliRescue: EM_ANGRY,
   cheapTicket: EM_HAPPY, greatRun: EM_HAPPY, goodFood: EM_HAPPY, lessonDone: EM_HAPPY, sunny: EM_HAPPY, fun: EM_HAPPY,
   goodCafe: EM_LOVE, cozy: EM_LOVE, comfyLift: EM_LOVE, leavingHappy: EM_LOVE,
   longQueue: EM_ANGRY, tooHard: EM_ANGRY, noRental: EM_ANGRY, noSchool: EM_ANGRY, expensiveTicket: EM_ANGRY, expensiveFood: EM_ANGRY,
@@ -503,6 +505,7 @@ export class SkierSystem {
       case ST_STUCK: this._stepStuck(a, dt); break;
       case ST_INJURED: this._stepInjured(a, dt); break;
       case ST_LIMPING: this._stepLimping(a, dt); break;
+      case ST_HELI: break;   // lying until the helicopter winches him up (src/sim/helicopter.js moves him)
       case ST_CARE:
         a.timer -= dt;
         if (a.timer <= 0) this._healed(a);
@@ -1572,10 +1575,11 @@ export class SkierSystem {
       } else if (a.state === ST_ESCORT) status = 'escort';
       else if (a.state === ST_CARRIED) status = 'towing';
       else if (a.state === ST_LIMPING) status = 'limping';
+      else if (a.state === ST_HELI) { if (!a.vis) continue; status = 'heli'; min = Math.max(1, waitMinutes(this.game.helicopter?.etaOf?.(a.id) || 0)); }
       else continue;
       out.push({ id: a.id, name: a.name, piste: this._pisteName(a.injPiste), status, min, x: a.x, z: a.z, w: a.state === ST_STUCK ? a.lostT : a.injT });
     }
-    const rank = { waiting: 0, lost: 1, coming: 2, lostComing: 3, firstAid: 4, towing: 5, escort: 6, limping: 7 };
+    const rank = { waiting: 0, lost: 1, heli: 2, coming: 3, lostComing: 4, firstAid: 5, towing: 6, escort: 7, limping: 8 };
     out.sort((p, q) => rank[p.status] - rank[q.status] || q.w - p.w);
     return out;
   }
@@ -1729,6 +1733,7 @@ export class SkierSystem {
     if (a.state === ST_INJURED) this._unlistInjured(a);
     if (a.rescuer >= 0) g.patrol?.onCasualtyGone?.(a);
     a.rescuer = -1;
+    if (this.game.rng() < PATROL.HELI_CHANCE && this._callHeli(a)) return;   // cannot walk: flown out instead
     a.state = ST_LIMPING; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
     a.pitch = 0.15; a.roll = 0;
     const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
@@ -1742,6 +1747,34 @@ export class SkierSystem {
     this._bystanders(a);
     g.events.emit('patrol:limp', { id: a.id, pisteId: a.injPiste });
   }
+
+  /**
+   * The casualty cannot limp down: the rescue helicopter is called (src/sim/helicopter.js pays PATROL.HELI_COST and
+   * the reputation). He keeps lying where he is until the helicopter winches him up, then leaves the game.
+   * @returns {boolean} false when no helicopter can come (he limps down instead)
+   */
+  _callHeli(a) {
+    const g = this.game;
+    if (!g.helicopter || !g.helicopter.call(a, this._pisteName(a.injPiste))) return false;
+    a.state = ST_HELI; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
+    a.heliUp = false;   // true once the winch has started (no hurt icon any more)
+    a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);
+    const st = dayPatrolStats(g.state);
+    st.heli = (st.heli || 0) + 1;
+    st.heliCost = (st.heliCost || 0) + PATROL.HELI_COST;
+    st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
+    this._think(a, 'heliRescue', false, { name: this._pisteName(a.injPiste) });
+    this._note(a, 'complaints', 'injuryWait:' + a.injPiste);
+    this._bystanders(a);
+    g.events.emit('patrol:heli', { id: a.id, pisteId: a.injPiste, x: a.x, z: a.z });
+    return true;
+  }
+
+  /** helicopter: the casualty is inside (hidden) */
+  heliAboard(a) { if (a.active && a.state === ST_HELI) a.vis = false; }
+
+  /** helicopter: flown out to the valley hospital, he leaves the game */
+  heliGone(a) { if (a.active && a.state === ST_HELI) this._despawn(a, true); }
 
   _stepLimping(a, dt) {
     const dx = a.tx - a.x, dz = a.tz - a.z;

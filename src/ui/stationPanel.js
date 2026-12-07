@@ -89,11 +89,12 @@ export class StationPanel {
     this.kLimped = kv(t('patrol.station.limped'));
     this.kHealed = kv(t('patrol.station.healed'));
     this.kLost = kv(t('patrol.station.lost'));
+    this.kHeli = kv(t('patrol.station.heli'));
     // live casualties (click -> camera + skier panel)
     this.casList = el('ul', { class: 'cas-list' });
     this._casSig = '';
     this.patrolSec = section(t('patrol.station.title'), [
-      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kLost.root]),
+      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kLost.root, this.kHeli.root]),
       el('div', { class: 'sec-title', text: t('patrol.station.casualties') }),
       this.casList,
     ]);
@@ -243,6 +244,8 @@ export class StationPanel {
     this.kHealed.set(fmtNumber(ps.healed || 0));
     this.kLost.root.hidden = !(ps.lost > 0);
     if (ps.lost > 0) this.kLost.set(t('patrol.station.lostVal', { found: ps.found || 0, n: ps.lost }));
+    this.kHeli.root.hidden = !(ps.heli > 0);
+    if (ps.heli > 0) { this.kHeli.set(t('patrol.station.heliVal', { n: ps.heli, cost: fmtMoney(ps.heliCost || 0) })); this.kHeli.val.style.color = 'var(--bad)'; }
     if (!this.patrolSec.hidden) this._casualties(g);
 
     // advice (from today's complaints + network state)

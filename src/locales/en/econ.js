@@ -39,6 +39,7 @@ export default {
   'econ.exp.snowmaking': 'Snowmaking',
   'econ.exp.loan': 'Loan repayments',
   'econ.exp.interest': 'Interest',
+  'econ.exp.heli': 'Rescue helicopter',
 
   'econ.complaint.queue': 'Waiting too long: {name}',
   'econ.complaint.missedReturn': 'Couldn’t get back to the village in time (stuck at {name}): shuttle',
