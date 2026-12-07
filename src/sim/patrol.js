@@ -531,7 +531,7 @@ export class PatrolSystem {
     for (const a of list) {
       if (a.rescuer >= 0) continue;
       const att = this._attach(a.injPiste, a.injS);
-      if (!att) { a.reach = -1; continue; }
+      if (!att) { this._setUnreachable(a); continue; }
       let best = null, bt = INF, any = false;
       for (const post of this.posts.values()) {
         if (!post.fwd) continue;
@@ -541,7 +541,7 @@ export class PatrolSystem {
         const p = post.patrollers.find((q) => q.state === P_IDLE && !q.orphan);
         if (p && r.t < bt) { bt = r.t; best = { post, p, r }; }
       }
-      a.reach = any ? 1 : -1;
+      if (any) a.reach = 1; else this._setUnreachable(a);
       if (!best) continue;
       const { post, p, r } = best;
       const legs = this._pathFwd(post.fwd, r.node);
@@ -553,6 +553,18 @@ export class PatrolSystem {
       this.game.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
       this.game.events.emit('sfx', { name: 'whistle' });
     }
+  }
+
+  /** no patrol can reach this casualty: flag it (skiers.js limps it down) and sound the alarm (rate limited) */
+  _setUnreachable(a) {
+    if (a.reach === -1) return;
+    a.reach = -1;
+    const now = this.game.time || 0;
+    if (!(now - (this._alarmT ?? -1e9) < 8)) {
+      this._alarmT = now;
+      this.game.events.emit('sfx', { name: 'alarm' });
+    }
+    this.game.events.emit('patrol:unreachable', { id: a.id, pisteId: a.injPiste });
   }
 
   _step(p, dt) {

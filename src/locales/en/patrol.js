@@ -89,4 +89,10 @@ export default {
   'patrol.station.moreCasualties': '+{n} more',
   'patrol.cas.waiting': '{min} min, nobody coming', 'patrol.cas.coming': 'Patroller ~{min} min', 'patrol.cas.firstAid': 'First aid',
   'patrol.cas.towing': 'On the sled', 'patrol.cas.limping': 'Limping down alone',
+  // thought feed lines (grouped by piste)
+  'feed.injured': 'Injured on {name}',
+  'feed.limpedDown': 'Limped down alone from {name}',
+  'feed.noPatrol': 'Not enough ski patrol around {name}',
+  'feed.rescued': 'Rescued on {name} after {min} min',
+  'feed.patrolFast': 'Rescued on {name} in {min} min, fast!',
 };

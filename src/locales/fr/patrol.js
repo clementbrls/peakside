@@ -89,4 +89,10 @@ export default {
   'patrol.station.moreCasualties': '+{n} autres',
   'patrol.cas.waiting': '{min} min, personne ne vient', 'patrol.cas.coming': 'Pisteur ~{min} min', 'patrol.cas.firstAid': 'Premiers soins',
   'patrol.cas.towing': 'En barquette', 'patrol.cas.limping': 'Redescend seul en boitant',
+  // lignes du fil des pensées (groupées par piste)
+  'feed.injured': 'Blessé sur {name}',
+  'feed.limpedDown': 'Redescendu seul en boitant depuis {name}',
+  'feed.noPatrol': 'Pas assez de secours autour de {name}',
+  'feed.rescued': 'Secouru sur {name} après {min} min',
+  'feed.patrolFast': 'Secouru sur {name} en {min} min, rapide !',
 };
