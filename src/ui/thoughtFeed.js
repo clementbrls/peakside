@@ -17,6 +17,7 @@ const HALF_LIFE_MIN = 50;
 const SHOWN = 5;
 const TICK_MS = 450;
 const LS_KEY = 'peakside.feed.collapsed';
+const FEED_POSITIVE = new Set(['rescued', 'patrolFast']);   // positive lines written as facts (feed.*), not quotes
 
 const absMin = (tm) => ((tm.season || 0) * 400 + (tm.day || 0)) * 1440 + (tm.minutes || 0);
 
@@ -144,6 +145,7 @@ export class ThoughtFeed {
   _text(gr) {
     const par = gr.params || {};
     if (gr.positive) {
+      if (FEED_POSITIVE.has(gr.key)) return t(`feed.${gr.key}`, par);
       return `\u00ab ${t(`skier.thought.${gr.key}`, par)} \u00bb`;
     }
     let k = `feed.${gr.key}`;

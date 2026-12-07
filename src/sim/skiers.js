@@ -1651,7 +1651,7 @@ export class SkierSystem {
       if (dx * dx + dz * dz > R2) continue;
       b.mood = clamp(b.mood + PATROL.MOOD_NO_PATROL, 0, 100);
       b.said.add('noPatrolSeen'); // once per skier and day
-      this._think(b, 'noPatrol', false);
+      this._think(b, 'noPatrol', false, { name: this._pisteName(a.injPiste) });
       this._note(b, 'complaints', 'noPatrol:' + a.injPiste);
     }
   }
@@ -1670,7 +1670,7 @@ export class SkierSystem {
     const st = dayPatrolStats(g.state);
     st.limped++;
     st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
-    this._think(a, 'limpedDown', false);
+    this._think(a, 'limpedDown', false, { name: this._pisteName(a.injPiste) });
     this._note(a, 'complaints', 'injuryWait:' + a.injPiste);
     this._bystanders(a);
     g.events.emit('patrol:limp', { id: a.id, pisteId: a.injPiste });
@@ -1704,9 +1704,9 @@ export class SkierSystem {
     a.state = ST_CARRIED; a.vis = false;
     if (a.injT < PATROL.SLOW_WAIT * 0.5) {
       a.mood = clamp(a.mood + PATROL.MOOD_FAST, 0, 100);
-      this._think(a, 'patrolFast', true);
+      this._think(a, 'patrolFast', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
       this._note(a, 'compliments', 'patrolFast');
-    } else this._think(a, 'rescued', true);
+    } else this._think(a, 'rescued', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
     return true;
   }
 
