@@ -99,4 +99,6 @@ export default {
   'patrol.staff.label': 'Effectif', 'patrol.staff.less': 'Un pisteur de moins', 'patrol.staff.more': 'Un pisteur de plus',
   'patrol.staff.hint': 'Chaque pisteur coûte {cost} par jour. Plus de pisteurs = plus de secours en même temps.',
   'patrol.fx.safe': '✚ {name} est en sécurité',
+  'patrol.liftTop.on': 'À côté d’une arrivée de remontée : pisteurs {pct} % plus rapides',
+  'patrol.liftTop.tip': 'Astuce : construisez-le près de l’arrivée d’une remontée, les pisteurs seront {pct} % plus rapides.',
 };

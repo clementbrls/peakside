@@ -610,6 +610,7 @@ function buildingView(g, id) {
   const kPat = kv(t('patrol.card.patrollers')), kMis = kv(t('patrol.panel.missions'));
   const kBedsUsed = kv(t('patrol.card.beds')), kQueue = kv(t('patrol.panel.queue')), kHealed = kv(t('patrol.panel.healed'));
   const careBar = bar({ className: 'occ' });
+  const liftTopNote = patrolPost ? notice('good') : null;   // base next to a lift top: faster patrollers
   // staffing: 1..PATROL.STAFF_MAX patrollers, upkeep +/- PATROL.UPKEEP_PER_PATROLLER each (config/balance.js staffOf)
   const setStaff = (d) => { const bb = findIn(g, 'buildings', id); if (bb) g.buildings?.update?.(id, { patrollers: staffOf(bb) + d }); };
   const staffVal = el('b', { class: 'staff-val' });
@@ -633,6 +634,7 @@ function buildingView(g, id) {
     patrolPost ? kvs([kPat, kMis]) : null,
     staffRow, staffHint,
     patrolPost ? el('div', { class: 'info-note', text: t('patrol.panel.postNote') }) : null,
+    liftTopNote,
     care ? kvs([kBedsUsed, kQueue, kHealed]) : null,
     care ? careBar.root : null,
     patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
@@ -663,6 +665,10 @@ function buildingView(g, id) {
       }
       if (patrolPost || care) {
         const pi = g.patrol?.buildingInfo?.(id);
+        if (liftTopNote) {
+          liftTopNote.hidden = !pi?.post?.liftTop;
+          if (pi?.post?.liftTop) liftTopNote.setText(t('patrol.liftTop.on', { pct: Math.round((PATROL.LIFT_TOP_SPEED - 1) * 100) }));
+        }
         if (pi?.post) {
           kPat.set(t('patrol.panel.patrollersVal', { n: pi.post.patrollers, busy: pi.post.busy }));
           kMis.set(fmtNumber(pi.post.missions));

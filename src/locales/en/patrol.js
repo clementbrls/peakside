@@ -99,4 +99,6 @@ export default {
   'patrol.staff.label': 'Team size', 'patrol.staff.less': 'One patroller less', 'patrol.staff.more': 'One patroller more',
   'patrol.staff.hint': 'Each patroller costs {cost} a day. More patrollers = more rescues at the same time.',
   'patrol.fx.safe': '✚ {name} is safe',
+  'patrol.liftTop.on': 'Next to a lift top: patrollers {pct} % faster',
+  'patrol.liftTop.tip': 'Tip: build it next to a lift top station, patrollers will be {pct} % faster.',
 };
