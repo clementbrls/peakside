@@ -98,14 +98,4 @@ export default {
   // effectif
   'patrol.staff.label': 'Effectif', 'patrol.staff.less': 'Un pisteur de moins', 'patrol.staff.more': 'Un pisteur de plus',
   'patrol.staff.hint': 'Chaque pisteur coûte {cost} par jour. Plus de pisteurs = plus de secours en même temps.',
-  // poudreuse sécurisée (un bonus après une grosse chute de neige)
-  'patrol.powder.toast': 'Jour de poudreuse ! {n} pistes raides ont de la neige fraîche : les pisteurs qui les sécurisent en font un régal pour les skieurs.',
-  'patrol.powder.todo': 'Neige fraîche : un pisteur libre va la sécuriser (déclenchement préventif), puis les skieurs l’adoreront jusqu’à midi. Elle reste ouverte en attendant.',
-  'patrol.powder.secured': 'Poudreuse sécurisée par les pisteurs : les skieurs adorent aujourd’hui !',
-  'skier.thought.powderRun': 'De la poudreuse sécurisée sur {name}, quelle descente !',
-  'econ.compliment.powderRun': 'Descentes en poudreuse sécurisée', 'skier.compliment.powderRun': 'Descentes en poudreuse sécurisée',
-  'patrol.task.toSecure': 'Va sécuriser {piste} (~{min} min)',
-  'patrol.task.blasting': 'Sécurise la poudreuse sur {piste}',
-  'patrol.station.ava': 'Poudreuse sécurisée',
-  'patrol.station.avaVal': '{done} / {n} pistes en poudreuse sécurisées',
 };

@@ -98,14 +98,4 @@ export default {
   // staffing
   'patrol.staff.label': 'Team size', 'patrol.staff.less': 'One patroller less', 'patrol.staff.more': 'One patroller more',
   'patrol.staff.hint': 'Each patroller costs {cost} a day. More patrollers = more rescues at the same time.',
-  // powder control (a bonus after heavy snow)
-  'patrol.powder.toast': 'Powder day! {n} steep pistes have fresh powder: patrollers who secure them make them a treat for skiers.',
-  'patrol.powder.todo': 'Fresh powder: a free patroller will secure it (avalanche control), then skiers will love it until midday. It stays open meanwhile.',
-  'patrol.powder.secured': 'Powder secured by the ski patrol: skiers love it today!',
-  'skier.thought.powderRun': 'Secured powder on {name}, what a run!',
-  'econ.compliment.powderRun': 'Secured powder runs', 'skier.compliment.powderRun': 'Secured powder runs',
-  'patrol.task.toSecure': 'Going to secure {piste} (~{min} min)',
-  'patrol.task.blasting': 'Securing the powder on {piste}',
-  'patrol.station.ava': 'Powder control',
-  'patrol.station.avaVal': '{done} / {n} powder pistes secured',
 };

@@ -87,12 +87,11 @@ export class StationPanel {
     this.kResp = kv(t('patrol.station.response'));
     this.kLimped = kv(t('patrol.station.limped'));
     this.kHealed = kv(t('patrol.station.healed'));
-    this.kAva = kv(t('patrol.station.ava'));
     // live casualties (click -> camera + skier panel)
     this.casList = el('ul', { class: 'cas-list' });
     this._casSig = '';
     this.patrolSec = section(t('patrol.station.title'), [
-      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kAva.root]),
+      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root]),
       el('div', { class: 'sec-title', text: t('patrol.station.casualties') }),
       this.casList,
     ]);
@@ -240,8 +239,6 @@ export class StationPanel {
     this.kLimped.set(fmtNumber(ps.limped || 0));
     this.kLimped.val.style.color = ps.limped > 0 ? 'var(--bad)' : '';
     this.kHealed.set(fmtNumber(ps.healed || 0));
-    this.kAva.root.hidden = !(ps.powderPistes > 0);
-    if (ps.powderPistes > 0) this.kAva.set(t('patrol.station.avaVal', { done: ps.powderSecured || 0, n: ps.powderPistes }));
     if (!this.patrolSec.hidden) this._casualties(g);
 
     // advice (from today's complaints + network state)

@@ -192,7 +192,6 @@ function pisteView(g, id) {
   const sNets = switchRow(t('patrol.piste.nets'), () => !!p.safetyNets, (v) => { g.pistes?.update?.(id, { safetyNets: v }); }, true);
   const kSafety = kv(t('patrol.piste.safety')), kInjured = kv(t('patrol.piste.injuredToday'));
   const safetyHint = el('div', { class: 'hint' });
-  const powderNote = notice('good');   // ski patrol powder control (sim/patrol.js): fresh powder to secure / secured
 
   // width: slider shows the extra cost live and applies on release (pistes.update with the cost delta; no refund if narrower)
   const wLabel = el('div', { class: 'kv-lab' });
@@ -235,7 +234,6 @@ function pisteView(g, id) {
     widthRow,
     quality,
     kvs([kSnow]), snowBar.root, snowHint,
-    powderNote,
     kvs([kPass, kSafety, kInjured]), safetyHint,
     el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
@@ -313,8 +311,6 @@ function pisteView(g, id) {
         const unlocked = g.skiers?.patrolUnlocked?.() !== false;
         kSafety.root.hidden = kInjured.root.hidden = sNets.root.hidden = !unlocked;
         if (!unlocked) safetyHint.hidden = true;
-        powderNote.hidden = !p.powder;
-        if (p.powder) powderNote.setText(t(p.powder === 2 ? 'patrol.powder.secured' : 'patrol.powder.todo'));
         const sf = pisteSafety(g, p);
         kSafety.set(t(`patrol.piste.level.${sf.level}`));
         kSafety.val.style.color = sf.level === 'risky' ? 'var(--bad)' : sf.level === 'average' ? 'var(--warn)' : 'var(--good)';
@@ -773,8 +769,7 @@ function patrollerView(g, id) {
       if (!p) return false;
       kBase.set(bName(p.post));
       const min = Math.max(1, waitMinutes(p.etaS));
-      const pisteName = p.piste ? (findIn(g, 'pistes', p.piste)?.name || '—') : '—';
-      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), piste: pisteName, min }));
+      kTask.set(t(`patrol.task.${p.task}`, { name: p.casualtyName || '—', care: bName(p.care), min }));
       kRide.set(t(`patrol.ride.${p.ride}`));
       kMis.set(fmtNumber(p.missions));
       injBtn.hidden = p.casualtyId < 0;
