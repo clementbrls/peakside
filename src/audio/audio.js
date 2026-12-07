@@ -28,6 +28,8 @@ export class AudioSystem {
     this._onVisibility = () => this._visibility();
     this._gestureHandler = () => this.unlock();
     this._wantMusic = true;
+    this._mutedSfx = {}; // sfx name -> timestamp (ms) until which it is replaced by a music sting
+    this._lastReport = null;
   }
 
   init() {
@@ -37,8 +39,18 @@ export class AudioSystem {
     on('time:hour', (e) => this._setHour(e?.hour));
     on('day:start', () => { this.play('morning'); this._refreshMood(); });
     on('day:end', () => this.play('dusk'));
-    on('night:report', () => { this.play('report'); this.music?.setMood('night'); });
-    on('mission:done', () => this.play('mission'));
+    // Musical cues: when the score is audible they replace the generic C-major sfx jingles,
+    // so the cue is in the music's key and tuning (fallback: the sfx jingle).
+    on('night:report', (r) => {
+      this.music?.setMood('night');
+      const key = r && r.day != null ? `${r.season}:${r.day}` : null;
+      if (key && key === this._lastReport) return; // emitted twice (economy + simulation)
+      this._lastReport = key;
+      if (!this._sting('report')) this.play('report');
+    });
+    on('mission:done', () => { if (!this._sting('mission')) this.play('mission'); });
+    on('stars:changed', () => this._sting('star', 'fanfare')); // the unlock modal's fanfare follows right after
+    on('weather:changed', (e) => this.music?.setWeather?.(e?.today));
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this._onVisibility);
       for (const t of ['pointerdown', 'keydown', 'touchstart']) {
@@ -81,6 +93,7 @@ export class AudioSystem {
     this.music = new MusicGenerator(ctx, this.musicGain);
     this.sfx = new Sfx(ctx, { sfx: this.sfxGain, amb: this.ambGain });
     this._refreshMood();
+    this.music.setWeather?.(this.game?.state?.weather?.today);
     this.sfx.setWeather(this.game?.state?.weather?.today);
     this.sfx.startAmbience();
     if (this._wantMusic) this.music.start();
@@ -101,7 +114,22 @@ export class AudioSystem {
 
   play(name) {
     if (!name || !this.sfx || this.vol.muted || this.ctx?.state !== 'running') return;
+    if ((this._mutedSfx[name] || 0) > Date.now()) return;
     try { this.sfx.play(name); } catch (e) { /* ignore */ }
+  }
+
+  /** Is the score actually heard? (stings only make sense then) */
+  _musicAudible() {
+    return !!(this.music?.running && this.ctx?.state === 'running' && !this.vol.muted && this.vol.music > 0.03 && this.vol.master > 0.01);
+  }
+
+  /** Play a music sting; optionally silence the sfx jingle it replaces for a moment. @returns {boolean} played */
+  _sting(name, replacesSfx) {
+    if (!this._musicAudible()) return false;
+    let ok = false;
+    try { ok = !!this.music.sting?.(name); } catch (e) { /* ignore */ }
+    if (ok && replacesSfx) this._mutedSfx[replacesSfx] = Date.now() + 2500;
+    return ok;
   }
 
   update(dt, simDt) {
@@ -111,7 +139,7 @@ export class AudioSystem {
     this._ambTimer = 0.5;
     try {
       const w = this.game?.state?.weather?.today;
-      if (w !== this._lastWeather) { this._lastWeather = w; this.sfx?.setWeather(w); }
+      if (w !== this._lastWeather) { this._lastWeather = w; this.sfx?.setWeather(w); this.music?.setWeather?.(w); }
       this.sfx?.setAmbienceLevel(this._ambienceLevel());
     } catch (e) { /* ignore */ }
   }
