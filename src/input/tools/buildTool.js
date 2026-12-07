@@ -3,6 +3,7 @@
 // 15 deg, left click places (stays in the tool), right click / Esc leaves. Tooltip + small options bar.
 import * as THREE from 'three';
 import { BUILDINGS, DECORATIONS, PATROL } from '../../config/balance.js';
+import { resortName } from '../../core/resort.js';
 import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
@@ -215,6 +216,7 @@ export class BuildTool {
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));
+        if (def.sign) rows.push(this._row(t('panel.sign.name'), resortName(s)));
         if (def.patrollers) {
           rows.push(this._row(t('patrol.card.patrollers'), String(def.patrollers)));
           const pct = Math.round((PATROL.LIFT_TOP_SPEED - 1) * 100);
@@ -258,7 +260,7 @@ export class BuildTool {
     const pv = this._sys.preview(this.type, x, z, this.rot);
     // same walking rule as pistes / lifts: live status + would-be footpath (not for decorations or the village)
     let link = null;
-    if (!this._isDeco && this.type !== 'home') {
+    if (!this._isDeco && this.type !== 'home' && !BUILDINGS[this.type]?.sign) {   // a resort sign needs no link
       link = buildingLinkStatus(this.game, this.type, x, z, this.rot);
       this.game.networkMarkers?.setPreviewLinks(link.path ? [link.path] : null);
     }

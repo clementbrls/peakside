@@ -178,6 +178,14 @@ export function doorLocal(type) {
   return [DOOR_X[type] || 0, def ? def.d / 2 + 2 : 6];
 }
 
+/**
+ * Resort sign (BUILDINGS.sign): where the name panels go (src/entities/buildings.js draws the name on a canvas
+ * texture, one plane on each face of the board). Local metres: w x h, centred at (0, y), at z = ±z.
+ */
+export const SIGN_FACE = { w: 8.2, h: 2.4, y: 2.8, z: 0.13 };
+/** board colour (the name texture uses the same red) */
+export const SIGN_RED = '#c8343a';
+
 const MODELS = {
   home(b, w) {
     b.box(-9, 0, 1, 9, 0.15, 7, P.asphalt);
@@ -342,6 +350,20 @@ const MODELS = {
     b.flagPole(3.4, 2.2, 5, P.red);
     b.box(3.4, 4.5, 2.15, 4.4, 5.0, 2.25, P.white);
     return { height: 5 };
+  },
+
+  sign(b) {
+    const F = SIGN_FACE, x1 = F.w / 2 + 0.05, y0 = F.y - F.h / 2 - 0.05, y1 = F.y + F.h / 2 + 0.05;
+    // two posts on stone footings beside the red board, a small snowy roof on top (its eaves stay above the board)
+    const px = x1 + 0.18;
+    for (const x of [-px, px]) {
+      b.box(x - 0.32, 0, -0.32, x + 0.32, 0.35, 0.32, P.stone);
+      b.box(x - 0.18, 0.35, -0.18, x + 0.18, y1 + 0.3, 0.18, P.woodDark);
+    }
+    b.box(-x1, y0, -F.z + 0.01, x1, y1, F.z - 0.01, SIGN_RED);
+    b.box(-px - 0.2, y1, -0.2, px + 0.2, y1 + 0.3, 0.2, P.woodDark);
+    b.gable(-px - 0.2, px + 0.2, -0.2, 0.2, y1 + 0.3, 0.35, P.roofDark, { ou: 0.1, ov: 0.12, endCol: P.woodDark });
+    return { height: y1 + 0.7 };
   },
 
   patrolCenter(b, w) {

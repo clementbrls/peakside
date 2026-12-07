@@ -419,7 +419,7 @@ export class Graph {
       }
     }
     for (const b of st.buildings) {
-      if (isBaseBuilding(b)) continue;
+      if (isBaseBuilding(b) || BUILDINGS[b.type]?.sign) continue;   // resort signs: no door, nobody walks to them
       const d = g.buildings.doorPosition(b.id, _tmp);
       if (!d) continue;
       const id = this._addNode('building', 'b:' + b.id, d.x, d.y, d.z, b.id, 'b' + b.id, b.type);

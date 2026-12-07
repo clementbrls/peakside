@@ -24,6 +24,7 @@ const liftItem = (id) => {
 };
 const buildingItem = (id) => {
   const B = BUILDINGS[id];
+  if (B.sign) return { id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`), rows: [[t('ui.card.upkeep'), perDay(B.upkeep)]], more: [] };
   if (B.patrollers || B.careBeds) {
     return {
       id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),

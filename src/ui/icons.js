@@ -73,6 +73,7 @@ const ART = {
   patrolPost: `${G}${house(16, 21, 26, 15.5, 9, '<path d="M29 26v8M25 30h8" class="rf"/>')}<path d="M48 36.5V10"/><path d="M48 10l9 3.5-9 3.5" class="rf"/>`,
   patrolCenter: `${G}${house(10, 19, 40, 17.5, 10, '<path d="M30 36.5v-6h6v6"/>')}<path d="M33 22v6M30 25h6" class="rf"/><path d="M52 12V5M48.5 8.5h7" class="rf"/>`,
   school: `${G}${house(14, 22, 32, 14.5, 9, '<path d="M22 36.5v-7h6v7M34 26.5h6v5h-6z"/>')}<path d="M50 36.5V9" /><path d="M50 9l9 3.5-9 3.5" class="rf"/>`,
+  sign: `${G}<path d="M17 36.5V12M47 36.5V12" class="wd"/><path d="M10 15h44v14H10z" class="rf"/><path d="M16 20h32v4H16z" class="sn"/><path d="M8 13l24-6 24 6z" class="wd"/>`,
   parking: `${G}<path d="M8 36.5l6-9h36l6 9" class="wd"/><path d="M24 27.5l-3 9M32 27.5v9M40 27.5l3 9" opacity=".55"/><path d="M15 33.5h9v-3.5h-9z" class="rf"/><path d="M46 27V7"/><path d="M38 7h16v13H38z" class="gl"/><path d="M43 17.5v-8h4a2.6 2.6 0 0 1 0 5.2h-4"/>`,
   fir: `${G}<path d="M32 4l10 12h-5l8 10H27l8-10h-5z" class="fr"/><path d="M32 26v10" />`.replace('M32 4l10 12h-5l8 10H27l8-10h-5z', 'M32 4l9 11h-4.5L45 26H19l8.5-11H23z'),
   bench: `${G}<path d="M16 22h32M16 28.5h32" class="wd"/><path d="M18 22v-6M46 22v-6M16 16h32" class="wd"/><path d="M19 28.5v8M45 28.5v8"/>`,

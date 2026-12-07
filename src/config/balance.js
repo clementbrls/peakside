@@ -105,13 +105,16 @@ export const BUILDINGS = {
   // main station one star later (the welcome center heals until then). PATROL.CENTER_FROM_STARS must stay above it.
   patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 2, patrollers: 2 },
   patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
+  // Resort sign (`sign`): a red board showing the resort name (src/core/resort.js), purely decorative. No door and no
+  // graph node: it never needs to be linked to the network (no "not connected" warning).
+  sign:       { cost: 3000,   upkeep: 0,    w: 10, d: 3,  stars: 0, sign: true },
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
   hotel:      { cost: 0, upkeep: 0, w: 20, d: 16, stars: 2, beds: 80,  investor: true, guestMood: 4 },
   palace:     { cost: 0, upkeep: 0, w: 26, d: 20, stars: 4, beds: 140, investor: true, guestMood: 8 },
 };
-export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'patrolPost', 'patrolCenter', 'parking']; // parking: maps with a road only
+export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'patrolPost', 'patrolCenter', 'sign', 'parking']; // parking: maps with a road only
 // Ski patrol (src/sim/patrol.js + injuries in src/sim/skiers.js). Times in sim seconds unless named *_MIN (game minutes).
 export const PATROL = {
   UNLOCK_STARS: 2,          // the ski patrol unlocks (buildings) and skiers start getting injured at this star count
