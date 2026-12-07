@@ -95,4 +95,7 @@ export default {
   'feed.noPatrol': 'Not enough ski patrol around {name}',
   'feed.rescued': 'Rescued on {name} after {min} min',
   'feed.patrolFast': 'Rescued on {name} in {min} min, fast!',
+  // staffing
+  'patrol.staff.label': 'Team size', 'patrol.staff.less': 'One patroller less', 'patrol.staff.more': 'One patroller more',
+  'patrol.staff.hint': 'Each patroller costs {cost} a day. More patrollers = more rescues at the same time.',
 };

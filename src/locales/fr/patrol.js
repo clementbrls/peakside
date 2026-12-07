@@ -95,4 +95,7 @@ export default {
   'feed.noPatrol': 'Pas assez de secours autour de {name}',
   'feed.rescued': 'Secouru sur {name} après {min} min',
   'feed.patrolFast': 'Secouru sur {name} en {min} min, rapide !',
+  // effectif
+  'patrol.staff.label': 'Effectif', 'patrol.staff.less': 'Un pisteur de moins', 'patrol.staff.more': 'Un pisteur de plus',
+  'patrol.staff.hint': 'Chaque pisteur coûte {cost} par jour. Plus de pisteurs = plus de secours en même temps.',
 };
