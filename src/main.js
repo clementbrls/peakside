@@ -81,6 +81,8 @@ function start(mapOrState, opts) {
       // pause menu -> Load / Import: tear the current game down and start the given saved state
       game.events.on('game:load', (st) => { if (st && typeof st === 'object') { destroyGame(); start(st, {}); } });
       window.__peakside = game; // handy for debugging in the console
+      // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed}})
+      game.events.on('game:new', (p) => { if (p && p.mapId) { destroyGame(); start(p.mapId, p.opts || {}); } });
       if (typeof mapOrState === 'object') game.events.emit('game:loaded');
       if (gestured) game.audio?.unlock?.();
       loading.remove();

@@ -4,6 +4,7 @@ import { el, clear } from './dom.js';
 import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
+import { isDevEnabled, setDevEnabled } from './devMode.js';
 
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
 const VOL_DEFAULTS = { master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.4, muted: false };
@@ -97,6 +98,12 @@ export function openSettings(parent, opts = {}) {
       }, t('panel.settings.nightReport')),
     ]));
     body.append(el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }));
+
+    // developer mode (dev panel: F9 / Ctrl+Shift+D, or ?dev in the URL)
+    body.append(el('div', { class: 'set-row' }, [
+      toggle(isDevEnabled(), (b) => { if (game?.ui?.setDevMode) game.ui.setDevMode(b); else setDevEnabled(b); }, t('dev.setting')),
+    ]));
+    body.append(el('div', { class: 'set-note', text: t('dev.settingHint') }));
     body.append(el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => modal.close() })));
   }
 
