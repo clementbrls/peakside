@@ -49,4 +49,13 @@ export default {
   'patrol.piste.cause.crowd': 'Piste bondée : les collisions sont plus probables.',
   'patrol.piste.nets': 'Filets de sécurité',
   'patrol.piste.netsCost': 'Pose {cost} · puis {run} / nuit · divise les blessures par 2',
+  // calque de couverture (barre d’outils)
+  'ui.overlay.patrol': 'Secours',
+  'ui.overlay.patrol.tip': 'Montre en combien de temps les secours rejoignent chaque partie des pistes',
+  'ui.legend.patrol.title': 'Couverture des secours',
+  'ui.legend.patrol.desc': 'Temps pour que le poste de secours le plus proche rejoigne un blessé. Les pisteurs circulent sur les pistes : vite en descente, plus lentement en montée, jamais en remontée mécanique.',
+  'ui.legend.patrol.fast': '≤ {n} min', 'ui.legend.patrol.ok': '≤ {n} min', 'ui.legend.patrol.slow': '≤ {n} min',
+  'ui.legend.patrol.none': 'Plus lent, ou aucun poste ne peut venir',
+  'ui.legend.patrol.why': 'Un blessé qui attend trop redescend seul en boitant, et les autres skieurs se plaignent du manque de secours.',
+  'ui.legend.patrol.todo': 'À faire : construisez des postes de secours en haut des pistes à couvrir, et un centre de secours près du village.',
 };

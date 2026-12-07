@@ -4,7 +4,7 @@ import { el, fmtMoneyShort } from './dom.js';
 import { icon, itemArt } from './icons.js';
 import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
-import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL } from '../config/balance.js';
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange } from './kit.js';
 
@@ -53,7 +53,7 @@ const TOOLS = [
   { id: 'zones', icon: 'zones', tool: 'zones', optional: true },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
 ];
-const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }];
+const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }, { id: 'patrol', icon: 'patrol' }];
 const SVG_ATTR = 'class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
@@ -329,7 +329,7 @@ export class Toolbar {
 
   _setOverlay(mode) {
     for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].classList.toggle('active', mode === def.id);
-    this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' ? mode : null);
+    this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' || mode === 'patrol' ? mode : null);
     this._altProbe(mode === 'alt');
   }
 
@@ -391,6 +391,10 @@ export class Toolbar {
         el('div', { class: 'kv' }, [el('span', { class: 'kv-lab', text: k('cursor') }), this._altLive]),
         el('div', { class: 'kv' }, [el('span', { class: 'kv-lab', text: k('range') }), el('b', { text: fmtAltRange(lo, hi) })]),
       ]));
+    } else if (mode === 'patrol') {
+      const B = PATROL.COVER_BANDS_MIN;
+      const sw = [['fast', '#5cb85c', B[0]], ['ok', '#f2c94c', B[1]], ['slow', '#f08a4b', B[2]], ['none', '#e05a5a', B[2]]];
+      kids.push(el('div', { class: 'legend-list' }, sw.map(([id, c, n]) => el('div', { class: 'legend-row' }, [el('i', { style: { background: c } }), el('span', { text: t(`ui.legend.patrol.${id}`, { n }) })]))));
     } else if (mode === 'snow') {
       kids.push(el('div', { class: 'legend-scale' }));
       kids.push(el('div', { class: 'legend-ticks' }, ['bad', 'mid', 'good', 'great'].map((x) => el('span', { text: k(x) }))));

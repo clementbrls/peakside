@@ -1,7 +1,7 @@
 // Pistes: centerline spline, difficulty analysis, validation/cost, ribbon rendering, poles, start signs.
 // Contract: docs/ARCHITECTURE.md "Pistes". Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` edits data.
 import * as THREE from 'three';
-import { PISTE, BUILDINGS, PATROL, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
+import { PISTE, BUILDINGS, PATROL, WALK_LINK_RADIUS, HOME_WALK_RADIUS, waitMinutes } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
@@ -196,6 +196,13 @@ const _C = {
   tmp: new THREE.Color(),
   tmp2: new THREE.Color(),
 };
+const _cover = ['#5cb85c', '#f2c94c', '#f08a4b', '#e05a5a'].map((h) => new THREE.Color(h));
+/** ski patrol coverage overlay: response time (displayed minutes, Infinity = no post can come) -> colour */
+export function patrolCoverColor(min, out) {
+  const B = PATROL.COVER_BANDS_MIN;
+  return out.copy(_cover[min <= B[0] ? 0 : min <= B[1] ? 1 : min <= B[2] ? 2 : 3]);
+}
+
 function sameMask(a, b) {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
@@ -996,7 +1003,8 @@ export class PisteSystem {
 
   _sigOf(p) {
     const ver = this.game.weather ? this.game.weather.snowVersion | 0 : 0;
-    const ov = this.game.terrain && this.game.terrain.overlay === 'snow' ? 1 : 0;
+    const mode = this.game.terrain && this.game.terrain.overlay;
+    const ov = mode === 'snow' ? 1 : mode === 'patrol' ? `p${this.game.patrol ? this.game.patrol.coverVersion : 0}` : 0;
     // index 2 must stay the open flag (_refreshTints)
     return `${Math.round((p.quality == null ? 1 : p.quality) * 20)}|${ver}|${p.open === false ? 0 : 1}|${p.groom === false ? 0 : 1}|` +
       `${p.snowmaking ? 1 : 0}|${ov}|${Math.round(p.snowExtra || 0)}|${Math.round(p.snowDepth == null ? 45 : p.snowDepth)}`;
@@ -1019,6 +1027,7 @@ export class PisteSystem {
     const w = this.game.state.weather;
     const extra = Math.max(0, p.snowExtra || 0);
     const overlay = this.game.terrain && this.game.terrain.overlay === 'snow';
+    const cover = this.game.terrain && this.game.terrain.overlay === 'patrol' && this.game.patrol ? this.game.patrol : null;
     const open = p.open !== false, groom = p.groom !== false;
     const POOR = PISTE.POOR_BELOW_CM, CLOSE = PISTE.CLOSE_BELOW_CM;
     const dcol = _dc[rt.difficulty] || _dc[0];
@@ -1037,6 +1046,7 @@ export class PisteSystem {
       let patch = 0;
       if (depth < POOR) patch = depth < CLOSE ? 0.62 + 0.33 * (CLOSE - depth) / CLOSE : 0.12 + 0.45 * (POOR - depth) / (POOR - CLOSE);
       if (overlay) snowOverlayColor(depth, _C.tmp2);
+      else if (cover) patrolCoverColor(waitMinutes(cover.responseTime(p.id, rt.cumLen[i])), _C.tmp2);
       for (let k = 1; k < NCOL - 1; k++) {
         const stripe = groom ? ((k & 1) ? 0.965 : 1) : 0.94;
         c.copy(_C.snow);
@@ -1052,7 +1062,7 @@ export class PisteSystem {
           if (h < patch && !strip) c.lerp(depth < CLOSE ? _C.mud : (h < patch * 0.5 ? _C.earth : _C.slush), depth < CLOSE ? 0.85 : 0.7);
           else if (depth < POOR) c.lerp(_C.slush, 0.25 * patch);
         }
-        if (overlay) c.lerp(_C.tmp2, 0.72);
+        if (overlay || cover) c.lerp(_C.tmp2, 0.72);
         if (!open) c.lerp(_C.closed, 0.5);
         if (k === 1) s1.copy(c); else if (k === NCOL - 2) s4.copy(c);
         const o = (qd + k) * 12;

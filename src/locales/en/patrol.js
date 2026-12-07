@@ -49,4 +49,13 @@ export default {
   'patrol.piste.cause.crowd': 'Crowded piste: collisions are more likely.',
   'patrol.piste.nets': 'Safety nets',
   'patrol.piste.netsCost': 'Install {cost} · then {run} / night · halves injuries',
+  // coverage overlay (toolbar)
+  'ui.overlay.patrol': 'Ski patrol',
+  'ui.overlay.patrol.tip': 'Show how fast the ski patrol reaches each part of the pistes',
+  'ui.legend.patrol.title': 'Ski patrol coverage',
+  'ui.legend.patrol.desc': 'Time for the nearest patrol post to reach an injured skier. Patrollers ride the pistes: fast downhill, slower uphill, never on lifts.',
+  'ui.legend.patrol.fast': '≤ {n} min', 'ui.legend.patrol.ok': '≤ {n} min', 'ui.legend.patrol.slow': '≤ {n} min',
+  'ui.legend.patrol.none': 'Slower, or no post can come',
+  'ui.legend.patrol.why': 'Injured skiers left waiting limp down alone and other skiers complain about the lack of ski patrol.',
+  'ui.legend.patrol.todo': 'What to do: build patrol posts at the top of the pistes they should cover, and a main patrol station near the village.',
 };

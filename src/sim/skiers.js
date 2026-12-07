@@ -219,8 +219,8 @@ export class SkierSystem {
     v.id = a.id; v.name = a.name; v.level = a.level; v.levelName = t(`skier.level.${a.level}`);
     v.mood = a.mood; v.hunger = clamp(a.hunger, 0, 1); v.cold = clamp(a.cold, 0, 1); v.fatigue = clamp(a.fatigue, 0, 1);
     v.budget = Math.max(0, Math.round(a.budget));
-    v.activity = t(`skier.activity.${this._activityKey(a)}`, { min: Math.round(a.injT * MIN_PER_S) });
-    v.injured = a.state === ST_INJURED; v.waitMin = a.state === ST_INJURED ? Math.round(a.injT * MIN_PER_S) : 0;
+    v.activity = t(`skier.activity.${this._activityKey(a)}`, { min: waitMinutes(a.injT) });
+    v.injured = a.state === ST_INJURED; v.waitMin = a.state === ST_INJURED ? waitMinutes(a.injT) : 0;
     v.x = a.x; v.y = a.y; v.z = a.z; v.pos.x = a.x; v.pos.y = a.y; v.pos.z = a.z;
     const out = [];
     for (const th of a.thoughts) out.push({ key: th.key, params: th.params, positive: th.positive, text: t(`skier.thought.${th.key}`, th.params) });
