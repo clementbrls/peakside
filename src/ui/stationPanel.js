@@ -87,7 +87,8 @@ export class StationPanel {
     this.kResp = kv(t('patrol.station.response'));
     this.kLimped = kv(t('patrol.station.limped'));
     this.kHealed = kv(t('patrol.station.healed'));
-    this.body.append(section(t('patrol.station.title'), el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root])));
+    this.patrolSec = section(t('patrol.station.title'), el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root]));
+    this.body.append(this.patrolSec);
 
     // --- advice
     this.adviceBox = el('ul', { class: 'advice-list' });
@@ -222,7 +223,8 @@ export class StationPanel {
       this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
     }
 
-    // ski patrol
+    // ski patrol (hidden until it is unlocked)
+    this.patrolSec.hidden = g.skiers?.patrolUnlocked?.() === false;
     const ps = td.patrol || {}, sum = g.patrol?.summary?.();
     this.kPatrol.set(sum ? t('patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
     this.kInj.set(t('patrol.station.injuriesVal', { n: fmtNumber(ps.injuries || 0), now: sum ? sum.injured : 0 }));

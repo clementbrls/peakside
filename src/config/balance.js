@@ -96,9 +96,11 @@ export const BUILDINGS = {
   summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
   rental:     { cost: 20000,  upkeep: 200,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
   school:     { cost: 35000,  upkeep: 450,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
-  // Ski patrol (see PATROL): posts send patrollers along the pistes to injured skiers; the main station heals them
-  patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 0, patrollers: 2 },
-  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 1, careBeds: 6, healMin: 60 },
+  // Ski patrol (see PATROL): posts send patrollers along the pistes to injured skiers; the main station heals them.
+  // Posts unlock at PATROL.UNLOCK_STARS (skiers only get injured from then on: src/sim/skiers.js patrolUnlocked); the
+  // main station one star later (the welcome center heals until then). PATROL.CENTER_FROM_STARS must stay above it.
+  patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 2, patrollers: 2 },
+  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, careBeds: 6, healMin: 60 },
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
@@ -108,6 +110,7 @@ export const BUILDINGS = {
 export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'patrolPost', 'patrolCenter'];
 // Ski patrol (src/sim/patrol.js + injuries in src/sim/skiers.js). Times in sim seconds unless named *_MIN (game minutes).
 export const PATROL = {
+  UNLOCK_STARS: 2,          // the ski patrol unlocks (buildings) and skiers start getting injured at this star count
   INJURY_RATE: 6e-5,        // injury chance per second of skiing, before risk factors (~1 injury per 400 runs)
   RISK_MISMATCH: 4,         // piste too hard for the skier's level (FIT < 0)
   RISK_POOR_SNOW: 2,        // snow quality below 0.5 (scaled in between)
@@ -132,7 +135,7 @@ export const PATROL = {
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
-  CENTER_FROM_STARS: 3,     // from this star on, the resort needs an open, connected main patrol station
+  CENTER_FROM_STARS: 4,     // (> the station's own unlock, 3★) from this star on, the resort needs an open, connected main patrol station
   COVER_BANDS_MIN: [5, 10, 17], // coverage overlay bands in displayed minutes (waitMinutes): green / yellow / orange / red beyond
 };
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
@@ -344,17 +347,18 @@ export const MISSIONS = [
   { id: 'visitors1', reward: 15000 },   // map.missionVisitors[0]
   { id: 'threeColors', reward: 10000 },
   { id: 'school', reward: 10000 },
-  { id: 'patrolPost', reward: 8000 },   // ski patrol: a patrol post linked to the network
   { id: 'chairlift', reward: 20000 },
   { id: 'profitableSeason', reward: 25000 },
   { id: 'happyDay', reward: 20000 },    // avg satisfaction >= 75
   { id: 'snowmaking', reward: 10000 },
-  { id: 'healed20', reward: 15000 },    // ski patrol: 20 injured skiers healed (all-time)
   { id: 'firstInvestor', reward: 25000 },
-  { id: 'noLimp5', reward: 20000 },     // ski patrol: 5 days in a row with injuries but nobody limping down alone
   { id: 'visitors2', reward: 40000 },   // map.missionVisitors[1]
   { id: 'repayLoan', reward: 10000 },
   { id: 'stars2', reward: 30000 },
+  // ski patrol (unlocked at PATROL.UNLOCK_STARS = 2 stars)
+  { id: 'patrolPost', reward: 8000 },   // a patrol post linked to the network
+  { id: 'healed20', reward: 15000 },    // 20 injured skiers healed (all-time)
+  { id: 'noLimp5', reward: 20000 },     // 5 days in a row with injuries but nobody limping down alone
   { id: 'stars3', reward: 60000 },
   { id: 'stars4', reward: 120000 },
   { id: 'stars5', reward: 0 },

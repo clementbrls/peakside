@@ -79,6 +79,8 @@ export class Toolbar {
       game.events.on('queues:toggled', () => this._syncActions()),
       game.events.on('undo:changed', () => this._syncActions()),
       onLangChange(() => this._refreshLabels()),
+      game.events.on('stars:changed', () => this._syncPatrolOverlay()),
+      game.events.on('game:loaded', () => this._syncPatrolOverlay()),
     ];
     this._outside = (e) => { if (this.openMenu && !this.root.contains(e.target)) this._closeMenu(); };
     window.addEventListener('pointerdown', this._outside);
@@ -86,6 +88,7 @@ export class Toolbar {
     this._esc = (e) => { if (e.key === 'Escape' && this.openMenu) { this._closeMenu(); e.stopImmediatePropagation(); e.preventDefault(); } };
     window.addEventListener('keydown', this._esc, true);
     this._refreshLabels();
+    this._syncPatrolOverlay();
     this._setActive(game.tools?.active || 'select');
     this._undoTimer = setInterval(() => this._syncActions(), 1000);
     this._syncOptional();
@@ -325,6 +328,15 @@ export class Toolbar {
       const active = def.tool ? def.tool === toolId : id === toolId;
       this.buttons[id].classList.toggle('active', active);
     }
+  }
+
+  /** the ski patrol overlay button only exists once the patrol is unlocked (PATROL.UNLOCK_STARS) */
+  _syncPatrolOverlay() {
+    const b = this.buttons['ov:patrol'];
+    if (!b) return;
+    const on = this.game.skiers?.patrolUnlocked?.() !== false;
+    b.hidden = !on;
+    if (!on && this.game.terrain?.overlay === 'patrol') this.game.terrain.setOverlay('none');
   }
 
   _setOverlay(mode) {

@@ -1534,6 +1534,12 @@ export class SkierSystem {
   }
 
   // ------------------------------------------------------------------ ski patrol (injuries; rescue by src/sim/patrol.js)
+  /** the ski patrol is unlocked (PATROL.UNLOCK_STARS, or sandbox): skiers can get injured from then on */
+  patrolUnlocked() {
+    const s = this.game.state;
+    return !!s.sandbox || (s.stars | 0) >= PATROL.UNLOCK_STARS;
+  }
+
   /** jacket colour of a skier (THREE.Color, shared: do not modify) */
   colorOf(a) { return PALETTE[a.color] || PALETTE[0]; }
 
@@ -1541,6 +1547,7 @@ export class SkierSystem {
   _refreshRisk() {
     const g = this.game, P = PATROL, R = this._risk;
     R.clear();
+    if (!this.patrolUnlocked()) return; // no injuries before the ski patrol is unlocked (empty map = no roll in _stepSki)
     const storm = g.weather?.isStorm?.() ? P.RISK_STORM : 1;
     const crowd = this._crowd || (this._crowd = new Map());
     crowd.clear();
