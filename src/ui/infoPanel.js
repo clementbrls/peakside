@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
@@ -610,6 +610,13 @@ function buildingView(g, id) {
   const kPat = kv(t('patrol.card.patrollers')), kMis = kv(t('patrol.panel.missions'));
   const kBedsUsed = kv(t('patrol.card.beds')), kQueue = kv(t('patrol.panel.queue')), kHealed = kv(t('patrol.panel.healed'));
   const careBar = bar({ className: 'occ' });
+  // staffing: 1..PATROL.STAFF_MAX patrollers, upkeep +/- PATROL.UPKEEP_PER_PATROLLER each (config/balance.js staffOf)
+  const setStaff = (d) => { const bb = findIn(g, 'buildings', id); if (bb) g.buildings?.update?.(id, { patrollers: staffOf(bb) + d }); };
+  const staffVal = el('b', { class: 'staff-val' });
+  const staffMinus = el('button', { class: 'btn btn-small staff-btn', type: 'button', text: '−', 'aria-label': t('patrol.staff.less'), onclick: () => setStaff(-1) });
+  const staffPlus = el('button', { class: 'btn btn-small staff-btn', type: 'button', text: '+', 'aria-label': t('patrol.staff.more'), onclick: () => setStaff(1) });
+  const staffRow = patrolPost ? el('div', { class: 'staff-row' }, [el('span', { class: 'kv-lab', text: t('patrol.staff.label') }), staffMinus, staffVal, staffPlus]) : null;
+  const staffHint = patrolPost ? el('div', { class: 'hint', text: t('patrol.staff.hint', { cost: fmtMoney(PATROL.UPKEEP_PER_PATROLLER) }) }) : null;
   const sOpen = switchRow(t('panel.building.open'), () => b.open !== false, (v) => { g.buildings?.update?.(id, { open: v }); if ((b.open !== false) !== v) b.open = v; });
   const del = isHome || investor ? null : deleteButton(t('panel.delete'), t('panel.building.refund'), () => removeEntity(g, g.buildings, id));
   const setStatus = cached(statusBadge);
@@ -624,6 +631,7 @@ function buildingView(g, id) {
     isHome ? el('div', { class: 'info-note', text: t('panel.building.homeNote') }) : null,
     investor ? el('div', { class: 'info-note', text: t('panel.building.investorNote') }) : null,
     patrolPost ? kvs([kPat, kMis]) : null,
+    staffRow, staffHint,
     patrolPost ? el('div', { class: 'info-note', text: t('patrol.panel.postNote') }) : null,
     care ? kvs([kBedsUsed, kQueue, kHealed]) : null,
     care ? careBar.root : null,
@@ -647,13 +655,18 @@ function buildingView(g, id) {
       const inN = typeof inside === 'number' ? inside : Array.isArray(inside) ? inside.length : undefined;
       if (def.capacity && inN !== undefined) { kOcc.set(`${inN} / ${def.capacity}`); occBar.set(inN / def.capacity, inN / def.capacity > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
       else { kOcc.set(def.capacity ? `— / ${def.capacity}` : '—'); occBar.set(0); }
-      kUp.set(`${fmtMoney((def.upkeep || 0) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      kUp.set(`${fmtMoney(buildingUpkeep(b) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      if (patrolPost) {
+        const n = staffOf(b);
+        staffVal.textContent = String(n);
+        staffMinus.disabled = n <= PATROL.STAFF_MIN; staffPlus.disabled = n >= PATROL.STAFF_MAX;
+      }
       if (patrolPost || care) {
         const pi = g.patrol?.buildingInfo?.(id);
         if (pi?.post) {
           kPat.set(t('patrol.panel.patrollersVal', { n: pi.post.patrollers, busy: pi.post.busy }));
           kMis.set(fmtNumber(pi.post.missions));
-        } else if (patrolPost) { kPat.set(b.open === false ? '—' : String(def.patrollers)); kMis.set('—'); }
+        } else if (patrolPost) { kPat.set(b.open === false ? '—' : String(staffOf(b))); kMis.set('—'); }
         if (pi?.care) {
           const pc = pi.care;
           kBedsUsed.set(`${pc.used} / ${pc.beds}`);

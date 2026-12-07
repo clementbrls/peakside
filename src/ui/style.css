@@ -955,3 +955,9 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .cas-waiting .cas-dot, .cas-limping .cas-dot { background: var(--bad); }
 .cas-towing .cas-dot, .cas-firstAid .cas-dot { background: var(--good); }
 .cas-empty { font-size: 13.5px; opacity: .7; padding: 2px 2px 4px; }
+
+/* ski patrol: staffing stepper (building panel) */
+.staff-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+.staff-row .kv-lab { flex: 1; }
+.staff-btn { min-width: 34px; font-size: 18px; line-height: 1; }
+.staff-val { min-width: 18px; text-align: center; font-size: 16px; }

@@ -7,7 +7,7 @@ import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './dem
 import { pisteAreaEstimate } from './weather.js';
 import { Investors } from './investors.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, buildingUpkeep } = balance;
 
 /** Revenue categories (GameState.stats.today.revenue). */
 export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
@@ -264,7 +264,7 @@ export class EconomySystem {
       const def = BUILDINGS[b.type];
       if (!def) continue;
       if (b.owner === 'investor') continue; // investor-owned: no upkeep for the player
-      blds += def.upkeep * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+      blds += buildingUpkeep(b) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
       if (b.open !== false && def.reputationBonus > schoolBonus) schoolBonus = def.reputationBonus;
     }
     this._charge(Math.round(blds), 'buildingUpkeep');

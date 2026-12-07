@@ -10,7 +10,7 @@
 // Runtime only (patrollers, casualties and beds are not saved): only state.stats.today.patrol persists.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BUILDINGS, PATROL, TRAVEL } from '../config/balance.js';
+import { BUILDINGS, PATROL, TRAVEL, staffOf } from '../config/balance.js';
 import { buildSkierGeometry, SKIER_STATE } from './skiers.js';
 import { t } from '../core/i18n.js';
 
@@ -299,11 +299,20 @@ export class PatrolSystem {
         s.node = this._nodeOfBuilding(b);
         s.fwd = s.node >= 0 ? this._dijkstra([s.node], false) : null;
         s.rev = s.node >= 0 ? this._dijkstra([s.node], true) : null;
-        const want = def.patrollers | 0;
+        const want = staffOf(b);
         s.patrollers = s.patrollers.filter((p) => !p.orphan);
         while (s.patrollers.length < want) {
           const p = this._newPatroller(s);
           s.patrollers.push(p); this.patrollers.push(p);
+        }
+        // fewer patrollers asked: idle ones leave first, busy ones finish their mission then leave
+        while (s.patrollers.length > want) {
+          let k = s.patrollers.findIndex((p) => p.state === P_IDLE);
+          if (k < 0) k = s.patrollers.length - 1;
+          const p = s.patrollers[k];
+          s.patrollers.splice(k, 1);
+          p.orphan = true;
+          if (p.state === P_IDLE) p.dead = true;
         }
       }
       if (def.careBeds && b.open !== false) {

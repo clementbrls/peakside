@@ -127,6 +127,8 @@ export const PATROL = {
   SPEED_UP: 6,              // ... going up it (snowmobile)
   SPEED_FLAT: 9,            // ... on walk links / patrol links
   LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
+  STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
+  UPKEEP_PER_PATROLLER: 100,     // per day, for each patroller above or below the building's default team
   LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
   FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
   HANDOVER: 2,              // s at the door of the care building
@@ -218,6 +220,21 @@ export const CHOICE = {
   LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
 };
 /** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
+/** patrollers of a patrol building: the player's choice (b.patrollers) or the type's default team */
+export function staffOf(b) {
+  const def = BUILDINGS[b.type];
+  if (!def || !def.patrollers) return 0;
+  const n = b.patrollers ?? def.patrollers;
+  return Math.max(PATROL.STAFF_MIN, Math.min(PATROL.STAFF_MAX, n | 0));
+}
+
+/** daily upkeep of a building when open (patrol buildings: + / - PATROL.UPKEEP_PER_PATROLLER per patroller vs the default) */
+export function buildingUpkeep(b) {
+  const def = BUILDINGS[b.type];
+  if (!def) return 0;
+  return (def.upkeep || 0) + (def.patrollers ? (staffOf(b) - def.patrollers) * PATROL.UPKEEP_PER_PATROLLER : 0);
+}
+
 export function waitMinutes(s) { return Math.max(0, Math.round((s || 0) * QUEUE.DISPLAY_MIN_PER_S)); }
 
 // Fit of a piste difficulty (0 green..3 black) for a skier level (0..3). Used for choice weights and mood.
