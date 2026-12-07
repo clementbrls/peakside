@@ -19,7 +19,7 @@ export default {
   'building.desc.rental': 'Skis et chaussures pour ceux qui n’ont pas de matériel.',
   'building.desc.school': 'Cours pour débutants, fait monter la réputation.',
   'building.desc.patrolPost': 'Les pisteurs-secouristes rejoignent les blessés par les pistes. À placer près des pistes à risque.',
-  'building.desc.patrolCenter': 'Centre médical : soigne les blessés plus vite que l’accueil.',
+  'building.desc.patrolCenter': 'Centre médical avec ses propres pisteurs : soigne les blessés plus vite que l’accueil.',
   'building.desc.chalet': 'Construit par des investisseurs : des clients en plus du marché.',
   'building.desc.hotel': 'Grand hôtel d’investisseurs, clients plus contents.',
   'building.desc.palace': 'Le luxe d’investisseurs au pied des pistes. Clients ravis.',

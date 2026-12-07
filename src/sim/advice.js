@@ -221,7 +221,7 @@ export function computeAdvice(game, opts = {}) {
     }
     const pName = nameOf(st.pistes.find((p) => p.id === worstP));
     if ((pt.limped || 0) > 0 || sig(wn)) {
-      if (!hasType('patrolPost')) add('patrolNone', 'bad', 80, { name: pName, n: pt.limped || 0 });
+      if (!hasType('patrolPost', 'patrolCenter')) add('patrolNone', 'bad', 80, { name: pName, n: pt.limped || 0 });
       else add('patrolFar', 'warn', 75, { name: pName, n: pt.limped || 0 });
     }
     if ((pt.injuries || 0) >= 3 && (st.sandbox || (st.stars | 0) >= BUILDINGS.patrolCenter.stars) && !hasType('patrolCenter')) add('patrolNoCenter', 'info', 44);

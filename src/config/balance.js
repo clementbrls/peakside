@@ -100,7 +100,7 @@ export const BUILDINGS = {
   // Posts unlock at PATROL.UNLOCK_STARS (skiers only get injured from then on: src/sim/skiers.js patrolUnlocked); the
   // main station one star later (the welcome center heals until then). PATROL.CENTER_FROM_STARS must stay above it.
   patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 2, patrollers: 2 },
-  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, careBeds: 6, healMin: 60 },
+  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
