@@ -69,6 +69,7 @@ export default {
   'deco.name.snowman': 'Snowman',
   'deco.name.igloo': 'Igloo',
   'deco.name.flags': 'Bunting',
+  'deco.name.sign': 'Resort sign',
 
   'deco.desc.fir': 'A little fir to green up the resort.',
   'deco.desc.bench': 'A place to catch your breath.',
@@ -76,6 +77,7 @@ export default {
   'deco.desc.snowman': 'Always smiling (almost).',
   'deco.desc.igloo': 'Kids love it.',
   'deco.desc.flags': 'A string of colourful flags.',
+  'deco.desc.sign': 'Your resort name in giant 3D letters, as at every good resort: the perfect photo spot. Click it to rename the resort.',
 
   'deco.tip.mood': 'Mood',
   'deco.tip.radius': 'Radius',

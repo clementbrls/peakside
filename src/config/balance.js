@@ -170,6 +170,9 @@ export const DECORATIONS = {
   snowman:    { cost: 600,  mood: 1.0, radius: 25 },
   igloo:      { cost: 1500, mood: 1.5, radius: 30 },
   flags:      { cost: 800,  mood: 0.8, radius: 25 },
+  // resort sign: "#NAME" in big 3D letters on a plinth (src/core/resort.js, meshes.js buildSignModel); a reward for
+  // the 5th star (`stars`). Its width follows the name: both ends must stay clear of pistes and buildings too
+  sign:       { cost: 3000, mood: 1.5, radius: 30, stars: 5, sign: true },
 };
 export const DECORATION_MOOD_CAP = 6; // max mood bonus from decorations per node visit
 

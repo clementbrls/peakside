@@ -3,6 +3,7 @@
 // 15 deg, left click places (stays in the tool), right click / Esc leaves. Tooltip + small options bar.
 import * as THREE from 'three';
 import { BUILDINGS, DECORATIONS, PATROL } from '../../config/balance.js';
+import { resortName } from '../../core/resort.js';
 import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
@@ -125,7 +126,7 @@ export class BuildTool {
     grp.name = 'build-ghost';
     const mk = (opts) => { const m = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.62, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissiveIntensity: 0.35, ...opts }); this._ghostMats.push(m); return m; };
     if (this._isDeco) {
-      const model = getDecorationModel(this.type);
+      const model = g.decorations?.modelOf ? g.decorations.modelOf(this.type) : getDecorationModel(this.type); // resort sign: its letters
       grp.add(new THREE.Mesh(model.body, mk({ vertexColors: true })));
       if (model.bulb) grp.add(new THREE.Mesh(model.bulb, mk({})));
     } else {
@@ -213,6 +214,8 @@ export class BuildTool {
       rows.push(this._altRow);
       if (this._isDeco) {
         rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${dispM(def.radius)} m`));
+        if (def.sign) rows.push(this._row(t('panel.sign.name'), resortName(s)));
+        if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));

@@ -88,6 +88,7 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 | Location de ski | 20 k | 200 | 15 | 22 € | matériel (sinon −10 humeur) | 0 |
 | École de ski | 35 k | 450 | 20 | 45 € | débutants +10, réputation | ★1 |
 
+
 **Hébergements : construits par des investisseurs, pas par le joueur.** Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients) apparaissent tout seuls quand la station devient attractive. Ils ne coûtent rien au joueur (ni construction, ni entretien), ne sont pas démolissables (« Propriété d'investisseurs ») et il n'y a plus de bouton Hébergements dans la barre d'outils.
 
 | Type | Conditions | Plafond (par étoiles ★1…★5) |
@@ -100,6 +101,8 @@ Règles (`INVESTORS` dans balance.js, évaluées chaque nuit après la réputati
 
 Placement libre pour les autres bâtiments, rotation par 15°, terrain aplani automatiquement (différence de hauteur ≤ 5 m sous l'emprise). Un bâtiment est desservi avec la même règle que les pistes et remontées : un point du réseau (gare, départ/arrivée ou bord de piste) à ≤ 30 m du bord du bâtiment, ou l'Accueil à ≤ 110 m. Pendant la pose, une étiquette en direct et le chemin à pied l'indiquent ; un bâtiment non desservi porte l'étiquette « Non relié ». Les hébergements font apparaître leurs clients le matin à côté d'eux.
 Décorations (sapin, banc, lampadaire, bonhomme de neige, igloo, fanions) : bonus d'humeur dans un rayon, cumul plafonné.
+
+**Panneau de la station** (décor, 3 k€, débloqué à 5 étoiles : récompense de la station accomplie ; +1,5 d'humeur dans 30 m) : le nom de la station en lettres géantes en relief (capitales rouges, « TIGNES ») sur un socle métallique, le spot photo des stations ; la longueur suit le nom (18 m de lettres au plus, les noms plus longs ont des lettres plus petites). Le nom est celui de la carte (sur « Stations des Alpes » : celui de la vraie station) tant que le joueur ne l'a pas changé ; on le renomme en cliquant sur n'importe quel panneau (tous affichent le même nom, vider le champ rend le nom par défaut). Ses deux extrémités (largeur maximale, pour qu'un renommage ne le fasse jamais déborder) doivent aussi être hors piste, hors bâtiment et hors route.
 
 ## 6. Skieurs (individuels)
 

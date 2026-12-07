@@ -53,6 +53,8 @@ export default {
   'panel.building.beds': 'Lits', 'panel.building.lastNight': 'Remplissage de la nuit', 'panel.building.nightRevenue': 'Taxe de séjour estimée par nuit',
   'panel.building.investorNote': 'Propriété d’investisseurs : ils financent et gèrent ce bâtiment. Il ne coûte rien à la station et lui rapporte une taxe de séjour ; ses clients skient chez vous.',
   'panel.building.refund': 'remboursement de 50 %',
+  'panel.sign.name': 'Nom de la station',
+  'panel.sign.note': 'Tous les panneaux de la station affichent ce nom. Videz-le pour revenir au nom par défaut.',
   'panel.building.homeNote': 'Le cœur de la station : c’est ici que les skieurs arrivent. Il ne peut pas être démoli.',
   'panel.building.notConnectedHint': 'Les skieurs ne le trouvent pas : rapprochez-le d’une piste ou de l’Accueil.',
 

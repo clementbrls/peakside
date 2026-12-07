@@ -28,7 +28,7 @@ export default {
   'ui.item.carpet': 'Tapis roulant', 'ui.item.tbar': 'Téléski', 'ui.item.chair2': 'Télésiège 2 places', 'ui.item.chair4': 'Télésiège 4 places (TSD)',
   'ui.item.chair6': 'Télésiège 6 places (TSD)', 'ui.item.gondola': 'Télécabine 8 places',
   'ui.item.home': 'Accueil', 'ui.item.cafe': 'Café', 'ui.item.restaurant': 'Restaurant', 'ui.item.summitRestaurant': 'Restaurant d’altitude',
-  'ui.item.rental': 'Location de ski', 'ui.item.school': 'École de ski',
+  'ui.item.rental': 'Location de ski', 'ui.item.school': 'École de ski', 'ui.item.sign': 'Panneau de la station',
   'ui.item.patrolPost': 'Poste de secours', 'ui.item.patrolCenter': 'Centre de secours',
   'ui.item.chalet': 'Chalet', 'ui.item.hotel': 'Hôtel', 'ui.item.palace': 'Palace',
   'ui.item.fir': 'Sapin', 'ui.item.bench': 'Banc', 'ui.item.lamp': 'Lampadaire', 'ui.item.snowman': 'Bonhomme de neige', 'ui.item.igloo': 'Igloo', 'ui.item.flags': 'Fanions',

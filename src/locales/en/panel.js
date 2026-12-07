@@ -48,6 +48,8 @@ export default {
   'panel.building.beds': 'Beds', 'panel.building.lastNight': 'Last night\'s occupancy', 'panel.building.nightRevenue': 'Estimated tourist tax per night',
   'panel.building.investorNote': 'Owned by investors: they fund and run this building. It costs the resort nothing and pays a tourist tax; its guests ski with you.',
   'panel.building.refund': '50% refund',
+  'panel.sign.name': 'Resort name',
+  'panel.sign.note': 'Every resort sign shows this name. Clear it to go back to the default name.',
   'panel.building.homeNote': 'The heart of the resort: skiers arrive here. It cannot be demolished.',
   'panel.building.notConnectedHint': 'Skiers cannot find it: move it closer to a piste or to the village.',
 
