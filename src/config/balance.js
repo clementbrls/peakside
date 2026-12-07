@@ -116,7 +116,10 @@ export const PATROL = {
   RISK_TIRED: 1.6,          // at full fatigue (scaled from half fatigue)
   RISK_CROWD: 0.08,         // + per skier within CROWD_R (capped at x2)
   CROWD_R: 15,
-  NETS_FACTOR: 0.5,         // safety nets on a piste
+  NETS_FACTOR: 0.5,         // safety nets on a piste: injury rate x this
+  NETS_COST_PER_M: 25,      // one-time install (per metre of piste)
+  NETS_UPKEEP_PER_M: 0.15,  // per night (booked with grooming: piste maintenance)
+  NETS_MIN_SLOPE: 0.3,      // nets are drawn where the piste is at least this steep (else on its steepest third)
   SPEED_DOWN: 9,            // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
   SPEED_UP: 3.5,            // ... going up it (snowmobile)
   SPEED_FLAT: 6,            // ... on walk links / nearly flat parts

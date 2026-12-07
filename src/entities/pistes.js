@@ -1,7 +1,7 @@
 // Pistes: centerline spline, difficulty analysis, validation/cost, ribbon rendering, poles, start signs.
 // Contract: docs/ARCHITECTURE.md "Pistes". Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` edits data.
 import * as THREE from 'three';
-import { PISTE, BUILDINGS, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
+import { PISTE, BUILDINGS, PATROL, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
@@ -244,6 +244,11 @@ export class PisteSystem {
     this._discGeo.rotateX(Math.PI / 2);
     this._discMats = DIFF_COLORS.map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
     this._ensurePoles(256);
+    // safety nets (ski patrol prevention): orange net panels along the steep parts of a piste
+    this._netGeo = new THREE.BoxGeometry(0.06, 1.15, 3.6);
+    this._netGeo.translate(0, 0.58, 0);
+    this._netMat = new THREE.MeshLambertMaterial({ color: '#f07a2a', flatShading: true, transparent: true, opacity: 0.85 });
+    this._netCap = 0; this.nets = null;
     this.markers = g.networkMarkers = new NetworkMarkers(g);
     this.markers.init();
 
@@ -302,7 +307,9 @@ export class PisteSystem {
     if (this.poles) { this.poles.removeFromParent(); this.poles.dispose?.(); this.poles = null; }
     this.group.removeFromParent();
     for (const g of [this._poleGeo, this._postGeo, this._boardGeo, this._discGeo]) g?.dispose();
-    for (const m of [this._ribbonMat, this._poleMat, this._woodMat, ...(this._discMats || [])]) m?.dispose();
+    if (this.nets) { this.nets.removeFromParent(); this.nets.dispose?.(); this.nets = null; }
+    this._netGeo?.dispose();
+    for (const m of [this._ribbonMat, this._poleMat, this._woodMat, this._netMat, ...(this._discMats || [])]) m?.dispose();
   }
 
   // ------------------------------------------------------------------ colours / names
@@ -586,6 +593,19 @@ export class PisteSystem {
         p.cost = (p.cost || 0) + cost;
       }
       p.snowmaking = want;
+    }
+    if (patch.safetyNets !== undefined) {
+      // ski patrol prevention: safety nets (install paid once, nightly upkeep in the economy)
+      const want = !!patch.safetyNets;
+      if (want && !p.safetyNetsPaid) {
+        const rt = this.getRuntime(id);
+        const cost = Math.round((rt ? rt.length : 0) * PATROL.NETS_COST_PER_M);
+        if (!g.economy.spend(cost, 'build')) return false;
+        p.safetyNetsPaid = true;
+        p.cost = (p.cost || 0) + cost;
+      }
+      p.safetyNets = want;
+      this._polesDirty = true;
     }
     if (patch.groom !== undefined) p.groom = !!patch.groom;
     if (patch.open !== undefined) { p.open = !!patch.open; p.autoClosed = false; }
@@ -1168,6 +1188,54 @@ export class PisteSystem {
     mesh.count = c;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this._rebuildNets();
+  }
+
+  /** safety nets: panels every 4 m on both sides of the steep parts of pistes with p.safetyNets */
+  _rebuildNets() {
+    const want = [];
+    for (const p of this.game.state.pistes) {
+      if (!p.safetyNets) continue;
+      const it = this.items.get(p.id);
+      if (!it || !it.rt.windowSlope) continue;
+      const rt = it.rt, W = rt.windowSlope, n = rt.n;
+      let thr = PATROL.NETS_MIN_SLOPE;
+      let steep = 0;
+      for (let i = 0; i < n; i++) if (W[i] >= thr) steep++;
+      if (steep < 3) { const sorted = Array.from(W).sort((a, b) => b - a); thr = sorted[Math.floor(n / 3)] ?? 0; }
+      want.push({ it, thr });
+    }
+    let total = 0;
+    for (const w of want) total += w.it.rt.n + 2;
+    if (!want.length) { if (this.nets) this.nets.count = 0; return; }
+    if (!this.nets || this._netCap < total) {
+      if (this.nets) { this.nets.removeFromParent(); this.nets.dispose?.(); }
+      this._netCap = Math.max(256, Math.ceil(total * 1.5));
+      this.nets = new THREE.InstancedMesh(this._netGeo, this._netMat, this._netCap);
+      this.nets.frustumCulled = false; this.nets.castShadow = false; this.nets.name = 'piste-nets';
+      this.group.add(this.nets);
+    }
+    const S = this._scratch, T = this.game.terrain, mesh = this.nets;
+    let c = 0;
+    for (const { it, thr } of want) {
+      const rt = it.rt, P = rt.polyline, n = rt.n, W = rt.windowSlope, hw = rt.width / 2 + 0.9;
+      for (let i = 1; i < n - 1; i += 2) {
+        if (W[i] < thr) continue;
+        let tx = P[(i + 1) * 3] - P[(i - 1) * 3], tz = P[(i + 1) * 3 + 2] - P[(i - 1) * 3 + 2];
+        const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+        S.q.setFromAxisAngle(S.ax.set(0, 1, 0), Math.atan2(tx, tz));
+        for (const sg of [-1, 1]) {
+          const x = P[i * 3] + tz * hw * sg, z = P[i * 3 + 2] - tx * hw * sg;
+          if (this._covered(x, z, it, hw)) continue;
+          if (c >= this._netCap) break;
+          S.p.set(x, T.heightAt(x, z) - 0.05, z);
+          S.m4.compose(S.p, S.q, S.s.set(1, 1, 1));
+          mesh.setMatrixAt(c++, S.m4);
+        }
+      }
+    }
+    mesh.count = c;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ start sign

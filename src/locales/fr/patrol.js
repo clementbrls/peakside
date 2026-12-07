@@ -36,4 +36,17 @@ export default {
   // bilan du soir
   'patrol.report.line': 'Secours : {n} blessés, {rescued} secourus (en {wait} min en moyenne).',
   'patrol.report.limped': '{n} blessés sont redescendus seuls : personne n’est venu.',
+  // panneau piste (prévention)
+  'patrol.piste.safety': 'Sécurité',
+  'patrol.piste.injuredToday': 'Blessés du jour',
+  'patrol.piste.level.good': 'Bonne',
+  'patrol.piste.level.average': 'Moyenne',
+  'patrol.piste.level.risky': 'À risque',
+  'patrol.piste.cause.snow': 'La neige médiocre fait tomber : damez ou produisez de la neige.',
+  'patrol.piste.cause.groom': 'Une piste non damée fait plus de chutes.',
+  'patrol.piste.cause.hard': 'Trop difficile pour beaucoup de skieurs : attendez-vous à des chutes. Les filets aident.',
+  'patrol.piste.cause.storm': 'La tempête rend toutes les pistes plus dangereuses aujourd’hui.',
+  'patrol.piste.cause.crowd': 'Piste bondée : les collisions sont plus probables.',
+  'patrol.piste.nets': 'Filets de sécurité',
+  'patrol.piste.netsCost': 'Pose {cost} · puis {run} / nuit · divise les blessures par 2',
 };

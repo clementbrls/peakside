@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, LODGING, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 
 const REFRESH = 0.25;
@@ -188,6 +188,10 @@ function pisteView(g, id) {
   const sGroom = switchRow(t('panel.piste.groom'), () => p.groom !== false, (v) => { g.pistes?.update?.(id, { groom: v }); if ((p.groom !== false) !== v) p.groom = v; }, true);
   const installed = () => !!p.snowmaking || !!p.snowmakingPaid || !!p.snowmakingInstalled;
   const sSnow = switchRow(t('panel.piste.snowmaking'), () => !!p.snowmaking, (v) => { g.pistes?.update?.(id, { snowmaking: v }); }, true);
+  // ski patrol prevention: safety line (risk now + main cause, injuries today) and safety nets
+  const sNets = switchRow(t('patrol.piste.nets'), () => !!p.safetyNets, (v) => { g.pistes?.update?.(id, { safetyNets: v }); }, true);
+  const kSafety = kv(t('patrol.piste.safety')), kInjured = kv(t('patrol.piste.injuredToday'));
+  const safetyHint = el('div', { class: 'hint' });
 
   // width: slider shows the extra cost live and applies on release (pistes.update with the cost delta; no refund if narrower)
   const wLabel = el('div', { class: 'kv-lab' });
@@ -230,8 +234,8 @@ function pisteView(g, id) {
     widthRow,
     quality,
     kvs([kSnow]), snowBar.root, snowHint,
-    kvs([kPass]),
-    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root]),
+    kvs([kPass, kSafety, kInjured]), safetyHint,
+    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
   ];
 
@@ -302,7 +306,20 @@ function pisteView(g, id) {
         warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
       }
 
-      sOpen.sync(); sGroom.sync(); sSnow.sync();
+      sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
+      {
+        const sf = pisteSafety(g, p);
+        kSafety.set(t(`patrol.piste.level.${sf.level}`));
+        kSafety.val.style.color = sf.level === 'risky' ? 'var(--bad)' : sf.level === 'average' ? 'var(--warn)' : 'var(--good)';
+        const inj = g.state.stats.today.patrol?.byPiste?.[id] || 0;
+        kInjured.set(fmtNumber(inj));
+        const hint = sf.cause ? t(`patrol.piste.cause.${sf.cause}`) : '';
+        if (safetyHint.textContent !== hint) safetyHint.textContent = hint;
+        safetyHint.hidden = !hint;
+        sNets.setSub(p.safetyNetsPaid
+          ? t('panel.piste.perNight', { cost: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) })
+          : t('patrol.piste.netsCost', { cost: fmtMoney(PATROL.NETS_COST_PER_M * length), run: fmtMoney(length * PATROL.NETS_UPKEEP_PER_M) }));
+      }
       const groomCost = area * PISTE.GROOM_COST_PER_M2;
       sGroom.setSub(t('panel.piste.perNight', { cost: fmtMoney(groomCost) }));
       const run = area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
@@ -314,6 +331,31 @@ function pisteView(g, id) {
       return true;
     },
   };
+}
+
+/**
+ * Safety of a piste for the info panel: risk factor of the piste (snow, grooming, nets, storm, crowding: skiers.js)
+ * times the share of skiers it is too hard for (beginners on a red...). level good / average / risky, main cause.
+ */
+function pisteSafety(g, p) {
+  const rt = g.pistes?.getRuntime?.(p.id);
+  const risk = g.skiers?.pisteRisk?.(p.id) ?? 1;
+  const d = rt ? rt.difficulty | 0 : 0;
+  // levels for whom this difficulty is too hard (FIT < 0): beginners on blue+, etc.
+  let tooHard = 0;
+  for (let l = 0; l < 4; l++) if (FIT[l] && FIT[l][d] < 0) tooHard++;
+  const total = risk * (1 + (PATROL.RISK_MISMATCH - 1) * tooHard * 0.15);
+  const level = total < 1.3 ? 'good' : total < 2.2 ? 'average' : 'risky';
+  let cause = null;
+  if (level !== 'good') {
+    const q = p.quality == null ? 1 : p.quality;
+    if (q < 0.6) cause = 'snow';
+    else if (p.groom === false) cause = 'groom';
+    else if (tooHard >= 2) cause = 'hard';
+    else if (g.weather?.isStorm?.()) cause = 'storm';
+    else cause = 'crowd';
+  }
+  return { level, cause, risk: total };
 }
 
 // ------------------------------------------------------------------ lift
