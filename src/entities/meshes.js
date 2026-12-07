@@ -178,6 +178,73 @@ export function doorLocal(type) {
   return [DOOR_X[type] || 0, def ? def.d / 2 + 2 : 6];
 }
 
+/**
+ * Resort sign (DECORATIONS.sign): the resort name in big red 3D block capitals on a low metal plinth. The
+ * name is drawn with the game font on a canvas, then the inked pixels are merged into boxes (rows -> runs -> runs
+ * stacked over identical rows), so any name, accents included, gets solid letters. Width follows the name (capped).
+ * The model depends on the name: src/entities/decorations.js keeps one for the current resort name.
+ * @returns {{body: THREE.BufferGeometry, bulb: null, height: number, radius: number, width: number, depth: number, tris: number}}
+ */
+export function buildSignModel(name) {
+  const text = String(name || '').toLocaleUpperCase();
+  const FONT = '900 64px Nunito, "Segoe UI", sans-serif';
+  const c = document.createElement('canvas');
+  let ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = FONT;
+  const nameW = ctx.measureText(text).width, pad = 6;
+  const capPx = ctx.measureText('H').actualBoundingBoxAscent || 46;
+  c.width = Math.max(1, Math.ceil(pad * 2 + nameW));
+  c.height = 110;
+  ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = FONT;
+  ctx.textBaseline = 'alphabetic';
+  const base = 82;
+  ctx.fillStyle = '#ff0000'; ctx.fillText(text, pad, base);
+  const W = c.width, H = c.height, px = ctx.getImageData(0, 0, W, H).data;
+  const colAt = (x, y) => (px[(y * W + x) * 4 + 3] < 128 ? 0 : 1);   // 0 none, 1 letter
+  let minX = W, maxX = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (colAt(x, y)) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+  const b = new Builder();
+  const PLINTH_H = 0.45, DEPTH = 0.55, PD = 1.1;
+  let s = SIGN_LETTER_H / capPx;
+  if (maxX >= minX && (maxX - minX + 1) * s > SIGN_MAX_W) s = SIGN_MAX_W / (maxX - minX + 1);
+  const cx = (minX + maxX + 1) / 2;
+  const cols = [null, SIGN_COLORS.letters];
+  // runs per row, stacked while the same run continues on the next row
+  let open = new Map();
+  const flush = (r, yEnd) => b.box((r.x0 - cx) * s, PLINTH_H + (base - yEnd) * s, -DEPTH / 2, (r.x1 - cx) * s, PLINTH_H + (base - r.y0) * s, DEPTH / 2, cols[r.c]);
+  for (let y = 0; y <= H; y++) {
+    const next = new Map();
+    if (y < H) {
+      let x = 0;
+      while (x < W) {
+        const k = colAt(x, y);
+        if (!k) { x++; continue; }
+        let x1 = x + 1;
+        while (x1 < W && colAt(x1, y) === k) x1++;
+        const key = x * 100000 + x1 * 4 + k;
+        next.set(key, open.get(key) || { x0: x, x1, y0: y, c: k });
+        open.delete(key);
+        x = x1;
+      }
+    }
+    for (const r of open.values()) flush(r, y);
+    open = next;
+  }
+  const width = maxX >= minX ? (maxX - minX + 1) * s : 4;
+  // plinth: brushed metal, with a skirt into the ground (slopes)
+  const pw = width / 2 + SIGN_PLINTH_MARGIN;
+  b.box(-pw, -1, -PD, pw, PLINTH_H, PD, SIGN_COLORS.plinth, SIGN_COLORS.plinthTop);
+  b.box(-pw - 0.02, PLINTH_H - 0.12, -PD - 0.02, pw + 0.02, PLINTH_H - 0.04, PD + 0.02, SIGN_COLORS.trim);
+  return { body: b.build(true), bulb: null, height: PLINTH_H + SIGN_LETTER_H * 1.15, radius: pw, width: pw * 2, depth: PD * 2, tris: b.triCount };
+}
+export const SIGN_LETTER_H = 2.6;   // m, height of the capitals
+export const SIGN_MAX_W = 18;       // m, longest row of letters (longer names get smaller letters)
+const SIGN_PLINTH_MARGIN = 0.6;     // m, plinth beyond the letters on each side
+/** m, the widest a resort sign can be (placement checks use it, so a rename never makes a sign overlap anything) */
+export const SIGN_MAX_FOOTPRINT = SIGN_MAX_W + 2 * SIGN_PLINTH_MARGIN;
+const SIGN_COLORS = { letters: '#f2503f', plinth: '#b9bfcc', plinthTop: '#d6dae3', trim: '#8a90a4' };
+
 const MODELS = {
   home(b, w) {
     b.box(-9, 0, 1, 9, 0.15, 7, P.asphalt);

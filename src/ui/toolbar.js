@@ -41,7 +41,7 @@ const buildingItem = (id) => {
 };
 const decoItem = (id) => {
   const D = DECORATIONS[id];
-  return { id, cost: D.cost, stars: 0, desc: t(`deco.desc.${id}`), rows: [[t('ui.card.mood'), `+${D.mood}`], [t('ui.card.radius'), `${dispM(D.radius)} m`]], more: [] };
+  return { id, cost: D.cost, stars: D.stars || 0, desc: t(`deco.desc.${id}`), rows: [[t('ui.card.mood'), `+${D.mood}`], [t('ui.card.radius'), `${dispM(D.radius)} m`]], more: [] };
 };
 
 /** tool buttons. `menu` = drawer items source; `tool` = ToolManager id for direct buttons; `optional` = only shown if the tool is registered */
