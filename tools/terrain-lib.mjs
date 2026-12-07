@@ -6,16 +6,31 @@ import { Trees } from '../src/world/trees.js';
 import { VILLAGE_FLAT } from '../src/world/heightgen.js';
 import { PISTE } from '../src/config/balance.js';
 import { getHomes } from '../src/config/maps.js';
+import { resolveMap, isRealTerrain, demSource } from '../src/world/procgen.js';
+import { setSnowDatum } from '../src/sim/snow.js';
+import { loadDemSync } from './dem/node.mjs';
 
-/** Headless terrain + trees for a map definition. */
-export function buildWorld(map) {
+/**
+ * Resolved map for the tools: real-terrain maps read their crop from disk (public/terrain, tools/dem/node.mjs) and
+ * are placed like in the game. sel: {seed, site} (default: the map's own).
+ */
+export function resolveForTools(map, sel = {}) {
+  if (!isRealTerrain(map) || map.proc) return map;
+  loadDemSync(demSource(map, sel).file);
+  return resolveMap(map, sel);
+}
+
+/** Headless terrain + trees for a map definition (real-terrain maps are resolved first: resolveForTools). */
+export function buildWorld(map0, sel = {}) {
+  const map = resolveForTools(map0, sel);
+  setSnowDatum(map.snowDatum || 0);
   const game = { map, state: { terrainEdits: [], removedTrees: [] }, quality: { treeDensity: 1 } };
   const terrain = new Terrain(game);
   game.terrain = terrain;
   terrain._generate();
   const trees = new Trees(game);
   trees._generate();
-  return { terrain, trees };
+  return { terrain, trees, map };
 }
 
 /** slope (rise/run) measured like the piste tool: central difference over a 10 m window. */

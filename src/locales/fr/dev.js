@@ -232,6 +232,8 @@ export default {
   'dev.map.generate': 'Générer',
   'dev.map.same': 'Régénérer la même graine',
   'dev.map.sameHint': 'Nouvelle partie sur la même carte / graine.',
+  'dev.map.site': 'Station',
+  'dev.map.real': 'Relief réel',
   'dev.map.switch': 'Changer de carte',
   'dev.map.pick': 'Carte',
   'dev.map.go': 'Nouvelle partie',

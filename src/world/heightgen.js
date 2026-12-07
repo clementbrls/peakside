@@ -20,7 +20,9 @@
 // Tools: node tools/terrain-stats.mjs, node tools/terrain-preview.mjs (PNG previews in tools/previews/).
 import { createSimplex, fbm, ridged, smoothstep as sm, clamp } from '../core/rng.js';
 import { getHomes } from '../config/maps.js';
-import { designProcedural } from './procgen.js';
+import { generateProceduralHeights } from './procgen.js';
+import { buildRoads } from './roads.js';
+import { glacierMask } from './glaciers.js';
 
 /**
  * Radii (m) around every base area (getHomes(map)): exactly flat inside VILLAGE_FLAT, blends to natural terrain
@@ -714,8 +716,8 @@ function designHameaux() {
   };
 }
 
-// procedural: seeded design (src/world/procgen.js); designs receive the (resolved) map definition
-const DESIGNS = { hill: designHill, valley: designValley, massif: designMassif, hameaux: designHameaux, procedural: designProcedural };
+// designs receive the map definition (the real-terrain maps have their own path: src/world/procgen.js + dem.js)
+const DESIGNS = { hill: designHill, valley: designValley, massif: designMassif, hameaux: designHameaux };
 /** dev tools only: raw macro height function of a map design (no warp, no detail, not calibrated) */
 export function _macroOf(map) {
   const design = (DESIGNS[map.terrain.shape] || designHill)(map);
@@ -729,6 +731,8 @@ export function _macroOf(map) {
  *   rock = rock-band face mask per vertex (0..1); Terrain combines it with the local slope (rockAt / isRock).
  */
 export function generateHeights(map) {
+  // real-terrain maps (resolved by procgen.resolveMap): a Copernicus DEM crop, bases placed on it
+  if (map.dem && map.proc) return generateProceduralHeights(map);
   const { n, cell } = gridFor(map);
   const V = n + 1;
   const noise = createSimplex(map.seed);
@@ -809,9 +813,22 @@ export function generateHeights(map) {
   }
   // 4. fill pits (priority flood from the map border and every village, tiny drain gradient)
   fillPits(out, n, cell, map);
+  // 5. roads (procedural map: valley road + switchbacks to the start base), cut / filled into the ground
+  const road = map.proc ? buildRoads(out, n, cell, map) : null;
+  // 6. glaciers (maps with `glaciers`): accumulation hollows high up + tongues; never on roads / villages
+  let glacier = null, moraine = null;
+  if (map.glaciers) {
+    const homes2 = getHomes(map);
+    const gm = glacierMask(out, n, cell, {
+      start: map.glaciers.start, top: map.glaciers.top, tongue: map.glaciers.tongue,
+      exclude: (x, z) => homes2.some((h) => Math.hypot(x - h.x, z - h.z) < VILLAGE_BLEND + 40),
+    });
+    glacier = gm.glacier; moraine = gm.moraine;
+    if (road) for (let i = 0; i < glacier.length; i++) if (road.mask[i]) { glacier[i] = 0; moraine[i] = 0; }
+  }
   let maxH = 0;
   for (let i = 0; i < out.length; i++) if (out[i] > maxH) maxH = out[i];
-  return { heights: out, n, cell, maxHeight: maxH, rock };
+  return { heights: out, n, cell, maxHeight: maxH, rock, road, glacier, moraine };
 }
 
 /** Priority-flood (Barnes 2014) with epsilon: removes closed depressions. */

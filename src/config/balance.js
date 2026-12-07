@@ -95,13 +95,17 @@ export const BUILDINGS = {
   summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
   rental:     { cost: 20000,  upkeep: 200,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
   school:     { cost: 35000,  upkeep: 450,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
+  // Arrival base (procedural map, near the road only: `road` = max distance in m from the road centre line). `base`:
+  // a home node for the sim like a village (arrivals, ways home); `arrivals` = arrival weight vs a village (1);
+  // `spaces` = parking bays (shown in the info).
+  parking:    { cost: 25000,  upkeep: 150,  w: 24, d: 16, stars: 0, base: true, arrivals: 0.8, spaces: 120, road: 45 },
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
   hotel:      { cost: 0, upkeep: 0, w: 20, d: 16, stars: 2, beds: 80,  investor: true, guestMood: 4 },
   palace:     { cost: 0, upkeep: 0, w: 26, d: 20, stars: 4, beds: 140, investor: true, guestMood: 8 },
 };
-export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school'];
+export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'parking']; // parking: maps with a road only
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
 // Connection rule (see docs/ARCHITECTURE.md "Amendment: connection rule"): skiers walk between any two network points
@@ -296,7 +300,7 @@ export const WEATHER = {
   NIGHT_COOLING: 5,            // nights are this much colder than the day (snowmaking runs at night)
   MACHINE_MELT_FACTOR: 0.6,    // machine snow (denser) melts slower once the natural snow under it is gone
   FORECAST_DAYS: 3,
-  VILLAGE_ALTITUDE: 1200,  // displayed altitude offset (terrain y=0 maps to this)
+  VILLAGE_ALTITUDE: 1200,  // displayed altitude of terrain y=0 on the hand-made maps (real-terrain maps: map.altBase; src/world/altitude.js)
 };
 
 export const MISSIONS = [

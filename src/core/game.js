@@ -22,6 +22,8 @@ import { ZonesTool } from '../input/tools/zonesTool.js';
 import { resolveMap } from '../world/procgen.js';
 import { ZoneSystem } from '../sim/zones.js';
 import { ZoneOverlay } from '../entities/zoneOverlay.js';
+import { RoadSystem } from '../entities/road.js';
+import { RockSystem } from '../entities/rocks.js';
 
 import { PisteSystem } from '../entities/pistes.js';
 import { LiftSystem } from '../entities/lifts.js';
@@ -38,19 +40,23 @@ import { AudioSystem } from '../audio/audio.js';
 import { UISystem } from '../ui/ui.js';
 import { liftReport, flowReport } from '../sim/liftReport.js';
 import { setSnowDatum } from '../sim/snow.js';
+import { setAltBase, mapAltBase } from '../world/altitude.js';
 
 /**
  * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
- * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, uiRoot?: HTMLElement}} opts
- *   seed: procedural map seed of a new game (src/world/procgen.js)
+ * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, site?: string, uiRoot?: HTMLElement}} opts
+ *   seed: "Vallée inconnue" seed of a new game; site: resort of a new "Stations des Alpes" game (src/world/procgen.js).
+ *   Real-terrain maps: the terrain asset must be preloaded (procgen.preloadMapTerrain, see main.js).
  */
 export function createGame(mapIdOrState, opts = {}) {
   const loaded = typeof mapIdOrState === 'object' && mapIdOrState !== null;
-  const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox, seed: opts.seed });
-  // the procedural map is resolved with the seed of the game (state.mapSeed): seed + seeded village
-  const map = resolveMap(getMap(state.mapId), state.mapSeed);
-  setSnowDatum(map.snowDatum || 0); // low valley below the climate reference (procedural map); 0 elsewhere
-  if (!map) throw new Error(`Unknown map "${state.mapId}"`);
+  const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox, seed: opts.seed, site: opts.site });
+  const base = getMap(state.mapId);
+  if (!base) throw new Error(`Unknown map "${state.mapId}"`);
+  // real-terrain maps are resolved with the game's seed / resort (state.mapSeed / state.mapSite): zone, villages, road
+  const map = resolveMap(base, { seed: state.mapSeed, site: state.mapSite });
+  setSnowDatum(map.snowDatum || 0); // low valley below the climate reference (real-terrain maps); 0 elsewhere
+  setAltBase(mapAltBase(map));      // displayed altitudes (real ones on the real-terrain maps)
   const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';
   const quality = { id: qid, ...QUALITY_PRESETS[qid] };
   const renderer = opts.renderer;
@@ -74,6 +80,8 @@ export function createGame(mapIdOrState, opts = {}) {
   game.terrain = new Terrain(game);
   game.zones = new ZoneSystem(game); // land ownership (maps with zones); installs the terrain tint hook
   game.trees = new Trees(game);
+  game.road = map.proc ? new RoadSystem(game) : null; // real-terrain maps: road + cars (src/entities/road.js)
+  game.rocks = map.rockSites ? new RockSystem(game) : null; // real-terrain maps: rock outcrop props (src/entities/rocks.js)
   game.scenery = new Scenery(game);
   game.cameraCtl = new CameraController(game);
   game.economy = new EconomySystem(game);
@@ -110,13 +118,15 @@ export function createGame(mapIdOrState, opts = {}) {
     game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.graph, game.skiers, game.simulation,
     game.audio, game.ui, game.tools,
   ];
+  if (game.road) initOrder.splice(initOrder.indexOf(game.decorations) + 1, 0, game.road);
+  if (game.rocks) initOrder.splice(initOrder.indexOf(game.decorations) + 1, 0, game.rocks);
   for (const s of initOrder) s.init?.();
   game.zones.init();
   game.zoneOverlay?.init();
   if (loaded) {
     // terrain & trees already replay state in init()
     for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.economy, game.weather,
-      game.objectives, game.graph, game.skiers, game.simulation, game.scenery, game.ui]) s.rebuildFromState?.();
+      game.objectives, game.graph, game.skiers, game.simulation, game.scenery, game.ui, game.road, game.rocks]) s?.rebuildFromState?.();
   }
 
   // ---- per-frame update. Entity systems expose tick() because update(id, patch) is their edit API.
@@ -139,6 +149,8 @@ export function createGame(mapIdOrState, opts = {}) {
     game.buildings.tick?.(dt, simDt);
     game.decorations.tick?.(dt, simDt);
     game.zoneOverlay?.tick(dt);
+    game.road?.tick(dt);
+    game.rocks?.tick();
     game.snowGuns.tick(dt, simDt);
     game.scenery.update(dt, simDt);
     game.cameraCtl.update(dt);
@@ -182,7 +194,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.dispose = () => {
     const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
-      game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), game.zones, game.trees, game.terrain];
+      game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), ...(game.road ? [game.road] : []), ...(game.rocks ? [game.rocks] : []), game.zones, game.trees, game.terrain];
     for (const s of order) {
       try { s.dispose?.(); } catch (e) { console.error('[game] dispose failed', e); }
     }

@@ -443,6 +443,8 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .pause-sub { text-align: center; color: var(--muted); font-weight: 800; font-size: 15px; margin-bottom: 10px; }
 .form-error { color: var(--bad); font-weight: 800; font-size: 15px; margin-top: 10px; }
 .credits p { margin: 0 0 10px; font-weight: 600; line-height: 1.5; }
+.credits p.credits-small { font-size: 12px; line-height: 1.4; }
+.menu-seed .site-select { width: auto; min-width: 150px; }
 
 /* main menu */
 .menu-snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

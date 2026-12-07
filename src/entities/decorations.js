@@ -173,6 +173,7 @@ export class DecorationSystem {
     res.affordable = g.state.sandbox || g.state.money >= def.cost;
     if (!g.terrain.isInside(x, z, EDGE_MARGIN)) { res.reason = 'outside'; return res; }
     if (g.zones && !g.zones.ownedAt(x, z)) { res.reason = 'land'; return res; } // land not bought yet (src/sim/zones.js)
+    if (g.road && g.road.hitsRect(x, z, 0, 0.8, 0.8, 0.5)) { res.reason = 'road'; return res; } // not on the road
     const pistes = g.pistes;
     if (pistes && typeof pistes.nearestPoint === 'function') {
       const np = pistes.nearestPoint(x, z, 60);

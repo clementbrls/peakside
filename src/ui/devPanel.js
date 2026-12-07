@@ -752,27 +752,30 @@ function exportSection(c) {
 function mapSection(c) {
   const { game, tools, say } = c, s = game.state;
   const map = getMap(s.mapId);
-  const kMap = kvLine(T('map.current')), kSeed = kvLine(T('map.seed')), kSize = kvLine(T('map.size'));
+  const kMap = kvLine(T('map.current')), kSeed = kvLine(T('map.seed')), kSize = kvLine(T('map.size')), kReal = kvLine(T('map.real'));
   const seedIn = numInput(s.mapSeed || tools.randomSeed(), { min: 1, max: 999999, cls: 'w6' });
   const cur = () => (tools.normalizeSeed(seedIn.value));
   // a new game loses the current one (no confirmation in sandbox)
-  const go = (mapId, seed) => {
-    const run = () => tools.newGame(mapId, seed);
+  const go = (mapId, seed, site) => {
+    const run = () => tools.newGame(mapId, seed, site);
     if (s.sandbox) run();
     else confirmModal(game.ui.root, { title: T('map.confirmTitle'), text: T('map.confirm'), okText: T('map.confirmOk'), danger: true, game, onOk: run });
   };
+  // famous resorts ("Stations des Alpes")
+  const siteSel = selectBox(tools.resortList().map((id) => ({ id, label: t(`map.stations.site.${id}`) })), s.mapSite || tools.resortList()[0], null);
   const stepSeed = (d) => { seedIn.value = tools.normalizeSeed((+seedIn.value || 1) + d); go('procedural', +seedIn.value); };
   const maps = tools.mapList();
   const sel = selectBox(maps.map((m) => ({ id: m.id, label: t(m.nameKey) })), s.mapId, null);
   const zonesOn = chk(T('map.zonesGrid'), false, (v) => tools.setZonesGrid(v));
   const node = el('div', {}, [
-    kMap.root, kSeed.root, kSize.root,
+    kMap.root, kSeed.root, kSize.root, kReal.root,
     el('div', { class: 'dv-sub', text: T('map.procedural') }),
     row(T('map.seed'), seedIn, btn(T('map.dice'), () => { seedIn.value = tools.randomSeed(); }, '', T('map.diceHint'))),
     group(
       btn(T('map.generate'), () => go('procedural', cur()), 'dv-primary'),
       btn(T('map.same'), () => go(s.mapId, s.mapSeed || cur()), '', T('map.sameHint')),
       btn('◀ −1', () => stepSeed(-1)), btn('+1 ▶', () => stepSeed(1))),
+    row(T('map.site'), siteSel, btn(T('map.go'), () => go('stations', null, siteSel.value))),
     el('div', { class: 'dv-sub', text: T('map.switch') }),
     row(T('map.pick'), sel, btn(T('map.go'), () => go(sel.value, tools.randomSeed()))),
     note(T('map.note')),
@@ -787,6 +790,8 @@ function mapSection(c) {
       kMap.set(`${map ? t(map.nameKey) : ''} (${s.mapId})`);
       kSeed.set(s.mapSeed != null ? String(s.mapSeed) : '-');
       kSize.set(`${game.map.size} m · ${Math.round(game.terrain.maxHeight)} m ↑${s.sandbox ? ' · sandbox' : ''}`);
+      const di = game.map.demInfo;
+      kReal.set(di ? `${di.file} · ${di.name || di.region} · ${di.lat.toFixed(3)}° N ${di.lon.toFixed(3)}° E · ${fmtAlt(0)} → ${fmtAlt(game.terrain.maxHeight)}${di.orient ? ` · orient ${di.orient}` : ''}` : '-');
     },
   };
 }

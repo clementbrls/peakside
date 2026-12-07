@@ -27,3 +27,8 @@ Every push to `main` builds the game and publishes `dist/` to the `gh-pages` bra
 - `docs/ARCHITECTURE.md`: code structure
 - `docs/FUN.md`: what makes the game fun, and the plan to get there
 - `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`)
+- `tools/dem/build.mjs`: builds the real-terrain assets (`public/terrain/`, `src/config/demZones.js`) from Copernicus DEM GLO-30 tiles; `tools/dem/sheet.mjs`: contact sheets of the placed maps
+
+## Credits
+
+Real relief of "Vallée inconnue" and "Stations des Alpes": produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.

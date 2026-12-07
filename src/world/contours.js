@@ -1,12 +1,12 @@
 // Contour lines (the 'alt' terrain overlay): drawn in the terrain material's fragment shader from the world height,
 // so they stay crisp at any zoom. Minor line every CONTOUR_MINOR m of real altitude, bold every CONTOUR_MAJOR m;
 // minor lines fade out when they would be closer than a few pixels; dead-flat ground (village plaza) gets no line.
-import { WEATHER } from '../config/balance.js';
+import { altUniform } from './altitude.js';
 
 export const CONTOUR_MINOR = 25;
 export const CONTOUR_MAJOR = 100;
-/** shared uniforms: uContour 0..1 (overlay on/off), uAltOffset = village altitude (world y 0) */
-const U = { uContour: { value: 0 }, uAltOffset: { value: WEATHER.VILLAGE_ALTITUDE } };
+/** shared uniforms: uContour 0..1 (overlay on/off), uAltOffset = real altitude of world y 0 (src/world/altitude.js) */
+const U = { uContour: { value: 0 }, uAltOffset: altUniform };
 
 /** show / hide the contour lines on every patched material */
 export function setContours(on) { U.uContour.value = on ? 1 : 0; }

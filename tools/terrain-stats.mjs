@@ -6,10 +6,10 @@ import { MAPS } from '../src/config/maps.js';
 import { buildWorld, terrainStats, printStats } from './terrain-lib.mjs';
 
 const only = process.argv[2];
-for (const map of MAPS) {
-  if (only && map.id !== only) continue;
+for (const map0 of MAPS) {
+  if (only && map0.id !== only) continue;
   const t0 = Date.now();
-  const { terrain, trees } = buildWorld(map);
+  const { terrain, trees, map } = buildWorld(map0); // real-terrain maps: resolved (default seed / resort)
   const ms = Date.now() - t0;
   console.log(printStats(terrainStats(map, terrain, trees)));
   console.log(`   (terrain + trees generated in ${ms} ms)\n`);

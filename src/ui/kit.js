@@ -2,7 +2,8 @@
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
 import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
-import { waitMinutes, WEATHER } from '../config/balance.js';
+import { waitMinutes } from '../config/balance.js';
+import { realAlt } from '../world/altitude.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
@@ -166,9 +167,9 @@ export function fmtSeconds(s) {
 }
 /** a lift wait (s-sim) as "≈ X min" in felt minutes: the single wait format used everywhere */
 export function fmtWait(s) { return t('ui.wait', { n: waitMinutes(s) }); }
-/** displayed altitude of a terrain height y (m above the lowest point): "1 650 m" (rounded to 5 m) */
+/** displayed altitude of a terrain height y (m above y = 0; real altitude, src/world/altitude.js): "1 650 m" (rounded to 5 m) */
 export function fmtAlt(y) {
-  return `${fmtNumber(Math.round((WEATHER.VILLAGE_ALTITUDE + (y || 0)) / 5) * 5)} m`;
+  return `${fmtNumber(Math.round(realAlt(y) / 5) * 5)} m`;
 }
 
 /** "1 850 → 1 420 m" (from -> to, same unit once) */

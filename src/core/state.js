@@ -1,7 +1,7 @@
 // GameState factory (plain serializable JSON). See docs/ARCHITECTURE.md.
 import { getMap, getHomes, SANDBOX } from '../config/maps.js';
 import { PRICES, REPUTATION, WEATHER, TIME } from '../config/balance.js';
-import { resolveMap, isProcedural, normalizeSeed, randomSeed } from '../world/procgen.js';
+import { resolveMap, isProcedural, isResortMap, normalizeSeed, normalizeSite, randomSeed } from '../world/procgen.js';
 import { initialZones } from '../sim/zoneRules.js';
 
 function nextWeather(today) {
@@ -40,14 +40,18 @@ export function dayLiftStats(state) {
 
 /**
  * @param {string} mapId
- * @param {{sandbox?: boolean, seed?: number}} [opts] seed: procedural map only (random when omitted)
+ * @param {{sandbox?: boolean, seed?: number, site?: string}} [opts] seed: procedural map only (random when omitted);
+ *   site: famous-resorts map only (resort id, src/config/demZones.js). The real terrain must be preloaded
+ *   (procgen.preloadMapTerrain, main.js).
  */
-export function createState(mapId, { sandbox = false, seed } = {}) {
+export function createState(mapId, { sandbox = false, seed, site } = {}) {
   const base = getMap(mapId);
   if (!base) throw new Error(`Unknown map: ${mapId}`);
   // procedural map: the seed is part of the state (same seed = same terrain on load), the village depends on it
   const mapSeed = isProcedural(base) ? normalizeSeed(seed ?? randomSeed()) : null;
-  const map = resolveMap(base, mapSeed);
+  // famous-resorts map: the resort is part of the state too
+  const mapSite = isResortMap(base) ? normalizeSite(site) : null;
+  const map = resolveMap(base, { seed: mapSeed, site: mapSite });
   // land ownership (maps with zones, not in sandbox): only the start tiles around the village are owned
   const zones = initialZones(map, sandbox);
   let nextId = 1;
@@ -97,6 +101,7 @@ export function createState(mapId, { sandbox = false, seed } = {}) {
     nextId,
     options: { nightReport: true },
     ...(mapSeed != null ? { mapSeed } : {}),
+    ...(mapSite != null ? { mapSite } : {}),
     ...(zones ? { zones } : {}),
   };
 }

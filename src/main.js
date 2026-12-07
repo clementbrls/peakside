@@ -11,6 +11,8 @@ import { createGame } from './core/game.js';
 import { t } from './core/i18n.js';
 import { el } from './ui/dom.js';
 import { showMainMenu, defaultQuality, QUALITY_KEY } from './ui/menu.js';
+import { getMap } from './config/maps.js';
+import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
 
 const app = document.getElementById('app');
 const uiRoot = document.getElementById('ui');
@@ -68,22 +70,41 @@ function openMenu() {
   });
 }
 
-function start(mapOrState, opts) {
+let startToken = 0;
+async function start(mapOrState, opts) {
   menu = null;
+  const token = ++startToken;
   const loading = el('div', { class: 'loading', text: t('ui.loading') });
   uiRoot.append(loading);
+  const loaded = typeof mapOrState === 'object' && mapOrState !== null;
+  const o = { ...(opts || {}) };
+  const t0 = performance.now();
+  try {
+    // real-terrain maps: fetch this game's terrain crop first (one ~80 KB file), the rest is synchronous
+    const base = getMap(loaded ? mapOrState.mapId : mapOrState);
+    if (!loaded && isProcedural(base) && o.seed == null) o.seed = randomSeed();
+    await preloadMapTerrain(base, loaded ? { seed: mapOrState.mapSeed, site: mapOrState.mapSite } : { seed: o.seed, site: o.site });
+  } catch (e) {
+    console.error(e);
+    loading.textContent = `${t('ui.terrainError')} (${e && e.message ? e.message : e})`;
+    loading.append(el('button', { class: 'btn', text: t('panel.back'), onclick: () => openMenu() }));
+    return;
+  }
+  if (token !== startToken) return;
+  const tFetch = performance.now() - t0;
   // let the "loading" frame paint before the (synchronous) world generation
   requestAnimationFrame(() => setTimeout(() => {
     try {
       renderer = createRenderer();
-      game = createGame(mapOrState, { renderer, quality, sandbox: opts?.sandbox, seed: opts?.seed, uiRoot });
+      game = createGame(mapOrState, { renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot });
+      game.loadTimes = { fetchMs: Math.round(tFetch), totalMs: Math.round(performance.now() - t0) };
       game.events.on('game:quit', () => openMenu());
       // pause menu -> Load / Import: tear the current game down and start the given saved state
       game.events.on('game:load', (st) => { if (st && typeof st === 'object') { destroyGame(); start(st, {}); } });
       window.__peakside = game; // handy for debugging in the console
-      // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed}})
+      // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed, site}})
       game.events.on('game:new', (p) => { if (p && p.mapId) { destroyGame(); start(p.mapId, p.opts || {}); } });
-      if (typeof mapOrState === 'object') game.events.emit('game:loaded');
+      if (loaded) game.events.emit('game:loaded');
       if (gestured) game.audio?.unlock?.();
       loading.remove();
       running = true;

@@ -5,7 +5,7 @@ import { icon, starIcon } from './icons.js';
 import { openModal, confirmModal, closeAllModals } from './kit.js';
 import { openSettings } from './settingsPanel.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
-import { isProcedural, normalizeSeed, randomSeed, SEED_MAX } from '../world/procgen.js';
+import { isProcedural, isResortMap, normalizeSeed, randomSeed, SEED_MAX, RESORT_IDS } from '../world/procgen.js';
 import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
 import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
@@ -65,7 +65,7 @@ export function buildSlotList(o) {
       : el('div', { class: 'slot-thumb empty', html: icon(info.exists ? 'piste' : 'building', 26) });
     const meta = info.exists
       ? el('div', { class: 'slot-meta' }, [
-        el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.mapSeed ? ` #${info.mapSeed}` : ''}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
+        el('div', { class: 'slot-sub', text: `${map ? t(map.nameKey) : info.mapId}${info.mapSeed ? ` #${info.mapSeed}` : ''}${info.mapSite ? ` · ${t(`map.stations.site.${info.mapSite}`)}` : ''}${info.sandbox ? ` · ${t('ui.menu.sandbox')}` : ''}` }),
         el('div', { class: 'slot-sub', text: `${t('panel.slot.when', { season: info.season, day: info.day })} · ${fmtMoney(info.money || 0)}` }),
         info.outdated
           ? el('div', { class: 'slot-sub dim', text: `${t('panel.slot.outdated')} · ${fmtDate(info.savedAt)}`, title: t('panel.slot.outdatedHint') })
@@ -118,6 +118,7 @@ export function showMainMenu(root, h) {
   let selected = MAPS[0].id;
   let sandbox = false;
   let seed = randomSeed(); // procedural map ("Vallée inconnue")
+  let site = RESORT_IDS[0]; // famous-resorts map ("Stations des Alpes")
   let error = '';
   let quality = h.quality;
   const wrap = el('div', { class: 'menu-root' });
@@ -132,7 +133,11 @@ export function showMainMenu(root, h) {
   wrap.append(card);
   root.append(wrap);
 
-  function start(mapId) { close(); h.onStart(mapId, { sandbox, ...(isProcedural(getMap(mapId)) ? { seed } : {}) }); }
+  function start(mapId) {
+    const m = getMap(mapId);
+    close();
+    h.onStart(mapId, { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}) });
+  }
   function cont(state) { if (state) { close(); h.onContinue?.(state); } }
 
   function logo() {
@@ -205,6 +210,18 @@ export function showMainMenu(root, h) {
         el('span', { class: 'dim', text: t('ui.menu.seedHint') }),
       ]));
     }
+    if (isResortMap(getMap(selected))) {
+      // famous resorts: one select (place names only), real relief, bare ski area
+      const sel = el('select', { class: 'seed-input site-select', 'aria-label': t('ui.menu.site') },
+        RESORT_IDS.map((id) => el('option', { value: id, text: t(`map.stations.site.${id}`), ...(id === site ? { selected: 'selected' } : {}) })));
+      sel.value = site;
+      sel.onchange = () => { site = sel.value; };
+      card.append(el('div', { class: 'menu-opts menu-seed' }, [
+        el('label', { text: t('ui.menu.site') }),
+        sel,
+        el('span', { class: 'dim', text: t('ui.menu.siteHint') }),
+      ]));
+    }
     const sb = el('input', { type: 'checkbox', id: 'sandbox-cb' });
     sb.checked = sandbox;
     sb.onchange = () => { sandbox = sb.checked; render(); };
@@ -235,6 +252,7 @@ export function showMainMenu(root, h) {
         el('p', { text: t('panel.credits.text1') }),
         el('p', { text: t('panel.credits.text2') }),
         el('p', { class: 'dim', text: t('panel.credits.text3') }),
+        el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
       ]),
       el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
     );

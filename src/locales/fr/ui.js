@@ -46,6 +46,7 @@ export default {
   'ui.menu.resume': 'Reprendre',
   'ui.menu.backToMenu': 'Retour au menu principal',
   'ui.loading': 'Chargement…',
+  'ui.terrainError': 'Impossible de charger le relief de cette carte',
   'ui.overlay.slope.tip': 'Afficher la pente du terrain (vert, bleu, rouge, noir) : utile pour tracer des pistes',
   'ui.overlay.snow.tip': 'Afficher l’épaisseur de neige sur la montagne : rouge = trop peu, bleu = excellent',
   'ui.legend.snow.title': 'Épaisseur de neige',
