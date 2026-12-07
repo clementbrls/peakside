@@ -9,14 +9,33 @@ import { WEATHER } from '../config/balance.js';
 
 export const BAND_M = WEATHER.SNOW_BAND_M;
 
-// Snow datum (m of terrain y): the altitude the climate refers to ("the village" for depth / temperature). 0 on the
-// hand-made maps (the village is the lowest point). Maps with a low valley under the ski area (procedural map:
-// map.snowDatum = plateau height) set it so the valley sits below the reference: warmer, less snowfall, thin or no
-// snow — only an access lift makes sense down there. Set once per game before the terrain is built (game.js).
-let DATUM = 0;
-/** @param {number} m terrain y of the climate reference (0 = lowest point) */
-export function setSnowDatum(m) { DATUM = Number.isFinite(m) && m > 0 ? m : 0; }
-export function snowDatum() { return DATUM; }
+// Climate reference. Hand-made maps: the snow datum (m of terrain y) is the altitude the climate refers to ("the
+// village" for depth / temperature), 0 = the village floor, gradients per 100 m of terrain y (WEATHER).
+// Real-terrain maps (map.climate {altBase, scale, ref, offset}, src/world/procgen.js): an Alpine climate on the REAL
+// altitude A = altBase + y x scale (+ offset: the Pyrenees are a bit warmer / drier, like a lower Alpine slope), with
+// its own calibration (WEATHER.REAL: start depth, temperature at REAL.REF_M, lapse rate, orographic snowfall, per real
+// 100 m); REF_Y = the start village (village depth / temperature shown). Set once per game before the terrain is
+// built (game.js, tools).
+let DATUM = 0, REAL = null, REF_Y = 0;
+/** @param {number} m terrain y of the climate reference (0 = lowest point); hand-made climate */
+export function setSnowDatum(m) { DATUM = Number.isFinite(m) && m > 0 ? m : 0; REAL = null; REF_Y = DATUM; }
+/**
+ * Climate of a (resolved) map: map.climate on the real-terrain maps, else map.snowDatum (hand-made).
+ * @param {object} map
+ */
+export function setSnowClimate(map) {
+  const c = map && map.climate;
+  if (c && Number.isFinite(c.altBase) && c.scale > 0) {
+    REAL = { base: c.altBase + (c.offset || 0), scale: c.scale };
+    REF_Y = Number.isFinite(c.ref) ? c.ref : 0;
+  } else setSnowDatum((map && map.snowDatum) || 0);
+}
+/** terrain y of the "village" the reported village depth / temperature refer to */
+export function snowDatum() { return REF_Y; }
+/** altitude above the climate reference (hand-made maps, terrain m) */
+function rel(y) { return DATUM > 0 ? y - DATUM : Math.max(0, y); }
+/** real-terrain maps: climate altitude (real m, Pyrenees offset included) of a terrain height */
+function realAlt(y) { return REAL.base + y * REAL.scale; }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
@@ -36,12 +55,13 @@ export function aspectShift(gx, gz) {
   if (!(s > 1e-4)) return 0;
   const steep = smooth(0.04, WEATHER.ASPECT_FULL_SLOPE, s);
   const south = -gz / s; // downhill towards +z = facing south (sunny)
-  return steep * (south > 0 ? -WEATHER.ASPECT_SOUTH_M * south : WEATHER.ASPECT_NORTH_M * -south);
+  return steep * (south > 0 ? -WEATHER.ASPECT_SOUTH_M * south : WEATHER.ASPECT_NORTH_M * -south); // terrain m
 }
 
 /** start-of-season natural depth (cm) at altitude y: thin at the village, deep up high */
 export function startDepthAt(y) {
-  const r = DATUM > 0 ? y - DATUM : Math.max(0, y); // below the datum (low valley): thinner, down to bare ground
+  if (REAL) { const R = WEATHER.REAL; return Math.max(0, R.START_CM + (R.START_PER_100M * (realAlt(y) - R.START_REF_M)) / 100); }
+  const r = rel(y); // below the datum (low valley): thinner, down to bare ground
   return Math.max(0, WEATHER.START_DEPTH_CM + (WEATHER.START_DEPTH_PER_100M * r) / 100);
 }
 
@@ -60,9 +80,10 @@ export function startBands(maxH) {
  */
 export function bandsFromVillage(villageCm, maxH) {
   const n = bandCount(maxH);
-  const v = Math.max(0, villageCm == null ? WEATHER.START_DEPTH_CM : villageCm);
+  const v = Math.max(0, villageCm == null ? startDepthAt(REF_Y) : villageCm);
   const out = new Array(n);
-  for (let b = 0; b < n; b++) out[b] = Math.round(Math.max(0, v + (WEATHER.START_DEPTH_PER_100M * (b * BAND_M - DATUM)) / 100) * 10) / 10;
+  const s0 = startDepthAt(REF_Y);
+  for (let b = 0; b < n; b++) out[b] = Math.round(Math.max(0, v + startDepthAt(b * BAND_M) - s0) * 10) / 10;
   return out;
 }
 
@@ -102,8 +123,8 @@ export function depthAtBands(bands, y) {
 export function naturalDepthAt(w, y) {
   const b = w && w.snowBands;
   if (b && b.length) return depthAtBands(b, y);
-  const v = w && w.villageDepthCm != null ? w.villageDepthCm : WEATHER.START_DEPTH_CM;
-  return Math.max(0, v + (WEATHER.START_DEPTH_PER_100M * (DATUM > 0 ? y - DATUM : Math.max(0, y))) / 100);
+  const v = w && w.villageDepthCm != null ? w.villageDepthCm : startDepthAt(REF_Y);
+  return Math.max(0, v + startDepthAt(y) - startDepthAt(REF_Y));
 }
 
 /** piste snow (cm) at altitude y: natural snow + what the resort added (machine snow, protective grooming) */
@@ -111,8 +132,9 @@ export function pisteDepthAt(w, p, y) {
   return naturalDepthAt(w, y) + Math.max(0, (p && p.snowExtra) || 0);
 }
 
-/** air temperature (°C) at altitude y for a village temperature */
+/** air temperature (°C) at altitude y for a village temperature (real-terrain maps: the one at WEATHER.REAL.REF_M) */
 export function tempAt(villageC, y) {
+  if (REAL) return villageC + (WEATHER.REAL.LAPSE_PER_100M * (realAlt(y) - WEATHER.REAL.REF_M)) / 100;
   return villageC + (WEATHER.LAPSE_PER_100M * (y - DATUM)) / 100;
 }
 
@@ -123,7 +145,8 @@ export function snowShare(tempC) {
 
 /** orographic factor: it snows more up high */
 export function snowfallFactor(y) {
-  return Math.max(0.3, 1 + (WEATHER.OROGRAPHIC_PER_100M * (DATUM > 0 ? y - DATUM : Math.max(0, y))) / 100);
+  if (REAL) return 1 + (WEATHER.REAL.OROGRAPHIC_PER_100M * Math.max(0, realAlt(y) - WEATHER.REAL.REF_M)) / 100; // valleys: as at REF_M
+  return Math.max(0.3, 1 + (WEATHER.OROGRAPHIC_PER_100M * rel(y)) / 100);
 }
 
 /** melt (cm) during a day at a temperature, for the weather of that day */
@@ -188,7 +211,8 @@ export function rollTemp(day, seasonDays, weatherId, prevAnom, rand) {
   const t01 = clamp((day - 1) / Math.max(1, seasonDays - 1), 0, 1);
   const anom = (prevAnom || 0) * WEATHER.TEMP_PERSIST + (rand() * 2 - 1) * WEATHER.TEMP_NOISE;
   const off = (WEATHER.TEMP_WEATHER && WEATHER.TEMP_WEATHER[weatherId]) || 0;
-  return { temp: Math.round((WEATHER.tempBase(t01) + anom + off) * 10) / 10, anom: Math.round(anom * 100) / 100 };
+  const base = REAL ? WEATHER.REAL.tempBase(t01) : WEATHER.tempBase(t01);
+  return { temp: Math.round((base + anom + off) * 10) / 10, anom: Math.round(anom * 100) / 100 };
 }
 
 // ------------------------------------------------------------------ visual helpers (shared thresholds)

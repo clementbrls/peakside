@@ -25,6 +25,7 @@ import { Celebrations, easeOutBack, POP_TIME } from './celebrations.js'; // F2 j
 // (profile constants — sampling step, clearance, tower heights, sag, ground-lift tolerances — live in liftProfile.js)
 const SEAT_W = 0.78;       // lateral spacing between seats (m)
 const MAP_MARGIN = 3;
+import { dispM } from '../world/altitude.js';
 const STATION_PISTE_R = 10;     // a piste may not come closer than this to a station (centre to centre)
 const CONNECT_R = 14;           // a piste end / lift station closer than this counts as an intentional connection
 // saturation warning: QUEUE.SAT_WAIT (estimated wait, s-sim) held for QUEUE.SAT_TIME s-sim (config/balance.js)
@@ -364,9 +365,9 @@ export class LiftSystem {
 
     if (!terr.isInside(a.x, a.z, MAP_MARGIN) || !terr.isInside(b.x, b.z, MAP_MARGIN)) fail('lift.reason.outside');
     if (!st.sandbox && def.stars > (st.stars || 0)) fail('lift.reason.stars', { n: def.stars });
-    if (res.length < def.minLen) fail('lift.reason.tooShort', { min: def.minLen });
-    if (res.length > def.maxLen) fail('lift.reason.tooLong', { max: def.maxLen, len: Math.round(res.length) });
-    else if (def.maxRise && Math.abs(res.rise) > def.maxRise) fail('lift.reason.tooHigh', { max: def.maxRise, h: Math.round(Math.abs(res.rise)) });
+    if (res.length < def.minLen) fail('lift.reason.tooShort', { min: dispM(def.minLen) });
+    if (res.length > def.maxLen) fail('lift.reason.tooLong', { max: dispM(def.maxLen), len: dispM(res.length) });
+    else if (def.maxRise && Math.abs(res.rise) > def.maxRise) fail('lift.reason.tooHigh', { max: dispM(def.maxRise), h: dispM(Math.abs(res.rise)) });
     if (res.rise < 1) fail('lift.reason.notUphill');
     else if (res.slope > def.maxSlope + 1e-6) {
       // suggest the first steeper-capable lift type (cable lifts only)
@@ -383,7 +384,11 @@ export class LiftSystem {
       res.pylons = this._worldPylons(prof, a.x, a.z);
       res.line = { ax: a.x, az: a.z, dx: prof.dx, dz: prof.dz, step: prof.step, n: prof.n, gy: prof.gy, cy: prof.cy, ground: prof.ground };
       if (!res.reasonKey && prof.err) {
-        fail(`lift.reason.${prof.err}`, prof.errParams || undefined);
+        // bumps / tower heights are lengths (displayed in real metres); the other params are percentages
+        const ep = prof.errParams && (prof.err === 'bumpy' || prof.err === 'terrain')
+          ? { ...prof.errParams, ...(prof.errParams.h != null ? { h: dispM(prof.errParams.h) } : {}), ...(prof.errParams.max != null ? { max: dispM(prof.errParams.max) } : {}) }
+          : prof.errParams;
+        fail(`lift.reason.${prof.err}`, ep || undefined);
         if (prof.errD >= 0) {
           const d = Math.min(prof.Lh, Math.max(0, prof.errD));
           const x = a.x + prof.dx * d, z = a.z + prof.dz * d;

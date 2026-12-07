@@ -1,8 +1,10 @@
-// Real-terrain maps (pure functions, Node-compatible): the relief is a 4.8 km crop of the Alps (Copernicus DEM
-// GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js), the game is placed on it here.
+// Real-terrain maps (pure functions, Node-compatible): the relief is a 9.6 km window of the Alps / Pyrenees (Copernicus DEM
+// GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js) played as a 2/3 scale model in a 6.4 km map
+// (horizontal AND vertical: slopes, piste classes and balance unchanged; the UI shows real metres, src/world/altitude.js);
+// the game is placed on it here.
 //  - "Vallée inconnue" (maps.js entry with `procedural: true`, dem: 'zones'): the seed (state.mapSeed) picks one of the
 //    pre-selected zones (src/config/demZones.js DEM_ZONES) and one of 8 orientations (4 quarter turns x mirror);
-//  - "Stations des Alpes" (dem: 'resorts'): state.mapSite picks a famous ski area (DEM_RESORTS, north up), bare: the
+//  - "Stations réelles" (dem: 'resorts'): state.mapSite picks a famous ski area (DEM_RESORTS, north up), bare: the
 //    start village sits at the resort's main base.
 // Same seed / site => same terrain, bit for bit, in every browser (the asset is integer data; the upsampling and
 // everything below use only + - * / sqrt and the helpers of src/world/detmath.js).
@@ -12,18 +14,21 @@
 //    follows the valley floor (least-cost path: side slope, climb and grades over ~10 % penalized), either to another
 //    edge (through valley) or up to the valley head (dead end); roads.js lays it on the ground (cut / fill <= 3 m);
 //  - BASE SITES (map.homes) are scored on the natural ground: gentle footprint, flat area around, no rock / ice,
-//    ski terrain around; the start base near the valley road (hairpin access road) and low enough that the snowless
-//    low ground stays small; 1-2 more bases apart from it (a ridge or a valley between). A resort's start base is its
-//    real main base. Each base is GRADED only locally and gently (fitted plane <= 3.5 %, blended over ~240 m);
+//    ski terrain around; the start base LOW in the domain (near the valley road, at the bottom of the ski slopes, most
+//    of the map above it) but above the real snow line (~1250 m); 1-2 more bases apart from it (a ridge or a valley
+//    between). A resort's start base is its real main base. Each base is GRADED only locally and gently (fitted plane
+//    <= 3.5 %, blended over ~240 m);
 //  - glaciers where real ones can be: above the current equilibrium line (~2950 m), gentle and concave, with tongues
 //    (src/world/glaciers.js); rock on the steep real faces (> ~40 deg) + rock outcrop props;
-//  - climate: snowDatum = start village - 15 m (the snow model stays relative to the start village, as on every map:
-//    balance); treeline from the REAL altitude (trees thin out toward ~2200 m, none above ~2300 m);
-//  - map.altBase = real altitude of y = 0 (displayed altitudes, src/world/altitude.js).
+//  - an Alpine climate on the REAL altitude (map.climate, src/sim/snow.js, WEATHER.REAL: calibrated on natural-snow
+//    statistics, ~45 cm at 1500 m on day 1, often bare at 1000 m, 0 degC isotherm ~1350 m mid-season; the Pyrenees
+//    ~120 m warmer); treeline from the real altitude too (trees thin out toward ~2200 m, ~2250 m in the Pyrenees);
+//  - map.altBase = real altitude of y = 0, map.displayScale = 1.5 real m per game m (displayed units).
 // The result is cached per crop + orientation (resolveMap and generateHeights both need it).
 import { mulberry32 } from '../core/rng.js';
 import { WEATHER } from '../config/balance.js';
 import { DEM_ZONES, DEM_RESORTS, DEM_GRID } from '../config/demZones.js';
+import { RESORT_ROADS } from '../config/resortRoads.js';
 import { demGrid, orientPoint, preloadDem } from './dem.js';
 import { buildRoads } from './roads.js';
 import { glacierMask } from './glaciers.js';
@@ -100,19 +105,22 @@ const FLAT_R = 48;          // = heightgen VILLAGE_FLAT: the village square
 const FOOT_R = 60;          // base footprint checked for slope
 const GRADE_R0 = 50, GRADE_R1 = 240; // grading: plane inside R0, blended to the natural ground by R1
 const GRADE_MAX = 0.035;    // grade of the fitted plane
-/** height under the climate reference where the season-start snow is 0 (snow.js startDepthAt) */
-const BARE_BELOW = (WEATHER.START_DEPTH_CM * 100) / WEATHER.START_DEPTH_PER_100M;
-const SNOWLESS_MAX = 0.12;  // share of the map allowed > 100 m below the start village (so also below the snow line)
-const VALLEY_MAX = 0.095;   // share of the map in the valley: road floor + more than 60 m below the start village
+const VILLAGE_MIN_ALT = 1250; // real altitude: the start village stays above the early-season snow line if it can
 const ELA = 2950;           // real altitude of the current glacier equilibrium line (Western Alps)
+const LAND_SNOW_REF_M = 1300; // real altitude of map.snowDatum: land below it (minus zones.snowMargin) is cheap
 /** real altitude where the forest ends (scattered trees ~100 m higher): drier inner Alps higher, Tyrol lower */
-const treeTop = (lat) => (lat >= 46.8 ? 2050 : lat >= 45.9 ? 2300 : 2200);
+const treeTop = (lat) => (lat < 44 ? 2250 : lat >= 46.8 ? 2050 : lat >= 45.9 ? 2300 : 2200); // < 44: Pyrenees
 
 const cache = new Map();
 
+/** model scale of a real-terrain map: game metres per real metre (6400 m map / 9600 m window = 2/3) */
+export function modelScale(map) {
+  return map.size / DEM_GRID.size;
+}
+
 /**
  * Terrain + game placement of a real-terrain map (cached).
- * @param {object} map entry with `dem` (size 4800, cell 12)
+ * @param {object} map entry with `dem` (size 6400, cell 16)
  * @param {object} src demSource(map, sel)
  */
 export function procTerrain(map, src) {
@@ -284,8 +292,8 @@ function alongSeg(H, V, cell, a, b) {
 }
 
 function place(map, src) {
-  const S = map.size;
-  const g = demGrid(src.file, src.orient);
+  const S = map.size, ms = modelScale(map);
+  const g = demGrid(src.file, src.orient, ms);
   const V = g.V, n = V - 1, N = V * V, cell = g.cell;
   if (Math.abs(n * cell - S) > 1e-6) throw new Error(`terrain ${src.file}: ${n * cell} m, map is ${S} m`);
   const H = g.H;
@@ -297,10 +305,19 @@ function place(map, src) {
   const rock = new Float32Array(N);
   for (let i = 0; i < N; i++) rock[i] = sm(0.75, 1.0, sl[i]);
   // glaciers: accumulation above the equilibrium line, gentle and hollow, tongues down the steepest descent
-  const gStart = (ELA - g.min) / Math.max(1, maxH0);
+  const gStart = ((ELA - g.min) * ms) / Math.max(1, maxH0);
   const gm = gStart < 1.02 ? glacierMask(H, n, cell, { start: gStart, tongue: 520 }) : { glacier: new Float32Array(N), moraine: new Float32Array(N) };
 
-  const { pts: road, deadEnd } = routeRoad(H, sl, V, cell, S);
+  // the valley road: a resort's REAL roads (OpenStreetMap, src/config/resortRoads.js: valley road + access to the
+  // village) when built, else the least-cost valley road
+  const osm = src.kind === 'resort' ? RESORT_ROADS[src.site] : null;
+  const pairs = (a) => {
+    const o = [];
+    for (let i = 0; i + 1 < a.length; i += 2) { const p = orientPoint(a[i] * ms, a[i + 1] * ms, src.orient, S); o.push([p.x, p.z]); }
+    return o;
+  };
+  const realRoad = osm && osm.valley.length >= 4 ? { valley: pairs(osm.valley), access: pairs(osm.access), deadEnd: !!osm.deadEnd } : null;
+  const { pts: road, deadEnd } = realRoad ? { pts: realRoad.valley, deadEnd: realRoad.deadEnd } : routeRoad(H, sl, V, cell, S);
   const roadY = (x, z) => {
     let best = Infinity, y = 0;
     for (const p of road) { const d = dhypot(p[0] - x, p[1] - z); if (d < best) { best = d; y = H[clamp(Math.round(p[1] / cell), 0, n) * V + clamp(Math.round(p[0] / cell), 0, n)]; } }
@@ -309,25 +326,6 @@ function place(map, src) {
   // height quantiles (snowless share)
   const sorted = Float64Array.from(H).sort();
   const q = (f) => sorted[Math.min(N - 1, Math.floor(f * (N - 1)))];
-  // valley share: the road's valley floor + everything more than 60 m below the start village stays under VALLEY_MAX
-  let yValley;
-  {
-    // the road's floor: vertices within 90 m of the road (stamped segment by segment)
-    const floor = new Uint8Array(N), R = 90, rc = Math.ceil(R / cell);
-    for (let k = 0; k < road.length - 1; k++) {
-      const P = [road[k], road[k + 1]];
-      const x0 = Math.max(0, Math.floor(Math.min(P[0][0], P[1][0]) / cell) - rc), x1 = Math.min(n, Math.ceil(Math.max(P[0][0], P[1][0]) / cell) + rc);
-      const z0 = Math.max(0, Math.floor(Math.min(P[0][1], P[1][1]) / cell) - rc), z1 = Math.min(n, Math.ceil(Math.max(P[0][1], P[1][1]) / cell) + rc);
-      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) if (polyDist(P, ix * cell, iz * cell) < R) floor[iz * V + ix] = 1;
-    }
-    const rest = [];
-    let nf = 0;
-    for (let i = 0; i < N; i++) { if (floor[i]) nf++; else rest.push(H[i]); }
-    rest.sort((x, y) => x - y);
-    const k = Math.floor(VALLEY_MAX * N) - nf;
-    yValley = k <= 0 ? -Infinity : rest[Math.min(rest.length - 1, k)] + 60;
-  }
-
   // --- candidate base sites
   const rf = Math.round(FOOT_R / cell), rr = Math.round(150 / cell), ra = Math.round(220 / cell);
   const margin = Math.ceil(420 / cell);
@@ -425,7 +423,7 @@ function place(map, src) {
   let start = null;
   if (src.village) {
     // famous resort: its real main base (the nearest workable site within ~450 m, strict sites preferred)
-    const v = orientPoint(src.village.x, src.village.z, src.orient, S);
+    const v = orientPoint(src.village.x * ms, src.village.z * ms, src.orient, S);
     let best = Infinity;
     for (const c of cands) {
       const d = dhypot(c.x - v.x, c.z - v.z);
@@ -440,15 +438,17 @@ function place(map, src) {
     if (start.dRoad === undefined) around(start);
     if (!kept.includes(start)) kept.unshift(start);
   } else {
-    const relax = [[SNOWLESS_MAX, 1700, 110, 25, 50, 1], [0.15, 2200, 90, 40, 90, 1], [0.15, 2200, 90, 40, 90, 0],
-      [0.2, 2800, 60, 80, 160, 0], [0.3, 4000, 30, 1e9, 1e9, 0], [1, 1e9, -1e9, 1e9, 1e9, 0]];
-    for (const [share, dMax, riseMin, overMax, descMax, strict] of relax) {
-      // hypsometry: at most `share` of the map more than 100 m below the start village (and so at most that much
-      // snowless: the snow line is BARE_BELOW + 15 m below it); the highest such shelf is preferred (in the ski area)
-      const yMax = Math.min(q(share) + 100, q(share) + BARE_BELOW + 15, share < 1 ? yValley : Infinity);
+    // LOW in the domain: at most `below` of the map lower than the village (unless the real snow line forces it
+    // higher: never under VILLAGE_MIN_ALT while a site above it qualifies), near the valley road, lots of vertical
+    // above; among those the lowest good site wins (the ski area rises from the village)
+    const yMin = ((VILLAGE_MIN_ALT - g.min) * ms), yLow = Math.max(yMin, q(0.04));
+    const relax = [[0.2, 1700, 15, 25, 50, 1], [0.3, 2200, 10, 40, 90, 1], [0.3, 2200, 10, 40, 90, 0],
+      [0.45, 2800, 0, 80, 160, 0], [0.6, 4000, -1e9, 1e9, 1e9, 0], [1, 1e9, -1e9, 1e9, 1e9, 0]];
+    for (const [below, dMax, riseMin, overMax, descMax, strict] of relax) {
+      const yMax = Math.max(q(below), yMin + 60);
       let best = -Infinity;
       for (const c of kept) {
-        if ((strict && !c.strict) || c.y > yMax || c.rise < riseMin || c.dRoad < 220 || c.dRoad > dMax) continue;
+        if ((strict && !c.strict) || c.y > yMax || (below < 1 && c.y < yMin) || c.rise < riseMin || c.dRoad < 150 || c.dRoad > dMax) continue;
         const cl = c.climb || (c.climb = climb(c));
         if (cl.over > overMax || cl.desc > descMax) continue;
         // ski potential: vertical available above within ~1.8 km
@@ -460,8 +460,8 @@ function place(map, src) {
           if (H[z * V + x] > top) top = H[z * V + x];
         }
         c.vert = top - c.y;
-        const sc = c.score + 0.012 * Math.min(900, c.vert) - 0.0025 * Math.abs(c.dRoad - 700) - 0.01 * Math.abs(c.rise - 250)
-          - 0.05 * cl.desc - 10 * cl.p90 - 0.03 * (yMax - c.y);
+        const sc = c.score + 0.012 * Math.min(900, c.vert) - 0.0025 * Math.abs(c.dRoad - 500) - 0.004 * Math.abs(c.rise - 80)
+          - 0.05 * cl.desc - 10 * cl.p90 - 0.03 * Math.max(0, c.y - yLow);
         if (sc > best) { best = sc; start = c; }
       }
       if (start) break;
@@ -524,7 +524,7 @@ function place(map, src) {
   for (let i = 0; i < N; i++) { if (H[i] < mn) mn = H[i]; }
   for (let i = 0; i < N; i++) { H[i] -= mn; if (H[i] > mx) mx = H[i]; }
   for (const b of bases) b.y = H[b.iz * V + b.ix];
-  const altBase = Math.round((g.min + mn) * 10) / 10; // real altitude of y = 0
+  const altBase = Math.round((g.min + mn / ms) * 10) / 10; // real altitude of y = 0
   const sY = bases[0].y;
   // glaciers never at a village
   const glacier = gm.glacier, moraine = gm.moraine;
@@ -539,7 +539,21 @@ function place(map, src) {
   }
   // access road: switchbacks from the valley road up to the lip (where the ground reaches the village height),
   // then along the shelf / valley floor to the start village
-  const lip = (start.climb || climb(start)).lip;
+  let lip = (start.climb || climb(start)).lip, accessPath = null;
+  if (realRoad) {
+    // the real access road up to the point nearest the start village (the game joins it to the village), or a short
+    // spur from the valley road when the village lies on it
+    const A = realRoad.access;
+    let k = -1, kd = Infinity;
+    for (let i = 0; i < A.length; i++) { const d = dhypot(A[i][0] - start.x, A[i][1] - start.z); if (d < kd) { kd = d; k = i; } }
+    if (k >= 1) accessPath = A.slice(0, k + 1);
+    else {
+      let J = road[0], jd = Infinity;
+      for (const p of road) { const d = dhypot(p[0] - start.x, p[1] - start.z); if (d < jd) { jd = d; J = p; } }
+      accessPath = [J];
+    }
+    lip = { x: accessPath[0][0], z: accessPath[0][1] };
+  }
   // datum (y = 0): the road end at the outlet
   const home = road[0];
   // uphill direction from the start village (highest ground within 1.5 km): the start land extends that way
@@ -552,14 +566,19 @@ function place(map, src) {
   }
   const heights = Float32Array.from(H);
   // treeline (fraction of the relief, src/world/trees.js): none ~100 m above the real tree limit, thinning below it
-  const treeline = clamp((treeTop(src.lat) - altBase) / mx + 0.08, -0.2, 1.2);
-  const rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, lip, mx);
+  const treeline = clamp(((treeTop(src.lat) - altBase) * ms) / mx + 0.08, -0.2, 1.2);
+  const accessLine = accessPath ? [...accessPath, [bases[0].x, bases[0].z]] : [[lip.x, lip.z], [bases[0].x, bases[0].z]];
+  const rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, accessLine, mx, Math.round(110 * (S / 4800) ** 2));
   return {
     heights, n, cell, rock, glacier, moraine, road, deadEnd, rockSites,
     bases: bases.map((b) => ({ x: Math.round(b.x), z: Math.round(b.z), y: b.y, ix: b.ix, iz: b.iz })),
-    access: { lip, base: { x: Math.round(start.x), z: Math.round(start.z) } }, up,
+    access: { lip, base: { x: Math.round(start.x), z: Math.round(start.z) }, ...(accessPath ? { path: accessPath } : {}) }, up,
+    osm: !!realRoad,
     home: { x: home[0], z: home[1] },
-    snowDatum: Math.max(1, Math.round(sY - 15)), treeline, maxHeight: mx, altBase,
+    // Alpine climate on the real altitude (src/sim/snow.js, WEATHER.REAL); the Pyrenees a bit warmer / drier
+    climate: { altBase, scale: 1 / ms, ref: sY, offset: src.lat < 44 ? WEATHER.REAL.PYRENEES_OFFSET_M : 0 },
+    snowDatum: Math.round((LAND_SNOW_REF_M - altBase) * ms * 10) / 10,
+    treeline, maxHeight: mx, altBase, scale: ms,
   };
 }
 
@@ -602,7 +621,7 @@ function fill(H, V, cell, bases) {
  * ~110 m apart; each cluster has 3-11 rocks of 1.2-6 m (a few up to 9 m).
  * @returns {{x: number, z: number, size: number, rot: number, seed: number}[]}
  */
-function placeRocks(H, V, cell, S, seed, glacier, road, bases, lip, mx) {
+function placeRocks(H, V, cell, S, seed, glacier, road, bases, access, mx, maxC) {
   const n = V - 1, N = V * V, r = mulberry32((seed * 2246822519 + 3266489917) >>> 0);
   const sl = slopes(H, V, cell);
   // convexity: height above the mean of a ~60 m ring (crests, shoulders, knolls > 0)
@@ -611,7 +630,6 @@ function placeRocks(H, V, cell, S, seed, glacier, road, bases, lip, mx) {
     const i = iz * V + ix;
     conv[i] = H[i] - 0.25 * (H[i - K] + H[i + K] + H[i - K * V] + H[i + K * V]);
   }
-  const access = [[lip.x, lip.z], [bases[0].x, bases[0].z]];
   const ok = (x, z, i) => {
     if (x < 30 || z < 30 || x > S - 30 || z > S - 30 || glacier[i] > 0.05) return false;
     for (const b of bases) if (dhypot(x - b.x, z - b.z) < 200) return false;
@@ -621,8 +639,8 @@ function placeRocks(H, V, cell, S, seed, glacier, road, bases, lip, mx) {
     const s = sl[i], hi = sm(0.55, 0.9, H[i] / mx);
     return sm(0.7, 1.05, s) * (0.6 + 0.4 * hi) + 0.6 * sm(3, 10, conv[i]) * (0.3 + 0.7 * hi) * sm(0.3, 0.6, s) + 0.2 * hi * sm(0.4, 0.7, s);
   };
-  const centres = [], sites = [], tries = 2600, minD = 110;
-  for (let k = 0; k < tries && centres.length < 110; k++) {
+  const centres = [], sites = [], tries = Math.round(24 * maxC), minD = 110;
+  for (let k = 0; k < tries && centres.length < maxC; k++) {
     const x = 30 + r() * (S - 60), z = 30 + r() * (S - 60);
     const i = clamp(Math.round(z / cell), 0, n) * V + clamp(Math.round(x / cell), 0, n);
     const sc = score(i);
@@ -647,8 +665,8 @@ function placeRocks(H, V, cell, S, seed, glacier, road, bases, lip, mx) {
 /**
  * The map definition actually played. For the real-terrain maps: a copy with the seed, map.home = the datum point
  * at the outlet of the valley road (y = 0, not a village), homes = the base areas (start first), startHome, startYaw
- * (the camera looks uphill), altBase (real altitude of y = 0), snowDatum (start village - 15 m: the climate
- * reference), treeline, glaciers, proc (road polyline, access), rockSites and demInfo (zone / resort metadata).
+ * (the camera looks uphill), altBase (real altitude of y = 0), displayScale (real m per game m), climate (real-altitude
+ * snow climate, src/sim/snow.js), treeline, glaciers, proc (road polyline, access), rockSites and demInfo.
  * Other maps are returned unchanged. Runs the placement (cached). The terrain asset must be preloaded
  * (preloadMapTerrain).
  * @param {object} map entry of MAPS
@@ -675,8 +693,10 @@ export function resolveMap(map, sel = {}) {
   const startYaw = Math.round(Math.atan2(-ux / ul, -uz / ul) * 100) / 100;
   return {
     ...map, zones, seed: src.seed, home: { x: P.home.x, z: P.home.z, rot: 0 }, homes, startHome: homes[0], startYaw,
-    altBase: P.altBase, snowDatum: P.snowDatum, treeline: P.treeline, glaciers: { generated: true },
-    proc: { road: P.road, access: P.access, deadEnd: P.deadEnd },
+    altBase: P.altBase, displayScale: 1 / P.scale, modelScale: P.scale,
+    climate: P.climate, snowDatum: P.snowDatum, // snowDatum: the snow-line reference of the land prices (zoneRules)
+    treeline: P.treeline, glaciers: { generated: true },
+    proc: { road: P.road, access: P.access, deadEnd: P.deadEnd, osm: P.osm }, // osm: real roads (resortRoads.js)
     rockSites: P.rockSites,
     road: P.road,
     ...(resort ? { site: src.site } : {}),

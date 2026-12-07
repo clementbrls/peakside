@@ -4,6 +4,7 @@ import { icon, starIcon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
+import { snowDatum } from '../sim/snow.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
@@ -194,7 +195,7 @@ export class Hud {
 
     const w = g.weather?.today || s.weather.today;
     this._set('wico', this.weatherIco, icon(WEATHER_ICON[w] || 'sunny', 20), true);
-    const temp = g.weather ? g.weather.temperature(0) : s.weather.tempBase;
+    const temp = g.weather ? g.weather.temperature(snowDatum()) : s.weather.tempBase; // at the (start) village
     this._set('temp', this.weatherVal, `${Math.round(temp)}\u00b0C`);
     // tooltip: weather + snow by altitude (village / summit)
     const village = Math.round(s.weather.villageDepthCm ?? 0);

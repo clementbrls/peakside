@@ -1,6 +1,6 @@
 // Main menu (title screen, new game, load, settings, credits) + the reusable save-slot list
 // used by the in-game pause menu. Owned by the UI agent.
-import { el, clear, fmtMoney } from './dom.js';
+import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { openModal, confirmModal, closeAllModals } from './kit.js';
 import { openSettings } from './settingsPanel.js';
@@ -9,6 +9,7 @@ import { isProcedural, isResortMap, normalizeSeed, randomSeed, SEED_MAX, RESORT_
 import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
 import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
+import { mapDisplayScale } from '../world/altitude.js';
 
 export { QUALITY_KEY };
 
@@ -118,7 +119,7 @@ export function showMainMenu(root, h) {
   let selected = MAPS[0].id;
   let sandbox = false;
   let seed = randomSeed(); // procedural map ("Vallée inconnue")
-  let site = RESORT_IDS[0]; // famous-resorts map ("Stations des Alpes")
+  let site = RESORT_IDS[0]; // famous-resorts map ("Stations réelles")
   let error = '';
   let quality = h.quality;
   const wrap = el('div', { class: 'menu-root' });
@@ -191,7 +192,7 @@ export function showMainMenu(root, h) {
         el('div', { class: 'map-name', text: t(map.nameKey) }),
         el('div', { class: 'map-desc', text: t(map.descKey) }),
         el('div', { class: 'map-meta' }, [
-          el('span', { text: `${map.size} m · ${t('ui.menu.market')} ${map.market}` }),
+          el('span', { text: `${fmtNumber(Math.round(map.size * mapDisplayScale(map)))} m · ${t('ui.menu.market')} ${map.market}` }), // real metres (real-terrain maps)
           el('span', { class: 'map-diff', title: t('panel.menu.difficulty') }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' }))),
         ]),
         el('div', { class: 'map-best', html: best > 0 ? Array.from({ length: 5 }, (_, i) => starIcon(i < best, 14)).join('') : `<span class="dim">${t('panel.menu.noStars')}</span>` }),
@@ -253,6 +254,7 @@ export function showMainMenu(root, h) {
         el('p', { text: t('panel.credits.text2') }),
         el('p', { class: 'dim', text: t('panel.credits.text3') }),
         el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
+        el('p', { class: 'dim credits-small', text: t('panel.credits.osm') }),
       ]),
       el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
     );

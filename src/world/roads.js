@@ -1,7 +1,9 @@
 // Roads of the real-terrain maps (pure, Node-compatible; called by heightgen.generateHeights on the final heights):
 //  - the VALLEY road along the low valley floor (map.proc.road, 2D, from procgen.js);
 //  - the ACCESS road: leaves the valley road, climbs the step in switchbacks (hairpins, grade <= ~11 %), reaches
-//    the lip of the start valley and follows its floor to the start base (map.proc.access).
+//    the lip of the start valley and follows its floor to the start base (map.proc.access);
+//  - "Stations réelles": both are the REAL roads when src/config/resortRoads.js has them (OpenStreetMap; the access
+//    path is given, map.proc.access.path), laid the same way.
 // The terrain is then cut / filled along both (flat road bed, banks blended over a few metres) and a per-vertex
 // mask marks the road corridor (no trees, no buildings).
 import { clamp } from '../core/rng.js';
@@ -113,6 +115,17 @@ function switchbacks(h, from, to, S, W, sense0) {
   return { pts, hairpins: hair };
 }
 
+/** hairpins of a path sampled every STEP m: the heading turns back (> ~150 deg) within ~64 m */
+function countHairpins(P) {
+  let c = 0;
+  for (let i = 1; i + 8 < P.length;) {
+    const ax = P[i][0] - P[i - 1][0], az = P[i][1] - P[i - 1][1], bx = P[i + 8][0] - P[i + 7][0], bz = P[i + 8][1] - P[i + 7][1];
+    const d = (ax * bx + az * bz) / ((dhypot(ax, az) * dhypot(bx, bz)) || 1);
+    if (d < -0.85) { c++; i += 8; } else i++;
+  }
+  return c;
+}
+
 /**
  * Heights along a path + its tunnels. The road lies on the ground: lightly smoothed and evened toward
  * PROFILE_GRADE, but never more than CUT m above or below it (where the ground is steeper than the grade cap the road
@@ -180,7 +193,9 @@ export function buildRoads(H, n, cell, map) {
     valley2.forEach((p, i) => { const d = dhypot(p[0] - L.access.lip.x, p[1] - L.access.lip.z); if (d < bd) { bd = d; j = i; } });
     const from = { x: valley2[j][0], z: valley2[j][1] };
     const W = 150 + ((map.seed * 7919) % 60);
-    const sb = switchbacks(h, from, L.access.lip, S, W, (map.seed & 1) ? 1 : -1);
+    // a real access road (OpenStreetMap, procgen.js: L.access.path) or computed switchbacks
+    const sb = L.access.path ? { pts: L.access.path, hairpins: countHairpins(resample(L.access.path, STEP)) }
+      : switchbacks(h, from, L.access.lip, S, W, (map.seed & 1) ? 1 : -1);
     hairpins = sb.hairpins;
     // then up the start valley floor to the base (straight segments toward the base, stop 34 m short: the village)
     const B = L.access.base, last = sb.pts[sb.pts.length - 1];
@@ -189,6 +204,7 @@ export function buildRoads(H, n, cell, map) {
     for (let s = STEP; s < dl - 34; s += STEP) tail.push([last[0] + ((B.x - last[0]) * s) / dl, last[1] + ((B.z - last[1]) * s) / dl]);
     access2 = resample([...sb.pts, ...tail], STEP);
     access2.junction = j;
+    if (access2.length < 2) access2 = null; // a real valley road through the village: no access road
   }
   const ap = access2 ? profile(h, access2) : null, accessY = ap ? ap.y : null;
   if (accessY) accessY[0] = Math.min(accessY[0] + CUT, Math.max(accessY[0] - CUT, valleyY[access2.junction]));

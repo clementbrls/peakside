@@ -12,10 +12,11 @@ import * as THREE from 'three';
 import { PISTE, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
-import { seg, fmtAlt, fmtAltRange } from '../../ui/kit.js';
+import { seg, fmtAlt, fmtAltRange, fmtMeters } from '../../ui/kit.js';
 import { DIFF_COLORS } from '../../entities/pistes.js';
 import { ensureUndo } from '../../core/undo.js';
 import { linkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
+import { dispM } from '../../world/altitude.js';
 
 const MAX_ROWS = 1400;      // preview ribbon capacity (rows of 2 m)
 const MAX_DOTS = 128;
@@ -250,9 +251,9 @@ export class PisteTool {
   _applyTexts() {
     if (!this._built) return;
     const edit = this.editId != null;
-    this.widthLabel.textContent = `${t('piste.width')} : ${this.width} m`;
-    [...this.widthSeg.children].forEach((b, i) => { b.textContent = t(`piste.width.${PRESETS[i]}`); b.title = `${PRESETS[i]} m`; });
-    this.ruleEl.textContent = t('piste.rule', { r: WALK_LINK_RADIUS, home: HOME_WALK_RADIUS });
+    this.widthLabel.textContent = `${t('piste.width')} : ${dispM(this.width)} m`;
+    [...this.widthSeg.children].forEach((b, i) => { b.textContent = t(`piste.width.${PRESETS[i]}`); b.title = `${dispM(PRESETS[i])} m`; });
+    this.ruleEl.textContent = t('piste.rule', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
     this._syncUndo();
     this.btnFinish.textContent = edit ? t('piste.apply') : t('piste.finish');
     this.btnCancel.textContent = t('piste.cancel');
@@ -277,7 +278,7 @@ export class PisteTool {
   _setWidth(w) {
     this.width = clamp(Math.round(w), PISTE.WIDTH_MIN, PISTE.WIDTH_MAX);
     this.widthSeg.setValue(this.width);
-    this.widthLabel.textContent = `${t('piste.width')} : ${this.width} m`;
+    this.widthLabel.textContent = `${t('piste.width')} : ${dispM(this.width)} m`;
     if (this.editId != null) this.dirty = true;
     this._refresh();
   }
@@ -709,16 +710,16 @@ export class PisteTool {
     if (!res) {
       if (cur && cur.kind) head = t(`piste.snap.${cur.kind}`);
       else head = edit ? t('piste.tool.editTitle') : t('piste.tip.start');
-      sub = t('piste.tip.width', { w: this.width });
+      sub = t('piste.tip.width', { w: dispM(this.width) });
       if (cur && g.terrain) sub += ` · ${fmtAlt(g.terrain.heightAt(cur.x, cur.z))}`;
     } else {
       dot = DIFF_COLORS[res.difficulty] || dot;
       head = t(`piste.diff.${res.difficulty}`);
       if (cur && cur.kind) head += ` · ${t(`piste.snap.${cur.kind}`)}`;
       const afford = g.economy.canAfford(res.cost);
-      main = `${Math.round(res.length)} m · ${edit ? `${t('piste.tip.costDelta')} ` : ''}${fmtMoney(res.cost)}`;
+      main = `${fmtMeters(res.length)} · ${edit ? `${t('piste.tip.costDelta')} ` : ''}${fmtMoney(res.cost)}`;
       this.tipMain.style.color = afford ? 'var(--text)' : 'var(--bad)';
-      const parts = [t('piste.tip.width', { w: this.width })];
+      const parts = [t('piste.tip.width', { w: dispM(this.width) })];
       const P = res.polyline;
       if (P && P.length >= 6) {
         let lo = Infinity, hi = -Infinity;

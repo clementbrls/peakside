@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { LIFTS, PISTE, BUILDINGS, WALK_MAX_RISE } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { fmtMoney } from '../ui/dom.js';
+import { dispM } from '../world/altitude.js';
 
 /** What "Montre-moi" does for each mission (anything else opens the station panel). */
 const SPEC = {
@@ -341,7 +342,7 @@ export class HintSystem {
     const s = {
       kind: 'piste', ok: true, points: (res.points || pts).map((p) => ({ x: p.x, z: p.z })), width: PISTE_W,
       difficulty: d, cost: res.cost, affordable, canBuild: affordable, canManual: true,
-      howKey: 'tutorial.how.piste', howParams: { color, len: Math.round(res.length) },
+      howKey: 'tutorial.how.piste', howParams: { color, len: dispM(res.length) },
       color: DIFF_HEX[d], path, ribbonWidth: PISTE_W,
       beacons: [{ x: first.x, z: first.z, r: 8, color: DIFF_HEX[d] }, { x: last.x, z: last.z, r: 8, color: GOOD }],
       labels: [{ x: first.x, z: first.z, text: t('tutorial.tag.pisteStart') }, { x: last.x, z: last.z, text: t('tutorial.tag.pisteEnd'), cls: 'ok' }],

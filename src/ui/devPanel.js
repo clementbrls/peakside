@@ -3,7 +3,7 @@
 // Layout: docked right under the HUD (draggable by its header, double-click = re-dock), collapsible sections, scrollable.
 // All game changes go through src/ui/dev/tools.js (real game APIs); this file is DOM only.
 import { el, clear, fmtNumber } from './dom.js';
-import { seg, slider, fmtAlt } from './kit.js';
+import { seg, slider, fmtAlt, fmtMeters } from './kit.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { QUALITY_PRESETS, WEATHER, TIME, LEVELS } from '../config/balance.js';
 import { setSettings } from '../core/save.js';
@@ -767,7 +767,7 @@ function mapSection(c) {
     if (s.sandbox) run();
     else confirmModal(game.ui.root, { title: T('map.confirmTitle'), text: T('map.confirm'), okText: T('map.confirmOk'), danger: true, game, onOk: run });
   };
-  // famous resorts ("Stations des Alpes")
+  // famous resorts ("Stations réelles")
   const siteSel = selectBox(tools.resortList().map((id) => ({ id, label: t(`map.stations.site.${id}`) })), s.mapSite || tools.resortList()[0], null);
   const stepSeed = (d) => { seedIn.value = tools.normalizeSeed((+seedIn.value || 1) + d); go('procedural', +seedIn.value); };
   const maps = tools.mapList();
@@ -795,7 +795,7 @@ function mapSection(c) {
     tick() {
       kMap.set(`${map ? t(map.nameKey) : ''} (${s.mapId})`);
       kSeed.set(s.mapSeed != null ? String(s.mapSeed) : '-');
-      kSize.set(`${game.map.size} m · ${Math.round(game.terrain.maxHeight)} m ↑${s.sandbox ? ' · sandbox' : ''}`);
+      kSize.set(`${game.map.size} m (${fmtMeters(game.map.size)}) · ${Math.round(game.terrain.maxHeight)} m ↑${s.sandbox ? ' · sandbox' : ''}`);
       const di = game.map.demInfo;
       kReal.set(di ? `${di.file} · ${di.name || di.region} · ${di.lat.toFixed(3)}° N ${di.lon.toFixed(3)}° E · ${fmtAlt(0)} → ${fmtAlt(game.terrain.maxHeight)}${di.orient ? ` · orient ${di.orient}` : ''}` : '-');
     },

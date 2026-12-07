@@ -14,6 +14,7 @@ const STATION_L = { carpet: 3, tbar: 4, chair2: 7, chair4: 9, chair6: 10, gondol
 import { t, onLangChange } from '../../core/i18n.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
 import { createUndoButton } from '../../core/undo.js';
+import { dispM } from '../../world/altitude.js';
 
 const COL_OK = 0x4fae7b, COL_BAD = 0xe0605e, COL_NEUTRAL = 0x6c8cff, COL_WARN = 0xf0a04a;
 // ghost station boxes: [length along line, height, width]
@@ -165,7 +166,7 @@ export class LiftTool {
       const cp = this.a || this._curPt;
       if (cp && g.terrain) rows.push(this._row(t('building.tip.altitude'), fmtAlt(g.terrain.heightAt(cp.x, cp.z))));
       rows.push(capacity);
-      rows.push(this._row(t('lift.tip.limits'), t('lift.tip.limitsVal', { len: def.maxLen, rise: def.maxRise })));
+      rows.push(this._row(t('lift.tip.limits'), t('lift.tip.limitsVal', { len: dispM(def.maxLen), rise: dispM(def.maxRise) })));
       const hov = g.networkMarkers?.hovered?.();
       if (hov && hov.needs) rows.push(this._note(t(hov.needs), false));
       rows.push(el('div', { style: { color: '#7b86a6', marginTop: '3px' }, text: t(this.editId != null ? 'lift.tool.movePick' : this.a ? 'lift.tool.pickTop' : 'lift.tool.pickBottom') }));
@@ -181,8 +182,8 @@ export class LiftTool {
         len = Math.max(r.length, Math.hypot(over.to.x - over.from.x, over.to.z - over.from.z, h1 - h0));
       }
       rows.push(this._row(t('building.tip.altitude'), fmtAltRange(ay, by)));
-      rows.push(this._row(t('lift.tip.length'), `${Math.round(len)} / ${def.maxLen} m`, near(len, def.maxLen)));
-      rows.push(this._row(t('lift.tip.rise'), `${rise >= 0 ? '+' : ''}${Math.round(rise)} / ${def.maxRise} m`, near(Math.abs(rise), def.maxRise)));
+      rows.push(this._row(t('lift.tip.length'), `${dispM(len)} / ${dispM(def.maxLen)} m`, near(len, def.maxLen)));
+      rows.push(this._row(t('lift.tip.rise'), `${rise >= 0 ? '+' : ''}${dispM(rise)} / ${dispM(def.maxRise)} m`, near(Math.abs(rise), def.maxRise)));
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / (def.speed * TRAVEL.LIFT_SPEED_SCALE))));
@@ -195,7 +196,7 @@ export class LiftTool {
       const lt = linkStatus(g, 'top', top.x, top.z, lopts);
       g.networkMarkers?.setPreviewLinks?.([lb.path, lt.path].filter(Boolean));
       rows.push(this._note(lb.text, lb.ok), this._note(lt.text, lt.ok));
-      if (clamped) rows.push(this._note(t('lift.tool.clamped', { max: def.maxLen, rise: def.maxRise }), false));
+      if (clamped) rows.push(this._note(t('lift.tool.clamped', { max: dispM(def.maxLen), rise: dispM(def.maxRise) }), false));
       if (!r.valid) {
         rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px', maxWidth: '300px', whiteSpace: 'normal' }, text: r.reason }));
         if (r.errAt) rows.push(el('div', { style: { color: '#7b86a6', fontSize: '12px', marginTop: '2px' }, text: t('lift.tool.problemHere') }));

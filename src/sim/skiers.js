@@ -481,7 +481,7 @@ export class SkierSystem {
       a.hunger += SKIER.HUNGER_RATE * this._hungerK * dt;
       const w = g.state.weather;
       let cold = SKIER.COLD_RATE * dt;
-      const temp = w.tempBase - 0.006 * a.y;
+      const temp = g.map.climate ? g.weather.temperature(a.y) : w.tempBase - 0.006 * a.y; // real-altitude climate on real-terrain maps
       if (temp <= -5) cold *= 1.5;
       if (w.today === 'sunny') cold *= 0.6;
       a.cold += cold;

@@ -10,6 +10,7 @@ import { fmtAlt } from '../../ui/kit.js';
 import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
 import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
+import { dispM } from '../../world/altitude.js';
 
 const STEP = Math.PI / 12; // 15 deg
 const TAU = Math.PI * 2;
@@ -211,7 +212,7 @@ export class BuildTool {
       this._altRow = this._row(t('building.tip.altitude'), '');
       rows.push(this._altRow);
       if (this._isDeco) {
-        rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${def.radius} m`));
+        rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${dispM(def.radius)} m`));
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));

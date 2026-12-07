@@ -5,7 +5,7 @@ import { el } from './dom.js';
 import { section, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t } from '../core/i18n.js';
 import { LIFTS, LIFT_ORDER } from '../config/balance.js';
-import { realAlt } from '../world/altitude.js';
+import { realAlt, dispLen, dispM } from '../world/altitude.js';
 
 const DIRS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -60,7 +60,7 @@ export function computeDomainStats(game) {
   return { total, byDiff, rose, altMin, altMax, longest, pistes, lifts, liftCount: s.lifts.length, liftLen, thr };
 }
 
-const km = (m) => `${(m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',')} km`;
+const km = (m0) => { const m = dispLen(m0); return `${(m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',')} km`; };
 const alt = (y) => `${Math.round(realAlt(y) / 10) * 10} m`;
 
 /** the exposure rose: 8 wedges, each stacked from the centre by difficulty (green -> black) */
@@ -146,7 +146,7 @@ export class DomainView {
     // --- altitude & lifts
     const rows = [
       [t('dom.altitude'), `${alt(st.altMin)} → ${alt(st.altMax)}`],
-      [t('dom.vertical'), `${Math.round(st.altMax - st.altMin)} m`],
+      [t('dom.vertical'), `${dispM(st.altMax - st.altMin)} m`],
     ];
     if (st.longest) rows.push([t('dom.longest'), `${st.longest.name || '—'} · ${km(st.longest.len)}`]);
     rows.push([t('dom.lifts'), t('dom.liftsVal', { n: st.liftCount, km: km(st.liftLen) })]);
