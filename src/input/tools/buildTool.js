@@ -213,6 +213,8 @@ export class BuildTool {
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));
+        if (def.patrollers) rows.push(this._row(t('patrol.card.patrollers'), String(def.patrollers)));
+        if (def.careBeds) rows.push(this._row(t('patrol.card.beds'), String(def.careBeds)));
         if (def.beds) rows.push(this._row(t('building.tip.beds'), String(def.beds)));
         else if (def.price) rows.push(this._row(t('building.tip.price'), fmtMoney(def.price)));
         if (def.mood || def.guestMood) rows.push(this._row(t('building.tip.mood'), `+${def.mood || def.guestMood}`));
