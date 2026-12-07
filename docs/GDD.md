@@ -87,9 +87,9 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 | Restaurant d'altitude | 110 k | 800 | 40 | 26 € | faim, +10, altitude ≥ 55 % | ★3 |
 | Location de ski | 20 k | 200 | 15 | 22 € | matériel (sinon −10 humeur) | 0 |
 | École de ski | 35 k | 450 | 20 | 45 € | débutants +10, réputation | ★1 |
-| Panneau de la station | 3 k | 0 | — | — | décor : grand panneau rouge au nom de la station | 0 |
+| Panneau de la station | 3 k | 0 | — | — | décor : grand panneau rouge au nom de la station | ★5 |
 
-**Panneau de la station** : purement décoratif, il affiche le nom de la station en lettres blanches sur les deux faces. Le nom est celui de la carte (sur « Stations des Alpes » : celui de la vraie station) tant que le joueur ne l'a pas changé ; on le renomme depuis le panneau d'info de n'importe quel panneau (tous affichent le même nom, vider le champ rend le nom par défaut). Pas de porte : il n'a jamais besoin d'être relié au réseau.
+**Panneau de la station** (débloqué à 5 étoiles, récompense de la station accomplie) : purement décoratif, il affiche le nom de la station en lettres blanches sur les deux faces. Le nom est celui de la carte (sur « Stations des Alpes » : celui de la vraie station) tant que le joueur ne l'a pas changé ; on le renomme depuis le panneau d'info de n'importe quel panneau (tous affichent le même nom, vider le champ rend le nom par défaut). Pas de porte : il n'a jamais besoin d'être relié au réseau.
 
 **Hébergements : construits par des investisseurs, pas par le joueur.** Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients) apparaissent tout seuls quand la station devient attractive. Ils ne coûtent rien au joueur (ni construction, ni entretien), ne sont pas démolissables (« Propriété d'investisseurs ») et il n'y a plus de bouton Hébergements dans la barre d'outils.
 
