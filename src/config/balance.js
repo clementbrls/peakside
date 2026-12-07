@@ -59,16 +59,16 @@ export const PISTE = {
   SKI_SPEED: [7, 11, 15, 19],
 };
 
-// ---- Travel time scale (designer knob, default 1 = original speeds). Multiplies the cable speed of every lift
+// ---- Travel time scale (designer knob; 2 = the tuned default, 1 = the original speeds, which gave ~1.3 laps per visitor instead of the ~2 the balance assumes). Multiplies the cable speed of every lift
 // (ride time = length / (speed x LIFT); the boarding interval stays LIFTS[type].interval, so the hourly capacity does
 // not change: faster cable = carriers further apart), the ski speed on pistes (PISTE.SKI_SPEED x SKI) and the walk
 // speed (SKIER.WALK_SPEED / STUCK_WALK_SPEED x WALK). Used for the animation AND every travel-time estimate (graph
 // edge costs, route tables, lift values, way-home deadlines, balance-sim lap model) so they always agree. Patience in
 // lines (QUEUE.FREE_RIDE) keeps using the unscaled ride. Mutable at runtime ONLY through game.setTravelScale().
 export const TRAVEL = {
-  LIFT_SPEED_SCALE: 1,
-  SKI_SPEED_SCALE: 1,
-  WALK_SPEED_SCALE: 1,
+  LIFT_SPEED_SCALE: 2,
+  SKI_SPEED_SCALE: 2,
+  WALK_SPEED_SCALE: 2,
 };
 
 // Lift types. interval = seconds between carriers, seats per carrier.
