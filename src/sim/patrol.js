@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILDINGS, PATROL, TRAVEL } from '../config/balance.js';
 import { buildSkierGeometry, SKIER_STATE } from './skiers.js';
+import { t } from '../core/i18n.js';
 
 const INF = 1e12;
 const P_IDLE = 0, P_OUT = 1, P_AID = 2, P_TOW = 3, P_HAND = 4, P_BACK = 5;
@@ -118,6 +119,7 @@ export class PatrolSystem {
     this.patrollers = this.patrollers.filter((p) => !p.orphan);
     for (const c of this.cares.values()) { c.used = 0; c.queue.length = 0; c.healed = 0; }
     for (const s of this.posts.values()) s.missions = 0;
+    for (const p of this.patrollers) p.missions = 0;
   }
 
   // ------------------------------------------------------------------ queries (UI)
@@ -130,6 +132,44 @@ export class PatrolSystem {
     return {
       post: s ? { patrollers: s.patrollers.length, busy: s.patrollers.filter((p) => p.state !== P_IDLE).length, missions: s.missions, reachable: s.fwd != null } : null,
       care: c ? { beds: c.beds, used: c.used, queue: c.queue.length, healed: c.healed, healMin: c.healMin, main: c.main } : null,
+    };
+  }
+
+  /** ray pick (select tool): nearest patroller to the ray, same tolerance as the skiers. {id, distance} | null */
+  pick(raycaster) {
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    let best = null, bs = 1;
+    for (const p of this.patrollers) {
+      if (p.dead) continue;
+      const px = p.x - o.x, py = p.y + 1.8 - o.y, pz = p.z - o.z;
+      const tt = px * d.x + py * d.y + pz * d.z;
+      if (tt < 0) continue;
+      const cx = px - d.x * tt, cy = py - d.y * tt, cz = pz - d.z * tt;
+      const sc = Math.sqrt(cx * cx + cy * cy + cz * cz) / Math.max(2.4, tt * 0.015);
+      if (sc < bs) { bs = sc; best = { id: p.id, distance: tt }; }
+    }
+    return best;
+  }
+
+  /**
+   * Info panel view of one patroller, or null when gone:
+   * {id, name, post, task (key suffix), casualtyId, casualtyName, care, etaS, missions, ride ('ski'|'motor'|'lift'|'foot'), x, y, z}
+   */
+  patrollerInfo(id) {
+    const p = this.patrollers.find((q) => q.id === id && !q.dead);
+    if (!p) return null;
+    const a = p.casualty;
+    let eta = 0;
+    if (p.state === P_OUT || p.state === P_TOW || p.state === P_BACK) {
+      for (let i = p.li; i < p.legs.length; i++) { const l = p.legs[i]; eta += (l.len - (i === p.li ? p.lu : 0)) / (l.v || 1); }
+    }
+    const moving = p.state === P_OUT || p.state === P_TOW || p.state === P_BACK;
+    return {
+      id: p.id, name: p.name, post: p.post, task: STATE_KEYS[p.state],
+      casualtyId: a && a.active ? a.id : -1, casualtyName: a && a.active ? a.name : '',
+      care: p.state === P_TOW || p.state === P_HAND ? p.care : 0, etaS: eta, missions: p.missions | 0,
+      ride: p.lift ? 'lift' : !moving ? 'foot' : p.motor ? 'motor' : 'ski',
+      x: p.x, y: p.y, z: p.z,
     };
   }
 
@@ -289,8 +329,9 @@ export class PatrolSystem {
   }
 
   _newPatroller(post) {
+    const names = t('skier.names').split('|').filter(Boolean);
     const p = {
-      id: this.nextId++, post: post.bid, state: P_IDLE, orphan: false, dead: false,
+      id: this.nextId++, post: post.bid, name: names.length ? names[(this.game.rng() * names.length) | 0] : '', missions: 0, state: P_IDLE, orphan: false, dead: false,
       x: 0, y: 0, z: 0, yaw: 0, kneel: 0, motor: false, lift: 0, legs: [], li: 0, lu: 0, ex: 0, ez: 0,
       casualty: null, att: null, care: 0, timer: 0, slot: this.patrollers.length,
     };
@@ -508,7 +549,7 @@ export class PatrolSystem {
       this._setPath(p, legs, a.x, a.z);
       p.state = P_OUT; p.casualty = a; p.att = att;
       sk.assignRescuer(a, p.id);
-      post.missions++;
+      post.missions++; p.missions++;
       this.game.events.emit('patrol:dispatch', { patrollerId: p.id, skierId: a.id, eta: bt });
       this.game.events.emit('sfx', { name: 'whistle' });
     }

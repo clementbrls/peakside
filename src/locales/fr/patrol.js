@@ -71,4 +71,16 @@ export default {
   'panel.advice.patrolNone': 'Des blessés restent sans secours ({n} redescendus seuls) : construisez un poste de secours près de {name}.',
   'panel.advice.patrolFar': 'Les secours sont trop lents autour de {name} : ajoutez un poste plus près (voir le calque Secours).',
   'panel.advice.patrolNoCenter': 'Pas de centre de secours : l’accueil soigne lentement les blessés, avec peu de lits.',
+  // panneau d'un pisteur
+  'patrol.pv.title': 'Pisteur-secouriste', 'patrol.pv.titleNamed': 'Pisteur {name}',
+  'patrol.pv.note': 'Les pisteurs partent d’eux-mêmes quand un skieur se blesse.',
+  'patrol.pv.base': 'Base', 'patrol.pv.task': 'Mission', 'patrol.pv.ride': 'Sur', 'patrol.pv.missions': 'Interventions du jour',
+  'patrol.pv.showBase': 'Voir la base', 'patrol.pv.showInjured': 'Voir le blessé',
+  'patrol.task.idle': 'Prêt à la base',
+  'patrol.task.toCasualty': 'Rejoint {name} (~{min} min)',
+  'patrol.task.firstAid': 'Premiers soins pour {name}',
+  'patrol.task.towing': 'Emmène {name} à : {care} (~{min} min)',
+  'patrol.task.handOver': 'Confie {name} à : {care}',
+  'patrol.task.back': 'Rentre à la base (~{min} min)',
+  'patrol.ride.ski': 'Skis', 'patrol.ride.motor': 'Motoneige', 'patrol.ride.lift': 'Remontée', 'patrol.ride.foot': 'À pied',
 };
