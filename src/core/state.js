@@ -39,6 +39,17 @@ export function dayLiftStats(state) {
 }
 
 /**
+ * Ski patrol statistics of the current day (src/sim/patrol.js, injuries in src/sim/skiers.js), created lazily:
+ * injuries, rescued (picked up by a patroller), respSum (s-sim from injury to pick-up, summed over rescues), limped
+ * (limped down alone: no patrol came), healed, byPiste {pisteId: injuries}, slowByPiste {pisteId: limped or slow rescues}.
+ * @param {object} state
+ */
+export function dayPatrolStats(state) {
+  const today = state.stats.today;
+  return today.patrol || (today.patrol = { injuries: 0, rescued: 0, respSum: 0, limped: 0, healed: 0, byPiste: {}, slowByPiste: {} });
+}
+
+/**
  * @param {string} mapId
  * @param {{sandbox?: boolean, seed?: number}} [opts] seed: procedural map only (random when omitted)
  */
