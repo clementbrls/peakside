@@ -2,9 +2,10 @@
 // length / distance / height difference.
 // - map.altBase (resolved map) is the real altitude of y = 0: the measured minimum of the window on the real-terrain
 //   maps (src/world/procgen.js), WEATHER.VILLAGE_ALTITUDE on the hand-made maps.
-// - map.displayScale = real metres per game metre: the real-terrain maps are a model at 2/3 scale (9.6 km of real
-//   terrain in a 6.4 km map, horizontal AND vertical, slopes unchanged), so the UI "lies" in real metres (x 1.5):
-//   altitudes, rises, lengths, km of pistes, walking distances, widths, contour intervals. 1 on the hand-made maps.
+// - map.displayScale = real metres per game metre: every map is a model at 3/4 scale (real-terrain maps: 9.6 km of
+//   real terrain in a 7.2 km map, horizontal AND vertical, slopes unchanged), so the UI "lies" in real metres (x 4/3):
+//   altitudes, rises, lengths, km of pistes, walking distances, widths, contour intervals. The hand-made maps use the
+//   same 4/3 (src/config/maps.js MODEL_DISPLAY) so their vertical drops read like a real resort's.
 //   Ratios (slopes %, degrees) are unchanged; the simulation, costs (per game metre) and objectives stay in game
 //   metres, only their display goes through here.
 // game.js sets both once per game (setDisplay); fmtAlt / fmtMeters / fmtKm (src/ui/kit.js), the contour overlay, the

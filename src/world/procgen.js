@@ -1,5 +1,5 @@
 // Real-terrain maps (pure functions, Node-compatible): the relief is a 9.6 km window of the Alps / Pyrenees (Copernicus DEM
-// GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js) played as a 2/3 scale model in a 6.4 km map
+// GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js) played as a 3/4 scale model in a 7.2 km map
 // (horizontal AND vertical: slopes, piste classes and balance unchanged; the UI shows real metres, src/world/altitude.js);
 // the game is placed on it here.
 //  - "Vallée inconnue" (maps.js entry with `procedural: true`, dem: 'zones'): the seed (state.mapSeed) picks one of the
@@ -23,7 +23,7 @@
 //  - an Alpine climate on the REAL altitude (map.climate, src/sim/snow.js, WEATHER.REAL: calibrated on natural-snow
 //    statistics, ~45 cm at 1500 m on day 1, often bare at 1000 m, 0 degC isotherm ~1350 m mid-season; the Pyrenees
 //    ~120 m warmer); treeline from the real altitude too (trees thin out toward ~2200 m, ~2250 m in the Pyrenees);
-//  - map.altBase = real altitude of y = 0, map.displayScale = 1.5 real m per game m (displayed units).
+//  - map.altBase = real altitude of y = 0, map.displayScale = 4/3 real m per game m (displayed units).
 // The result is cached per crop + orientation (resolveMap and generateHeights both need it).
 import { mulberry32 } from '../core/rng.js';
 import { WEATHER } from '../config/balance.js';
@@ -113,14 +113,14 @@ const treeTop = (lat) => (lat < 44 ? 2250 : lat >= 46.8 ? 2050 : lat >= 45.9 ? 2
 
 const cache = new Map();
 
-/** model scale of a real-terrain map: game metres per real metre (6400 m map / 9600 m window = 2/3) */
+/** model scale of a real-terrain map: game metres per real metre (7200 m map / 9600 m window = 3/4) */
 export function modelScale(map) {
   return map.size / DEM_GRID.size;
 }
 
 /**
  * Terrain + game placement of a real-terrain map (cached).
- * @param {object} map entry with `dem` (size 6400, cell 16)
+ * @param {object} map entry with `dem` (size 7200, cell 18)
  * @param {object} src demSource(map, sel)
  */
 export function procTerrain(map, src) {
