@@ -77,7 +77,7 @@ export default {
   'deco.desc.snowman': 'Always smiling (almost).',
   'deco.desc.igloo': 'Kids love it.',
   'deco.desc.flags': 'A string of colourful flags.',
-  'deco.desc.sign': 'A big red board with the name of your resort, as at every good resort. Rename the resort from its panel.',
+  'deco.desc.sign': 'Your resort name in giant 3D letters, as at every good resort: the perfect photo spot. Click it to rename the resort.',
 
   'deco.tip.mood': 'Mood',
   'deco.tip.radius': 'Radius',

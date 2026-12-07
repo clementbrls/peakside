@@ -125,7 +125,7 @@ export class BuildTool {
     grp.name = 'build-ghost';
     const mk = (opts) => { const m = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.62, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissiveIntensity: 0.35, ...opts }); this._ghostMats.push(m); return m; };
     if (this._isDeco) {
-      const model = getDecorationModel(this.type);
+      const model = g.decorations?.modelOf ? g.decorations.modelOf(this.type) : getDecorationModel(this.type); // resort sign: its letters
       grp.add(new THREE.Mesh(model.body, mk({ vertexColors: true })));
       if (model.bulb) grp.add(new THREE.Mesh(model.bulb, mk({})));
     } else {

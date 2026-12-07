@@ -179,28 +179,72 @@ export function doorLocal(type) {
 }
 
 /**
- * Resort sign (DECORATIONS.sign): where the name panels go (src/entities/decorations.js draws the name on a canvas
- * texture, one plane on each face of the board). Local metres: w x h, centred at (0, y), at z = ±z.
+ * Resort sign (DECORATIONS.sign): "#NAME" in big 3D block letters (blue #, red letters) on a low metal plinth. The
+ * name is drawn with the game font on a canvas, then the inked pixels are merged into boxes (rows -> runs -> runs
+ * stacked over identical rows), so any name, accents included, gets solid letters. Width follows the name (capped).
+ * The model depends on the name: src/entities/decorations.js keeps one for the current resort name.
+ * @returns {{body: THREE.BufferGeometry, bulb: null, height: number, radius: number, width: number, depth: number, tris: number}}
  */
-export const SIGN_FACE = { w: 8.2, h: 2.4, y: 2.8, z: 0.13 };
-/** board colour (the name texture uses the same red) */
-export const SIGN_RED = '#c8343a';
-
-/** both name panels of a resort sign in one geometry (front facing +z, back facing -z; uv 0..1 on each) */
-export function signFaceGeometry() {
-  const F = SIGN_FACE, x = F.w / 2, y0 = F.y - F.h / 2, y1 = F.y + F.h / 2, z = F.z;
-  // front: left -> right along +x; back: left -> right along -x (read from behind)
-  const pos = [-x, y0, z, x, y0, z, x, y1, z, -x, y1, z, x, y0, -z, -x, y0, -z, -x, y1, -z, x, y1, -z];
-  const nrm = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1];
-  const uv = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-  g.computeBoundingSphere();
-  return g;
+export function buildSignModel(name) {
+  const text = String(name || '').toLocaleUpperCase();
+  const FONT = '900 64px Nunito, "Segoe UI", sans-serif';
+  const c = document.createElement('canvas');
+  let ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = FONT;
+  const hashW = ctx.measureText('#').width, nameW = ctx.measureText(text).width, gap = 8, pad = 6;
+  const capPx = ctx.measureText('H').actualBoundingBoxAscent || 46;
+  c.width = Math.ceil(pad * 2 + hashW + gap + nameW);
+  c.height = 110;
+  ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = FONT;
+  ctx.textBaseline = 'alphabetic';
+  const base = 82;
+  ctx.fillStyle = '#0000ff'; ctx.fillText('#', pad, base);
+  ctx.fillStyle = '#ff0000'; ctx.fillText(text, pad + hashW + gap, base);
+  const W = c.width, H = c.height, px = ctx.getImageData(0, 0, W, H).data;
+  const colAt = (x, y) => { const i = (y * W + x) * 4; return px[i + 3] < 128 ? 0 : px[i + 2] > px[i] ? 1 : 2; };   // 0 none, 1 #, 2 letter
+  let minX = W, maxX = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (colAt(x, y)) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+  const b = new Builder();
+  const PLINTH_H = 0.45, DEPTH = 0.55, PD = 1.1;
+  let s = SIGN_LETTER_H / capPx;
+  if (maxX >= minX && (maxX - minX + 1) * s > SIGN_MAX_W) s = SIGN_MAX_W / (maxX - minX + 1);
+  const cx = (minX + maxX + 1) / 2;
+  const cols = [null, SIGN_COLORS.hash, SIGN_COLORS.letters];
+  // runs per row, stacked while the same run continues on the next row
+  let open = new Map();
+  const flush = (r, yEnd) => b.box((r.x0 - cx) * s, PLINTH_H + (base - yEnd) * s, -DEPTH / 2, (r.x1 - cx) * s, PLINTH_H + (base - r.y0) * s, DEPTH / 2, cols[r.c]);
+  for (let y = 0; y <= H; y++) {
+    const next = new Map();
+    if (y < H) {
+      let x = 0;
+      while (x < W) {
+        const k = colAt(x, y);
+        if (!k) { x++; continue; }
+        let x1 = x + 1;
+        while (x1 < W && colAt(x1, y) === k) x1++;
+        const key = x * 100000 + x1 * 4 + k;
+        next.set(key, open.get(key) || { x0: x, x1, y0: y, c: k });
+        open.delete(key);
+        x = x1;
+      }
+    }
+    for (const r of open.values()) flush(r, y);
+    open = next;
+  }
+  const width = maxX >= minX ? (maxX - minX + 1) * s : 4;
+  // plinth: brushed metal, with a skirt into the ground (slopes)
+  const pw = width / 2 + SIGN_PLINTH_MARGIN;
+  b.box(-pw, -1, -PD, pw, PLINTH_H, PD, SIGN_COLORS.plinth, SIGN_COLORS.plinthTop);
+  b.box(-pw - 0.02, PLINTH_H - 0.12, -PD - 0.02, pw + 0.02, PLINTH_H - 0.04, PD + 0.02, SIGN_COLORS.trim);
+  return { body: b.build(true), bulb: null, height: PLINTH_H + SIGN_LETTER_H * 1.15, radius: pw, width: pw * 2, depth: PD * 2, tris: b.triCount };
 }
+export const SIGN_LETTER_H = 2.6;   // m, height of the capitals
+export const SIGN_MAX_W = 18;       // m, longest row of letters (longer names get smaller letters)
+const SIGN_PLINTH_MARGIN = 0.6;     // m, plinth beyond the letters on each side
+/** m, the widest a resort sign can be (placement checks use it, so a rename never makes a sign overlap anything) */
+export const SIGN_MAX_FOOTPRINT = SIGN_MAX_W + 2 * SIGN_PLINTH_MARGIN;
+const SIGN_COLORS = { hash: '#3a5fd0', letters: '#f2503f', plinth: '#b9bfcc', plinthTop: '#d6dae3', trim: '#8a90a4' };
 
 const MODELS = {
   home(b, w) {
@@ -474,20 +518,6 @@ const MODELS = {
 
 // ---------------------------------------------------------------------------------------------- decorations
 const DECOS = {
-  sign(b) {
-    const F = SIGN_FACE, x1 = F.w / 2 + 0.05, y0 = F.y - F.h / 2 - 0.05, y1 = F.y + F.h / 2 + 0.05;
-    // two posts on stone footings beside the red board, a small snowy roof on top (its eaves stay above the board)
-    const px = x1 + 0.18;
-    for (const x of [-px, px]) {
-      b.box(x - 0.32, 0, -0.32, x + 0.32, 0.35, 0.32, P.stone);
-      b.box(x - 0.18, 0.35, -0.18, x + 0.18, y1 + 0.3, 0.18, P.woodDark);
-    }
-    b.box(-x1, y0, -F.z + 0.01, x1, y1, F.z - 0.01, SIGN_RED);
-    b.box(-px - 0.2, y1, -0.2, px + 0.2, y1 + 0.3, 0.2, P.woodDark);
-    b.gable(-px - 0.2, px + 0.2, -0.2, 0.2, y1 + 0.3, 0.35, P.roofDark, { ou: 0.1, ov: 0.12, endCol: P.woodDark });
-    return { height: y1 + 0.7, radius: 8 };
-  },
-
   fir(b) {
     b.cyl(0, 0, 0, 0.3, 1.3, P.trunk, 5);
     const lo = new THREE.Color(P.firDark), tip = new THREE.Color(P.firTip);
