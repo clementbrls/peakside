@@ -36,4 +36,17 @@ export default {
   // night report
   'patrol.report.line': 'Ski patrol: {n} injured, {rescued} rescued (average {wait} min).',
   'patrol.report.limped': '{n} injured skiers limped down alone: no patrol came.',
+  // piste info panel (prevention)
+  'patrol.piste.safety': 'Safety',
+  'patrol.piste.injuredToday': 'Injured today',
+  'patrol.piste.level.good': 'Good',
+  'patrol.piste.level.average': 'Average',
+  'patrol.piste.level.risky': 'Risky',
+  'patrol.piste.cause.snow': 'Poor snow makes falls more likely: groom it or make snow.',
+  'patrol.piste.cause.groom': 'Ungroomed snow causes more falls.',
+  'patrol.piste.cause.hard': 'Too hard for many skiers: expect falls. Safety nets help.',
+  'patrol.piste.cause.storm': 'The storm makes every piste more dangerous today.',
+  'patrol.piste.cause.crowd': 'Crowded piste: collisions are more likely.',
+  'patrol.piste.nets': 'Safety nets',
+  'patrol.piste.netsCost': 'Install {cost} · then {run} / night · halves injuries',
 };

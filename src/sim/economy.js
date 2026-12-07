@@ -7,7 +7,7 @@ import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './dem
 import { pisteAreaEstimate } from './weather.js';
 import { Investors } from './investors.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL } = balance;
 
 /** Revenue categories (GameState.stats.today.revenue). */
 export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
@@ -268,6 +268,14 @@ export class EconomySystem {
       if (b.open !== false && def.reputationBonus > schoolBonus) schoolBonus = def.reputationBonus;
     }
     this._charge(Math.round(blds), 'buildingUpkeep');
+    // ski patrol safety nets: maintenance booked with grooming (piste maintenance)
+    let nets = 0;
+    for (const p of s.pistes) {
+      if (!p.safetyNets) continue;
+      const rt = g.pistes?.getRuntime?.(p.id);
+      nets += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+    }
+    if (nets > 0) this._charge(Math.round(nets), 'grooming');
 
     // --- grooming & snowmaking (surfaces computed by weather.night(); fallback: estimate from state)
     const wn = g.weather && g.weather.lastNight;
