@@ -594,6 +594,8 @@ export class Terrain {
           _c.lerp(t, 0.68);
         } else if (mode === 'alt') {
           _c.lerp(C_ALT_PAPER, 0.3); // lighter, map-like ground so the contour lines read
+        } else if (mode === 'patrol') {
+          _c.lerp(C_ALT_PAPER, 0.5); // ski patrol coverage: plain light ground, the pistes carry the colours
         } else if (mode === 'snow') {
           // the real band model: natural depth at this altitude (pistes show their own depth, machine snow included)
           _c.lerp(snowOverlayColor(depth, _tmpD), 0.6);
@@ -604,9 +606,9 @@ export class Terrain {
     }
   }
 
-  /** 'none' | 'slope' | 'snow' | 'alt' (contour lines + lighter ground) */
+  /** 'none' | 'slope' | 'snow' | 'alt' (contour lines + lighter ground) | 'patrol' (ski patrol coverage on the pistes) */
   setOverlay(mode) {
-    if (mode !== 'slope' && mode !== 'snow' && mode !== 'alt') mode = 'none';
+    if (mode !== 'slope' && mode !== 'snow' && mode !== 'alt' && mode !== 'patrol') mode = 'none';
     if (mode === this.overlay) return;
     this.overlay = mode;
     setContours(mode === 'alt');

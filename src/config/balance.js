@@ -132,7 +132,7 @@ export const PATROL = {
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
-  COVER_BANDS_MIN: [30, 60, 120], // coverage overlay bands (game minutes): green / yellow / orange / red beyond
+  COVER_BANDS_MIN: [5, 10, 17], // coverage overlay bands in displayed minutes (waitMinutes): green / yellow / orange / red beyond
 };
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
