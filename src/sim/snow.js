@@ -17,6 +17,9 @@ export const BAND_M = WEATHER.SNOW_BAND_M;
 // 100 m); REF_Y = the start village (village depth / temperature shown). Set once per game before the terrain is
 // built (game.js, tools).
 let DATUM = 0, REAL = null, REF_Y = 0;
+// season progress (0..1, tenths) for the exposure on real-terrain maps (south faces lose more as the sun climbs);
+// ASPECT_V bumps when the exposure changes, so the cached "snow altitudes" (piste points, trees) are rebuilt
+let ASPECT_T = 0, ASPECT_V = 0;
 /** @param {number} m terrain y of the climate reference (0 = lowest point); hand-made climate */
 export function setSnowDatum(m) { DATUM = Number.isFinite(m) && m > 0 ? m : 0; REAL = null; REF_Y = DATUM; }
 /**
@@ -29,7 +32,19 @@ export function setSnowClimate(map) {
     REAL = { base: c.altBase + (c.offset || 0), scale: c.scale };
     REF_Y = Number.isFinite(c.ref) ? c.ref : 0;
   } else setSnowDatum((map && map.snowDatum) || 0);
+  ASPECT_T = 0; ASPECT_V++;
 }
+/**
+ * Day of the season for the exposure (real-terrain maps: the sunny-face penalty grows towards spring). Cheap to call
+ * every day: the exposure only changes in tenths of the season.
+ */
+export function setAspectSeason(day, seasonDays) {
+  if (!REAL) return;
+  const t = Math.round(clamp((day - 1) / Math.max(1, seasonDays - 1), 0, 1) * 10) / 10;
+  if (t !== ASPECT_T) { ASPECT_T = t; ASPECT_V++; }
+}
+/** changes whenever aspectShift() gives other values (cache key) */
+export function aspectVersion() { return ASPECT_V; }
 /** terrain y of the "village" the reported village depth / temperature refer to */
 export function snowDatum() { return REF_Y; }
 /** altitude above the climate reference (hand-made maps, terrain m) */
@@ -55,7 +70,14 @@ export function aspectShift(gx, gz) {
   if (!(s > 1e-4)) return 0;
   const steep = smooth(0.04, WEATHER.ASPECT_FULL_SLOPE, s);
   const south = -gz / s; // downhill towards +z = facing south (sunny)
-  return steep * (south > 0 ? -WEATHER.ASPECT_SOUTH_M * south : WEATHER.ASPECT_NORTH_M * -south); // terrain m
+  let nM = WEATHER.ASPECT_NORTH_M, sM = WEATHER.ASPECT_SOUTH_M;
+  if (REAL) {
+    // real-terrain maps: real Alpine contrasts (real m, back to terrain m), the sunny side worse in spring
+    const R = WEATHER.REAL;
+    nM = R.ASPECT_NORTH_M / REAL.scale;
+    sM = (R.ASPECT_SOUTH_M + R.ASPECT_SOUTH_SPRING_M * smooth(0.4, 1, ASPECT_T)) / REAL.scale;
+  }
+  return steep * (south > 0 ? -sM * south : nM * -south); // terrain m
 }
 
 /** start-of-season natural depth (cm) at altitude y: thin at the village, deep up high */

@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSimplex, fbm, mulberry32, smoothstep as sm, clamp } from '../core/rng.js';
 import { VILLAGE_FLAT } from './heightgen.js';
 import { getHomes } from '../config/maps.js';
-import { naturalDepthAt } from '../sim/snow.js';
+import { naturalDepthAt, aspectVersion } from '../sim/snow.js';
 import { BUILDINGS, PISTE, LIFT_TREE_CORRIDOR } from '../config/balance.js';
 
 const SPACING = 4.4;       // jittered grid spacing of candidate positions (m)
@@ -224,7 +224,7 @@ export class Trees {
     this.y = Float32Array.from(ys);
     // altitude the snow "sees" at each tree: + on north faces, - on south faces (src/sim/snow.js aspectShift)
     this.snowY = new Float32Array(this.count);
-    for (let i = 0; i < this.count; i++) this.snowY[i] = this.y[i] + (terrain.aspectShiftAt ? terrain.aspectShiftAt(this.x[i], this.z[i]) : 0);
+    this._snowAlt(terrain);
     this.scale = Float32Array.from(scl);
     this.rot = Float32Array.from(rot);
     this.variant = Uint8Array.from(variant);
@@ -283,7 +283,15 @@ export class Trees {
   }
 
   /** rewrite instance matrices (compacting removed / quality-hidden trees) */
+  /** altitude the snow "sees" at each tree (rebuilt when the exposure changes: real maps, towards spring) */
+  _snowAlt(terrain = this.game.terrain) {
+    if (!this.snowY) return;
+    for (let i = 0; i < this.count; i++) this.snowY[i] = this.y[i] + (terrain && terrain.aspectShiftAt ? terrain.aspectShiftAt(this.x[i], this.z[i]) : 0);
+    this._snowAltV = aspectVersion();
+  }
+
   _refresh() {
+    if (this.snowY && this._snowAltV !== aspectVersion()) this._snowAlt();
     const m4 = _m4, pos = _v3, quat = _q, scl = _s;
     const up = _up;
     const counts = [0, 0];
