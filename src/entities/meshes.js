@@ -245,6 +245,36 @@ const SIGN_PLINTH_MARGIN = 0.6;     // m, plinth beyond the letters on each side
 export const SIGN_MAX_FOOTPRINT = SIGN_MAX_W + 2 * SIGN_PLINTH_MARGIN;
 const SIGN_COLORS = { letters: '#f2503f', plinth: '#b9bfcc', plinthTop: '#d6dae3', trim: '#8a90a4' };
 
+/**
+ * Rescue helicopter (src/sim/helicopter.js), local metres, nose towards +z, skids on y = 0.
+ * body: cabin, glass, tail boom + fin, skids; rotor: two crossed blades centred on (0, 0, 0), to place at ROTOR_Y and
+ * spin around y; tail: tail rotor centred on (0, 0, 0), to place at TAIL_POS and spin around x.
+ * @returns {{body: THREE.BufferGeometry, rotor: THREE.BufferGeometry, tail: THREE.BufferGeometry}}
+ */
+export function buildHeliGeometry() {
+  const b = new Builder(), r = new Builder(), tl = new Builder();
+  const RED = '#d8323a', WHITE = '#f4f6fa', GLASS = '#9ec1e6', DARK = '#4a4658';
+  b.box(-1.1, 1.2, -1.6, 1.1, 3.0, 1.9, RED, RED);                 // cabin
+  b.box(-1.12, 2.0, -1.62, 1.12, 2.28, 1.92, WHITE);               // white band
+  b.box(-0.95, 1.5, 1.9, 0.95, 2.8, 2.8, GLASS);                   // nose glass
+  b.box(-0.9, 1.25, 1.9, 0.9, 1.5, 2.6, RED);                      // chin
+  b.box(-0.3, 2.1, -6.2, 0.3, 2.6, -1.6, RED);                     // tail boom
+  b.box(-0.08, 2.3, -6.5, 0.08, 4.0, -5.6, WHITE);                 // fin
+  b.box(-1.2, 2.5, -6.1, 1.2, 2.6, -5.7, RED);                     // stabiliser
+  b.box(-0.14, 3.0, -0.14, 0.14, 3.45, 0.14, DARK);                // mast
+  for (const x of [-1.05, 1.05]) {
+    b.box(x - 0.07, 0, -1.9, x + 0.07, 0.12, 2.3, DARK);           // skid
+    for (const z of [-1.0, 1.2]) b.box(x - 0.05, 0.12, z - 0.05, x + 0.05, 1.25, z + 0.05, DARK);   // struts
+  }
+  r.box(-5.6, -0.04, -0.17, 5.6, 0.04, 0.17, DARK);                // blades
+  r.box(-0.17, -0.04, -5.6, 0.17, 0.04, 5.6, DARK);
+  tl.box(-0.04, -0.85, -0.1, 0.04, 0.85, 0.1, DARK);
+  tl.box(-0.04, -0.1, -0.85, 0.04, 0.1, 0.85, DARK);
+  return { body: b.build(true), rotor: r.build(true), tail: tl.build(true) };
+}
+export const HELI_ROTOR_Y = 3.5;
+export const HELI_TAIL_POS = [0.2, 3.1, -6.0];
+
 const MODELS = {
   home(b, w) {
     b.box(-9, 0, 1, 9, 0.15, 7, P.asphalt);

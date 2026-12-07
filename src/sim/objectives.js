@@ -112,7 +112,7 @@ export class ObjectivesSystem {
     c.noLimpDays = 0;
     for (let i = s.stats.history.length - 1; i >= 0; i--) {
       const h = s.stats.history[i];
-      if (h.injuries === undefined || h.limped > 0) break;
+      if (h.injuries === undefined || h.limped > 0 || h.heli > 0) break;   // a helicopter flight is a failure too
       if (h.injuries > 0) c.noLimpDays++;
     }
     c.snowmaking = 0;
