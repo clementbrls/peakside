@@ -1,20 +1,19 @@
 // DecorationSystem: cheap props (fir, bench, lamp, snowman, igloo, flags, resort sign) rendered with one InstancedMesh
-// per type (+ one for lamp bulbs, + one for the name panels of the resort signs). Provides a mood bonus field for
-// skiers (coarse spatial grid). The resort signs all show the resort name (src/core/resort.js) from one shared canvas
-// texture, redrawn on 'resort:renamed', language change and load.
+// per type (+ one for lamp bulbs). Provides a mood bonus field for skiers (coarse spatial grid). The resort signs spell
+// the resort name (src/core/resort.js) in 3D letters: their model is rebuilt on 'resort:renamed', language change,
+// load and once the web font is ready (modelOf / _refreshSign).
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
 import { DECORATIONS, DECORATION_MOOD_CAP } from '../config/balance.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { resortName } from '../core/resort.js';
-import { getDecorationModel, bodyMaterial, bulbMaterial, updateGlow, disposeMeshes, signFaceGeometry, SIGN_FACE, SIGN_RED } from './meshes.js';
+import { getDecorationModel, buildSignModel, SIGN_MAX_FOOTPRINT, bodyMaterial, bulbMaterial, updateGlow, disposeMeshes } from './meshes.js';
 
 const CELL = 16;            // spatial grid cell (m)
 const EDGE_MARGIN = 3;
 const REFUND = 0.5;
 const INIT_CAP = 32;
-const SIGN_TEX_W = 1024;      // resort sign name texture (aspect of SIGN_FACE)
-const SIGN_FONT = 'Nunito, "Segoe UI", sans-serif';
+const SIGN_FONT = '900 64px Nunito';   // must match meshes.js buildSignModel
 
 const _m4 = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -34,7 +33,8 @@ export class DecorationSystem {
     this._grid = new Map();
     this._dirtyY = false;
     this._offs = [];
-    this._sign = null;    // resort sign name panels: {canvas, tex, mat, geo}, shared by every sign
+    this._sign = null;    // resort sign model for the current name: {name, font, model}
+    this._fontStamp = 0;  // bumped when the web font is ready (the letters are drawn again)
     this._maxRadius = 0;
     for (const d of Object.values(DECORATIONS)) this._maxRadius = Math.max(this._maxRadius, d.radius);
   }
@@ -43,9 +43,10 @@ export class DecorationSystem {
     this.game.scene.add(this.group);
     this._offs.push(
       this.game.events.on('terrain:changed', () => { this._dirtyY = true; }),
-      this.game.events.on('resort:renamed', () => this._drawSign()),
-      onLangChange(() => this._drawSign()),   // the default name is translated
+      this.game.events.on('resort:renamed', () => this._refreshSign()),
+      onLangChange(() => this._refreshSign()),   // the default name is translated
     );
+    document.fonts?.load?.(SIGN_FONT).then(() => { this._fontStamp++; this._refreshSign(); }, () => {});
     this.rebuildFromState();
   }
 
@@ -58,7 +59,6 @@ export class DecorationSystem {
     for (const d of list) { if (DECORATIONS[d.type]) { this._byId.set(d.id, d); this._gridAdd(d); } }
     for (const type of Object.keys(DECORATIONS)) this._repack(type);
     this._dirtyY = false;
-    this._drawSign();   // a loaded game may have another resort name
   }
 
   dispose() {
@@ -66,7 +66,7 @@ export class DecorationSystem {
     this._offs.length = 0;
     for (const e of this._types.values()) this._disposeType(e);
     this._types.clear();
-    if (this._sign) { this._sign.geo.dispose(); this._sign.mat.dispose(); this._sign.tex.dispose(); this._sign = null; }
+    if (this._sign) { this._sign.model.body.dispose(); this._sign = null; }
     this.group.removeFromParent();
     disposeMeshes();
   }
@@ -74,48 +74,31 @@ export class DecorationSystem {
   _disposeType(e) {
     e.mesh?.removeFromParent(); e.mesh?.dispose();
     e.bulb?.removeFromParent(); e.bulb?.dispose();
-    e.face?.removeFromParent(); e.face?.dispose();
   }
 
-  // ------------------------------------------------------------------ resort sign name
-  /** shared name-panel resources, created with the first sign */
-  _signRes() {
-    if (this._sign) return this._sign;
-    const canvas = document.createElement('canvas');
-    canvas.width = SIGN_TEX_W;
-    canvas.height = Math.round(SIGN_TEX_W * SIGN_FACE.h / SIGN_FACE.w);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    this._sign = { canvas, tex, mat: new THREE.MeshLambertMaterial({ map: tex }), geo: signFaceGeometry() };
-    this._drawSign();
-    // the web font may not be ready for the first drawing: draw again once it is
-    document.fonts?.load?.(`900 100px ${SIGN_FONT}`).then(() => this._drawSign(), () => {});
-    return this._sign;
-  }
-
-  /** (re)draw the resort name: white letters and a white frame on the red board */
-  _drawSign() {
-    const s = this._sign;
-    if (!s) return;
-    const c = s.canvas, ctx = c.getContext('2d'), W = c.width, H = c.height;
-    ctx.fillStyle = SIGN_RED;
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(24, 24, W - 48, H - 48, 26); else ctx.rect(24, 24, W - 48, H - 48);
-    ctx.stroke();
+  // ------------------------------------------------------------------ resort sign
+  /**
+   * Model of a decoration type: the resort sign's depends on the resort name (meshes.js buildSignModel), the others
+   * are static (getDecorationModel). Used for drawing, picking and the build tool ghost.
+   */
+  modelOf(type) {
+    if (!DECORATIONS[type]?.sign) return getDecorationModel(type);
     const name = resortName(this.game.state);
-    let size = Math.round(H * 0.5);
-    ctx.font = `900 ${size}px ${SIGN_FONT}`;
-    const maxW = W - 130, w0 = ctx.measureText(name).width;
-    if (w0 > maxW) { size = Math.max(24, Math.floor(size * maxW / w0)); ctx.font = `900 ${size}px ${SIGN_FONT}`; }
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(name, W / 2, H / 2 + size * 0.05);
-    s.tex.needsUpdate = true;
+    if (!this._sign || this._sign.name !== name || this._sign.font !== this._fontStamp) {
+      this._sign?.model.body.dispose();
+      this._sign = { name, font: this._fontStamp, model: buildSignModel(name) };
+    }
+    return this._sign.model;
+  }
+
+  /** the resort name changed (or the font loaded): new letters for every sign */
+  _refreshSign() {
+    const e = this._types.get('sign');
+    if (!e) return;
+    const model = this.modelOf('sign');
+    if (e.model === model) return;
+    e.model = model;
+    e.mesh.geometry = model.body;   // the old geometry is disposed by modelOf
   }
 
   // ------------------------------------------------------------------ spatial grid
@@ -161,12 +144,11 @@ export class DecorationSystem {
   _entry(type) {
     let e = this._types.get(type);
     if (e) return e;
-    const model = getDecorationModel(type);
+    const model = this.modelOf(type);
     const shadows = this.game.quality.shadows > 0;
-    e = { type, model, cap: INIT_CAP, mesh: null, bulb: null, face: null, ids: [] };
+    e = { type, model, cap: INIT_CAP, mesh: null, bulb: null, ids: [] };
     e.mesh = this._makeMesh(model.body, bodyMaterial(), e.cap, shadows);
     if (model.bulb) e.bulb = this._makeMesh(model.bulb, bulbMaterial(), e.cap, false);
-    if (DECORATIONS[type].sign) { const s = this._signRes(); e.face = this._makeMesh(s.geo, s.mat, e.cap, false); }
     this._types.set(type, e);
     return e;
   }
@@ -188,7 +170,7 @@ export class DecorationSystem {
     for (const d of list) if (d.type === type) n++;
     if (n === 0) {
       const e = this._types.get(type);
-      if (e) { e.mesh.count = 0; if (e.bulb) e.bulb.count = 0; if (e.face) e.face.count = 0; e.ids.length = 0; }
+      if (e) { e.mesh.count = 0; if (e.bulb) e.bulb.count = 0; e.ids.length = 0; }
       return;
     }
     let e = this._entry(type);
@@ -199,7 +181,6 @@ export class DecorationSystem {
       e.cap = cap;
       e.mesh = this._makeMesh(e.model.body, bodyMaterial(), cap, shadows);
       if (e.model.bulb) e.bulb = this._makeMesh(e.model.bulb, bulbMaterial(), cap, false);
-      if (DECORATIONS[type].sign) { const s = this._signRes(); e.face = this._makeMesh(s.geo, s.mat, cap, false); }
     }
     const terrain = this.game.terrain;
     e.ids.length = 0;
@@ -211,13 +192,11 @@ export class DecorationSystem {
       _m4.compose(_p, _q, _s);
       e.mesh.setMatrixAt(i, _m4);
       if (e.bulb) e.bulb.setMatrixAt(i, _m4);
-      if (e.face) e.face.setMatrixAt(i, _m4);
       e.ids[i++] = d.id;
     }
     e.mesh.count = n;
     e.mesh.instanceMatrix.needsUpdate = true;
     if (e.bulb) { e.bulb.count = n; e.bulb.instanceMatrix.needsUpdate = true; }
-    if (e.face) { e.face.count = n; e.face.instanceMatrix.needsUpdate = true; }
   }
 
   // ------------------------------------------------------------------ validation
@@ -230,10 +209,12 @@ export class DecorationSystem {
     res.h = g.terrain.heightAt(x, z);
     res.affordable = g.state.sandbox || g.state.money >= def.cost;
     if (!g.state.sandbox && (def.stars || 0) > g.state.stars) { res.reason = 'stars'; return res; }
-    // wide props (`w`: the resort sign board): check both ends and the middle, else the point itself
-    const n = def.w ? 3 : 1, cs = Math.cos(rot), sn = Math.sin(rot);
+    // the resort sign is wide: check both ends and the middle, else the point itself. Its width follows the name, so
+    // the check uses the widest sign any name can give (a later rename never makes it overlap anything)
+    const w = def.sign ? SIGN_MAX_FOOTPRINT : 0;
+    const n = w ? 3 : 1, cs = Math.cos(rot), sn = Math.sin(rot);
     for (let i = 0; i < n; i++) {
-      const lx = n > 1 ? (i - 1) * def.w / 2 : 0;
+      const lx = n > 1 ? (i - 1) * w / 2 : 0;
       const reason = this._pointBlocked(x + lx * cs, z - lx * sn);
       if (reason) { res.reason = reason; return res; }
     }
@@ -332,6 +313,11 @@ export class DecorationSystem {
     let best = null, bestT = Infinity;
     const terrain = this.game.terrain;
     for (const d of this.game.state.decorations) {
+      if (DECORATIONS[d.type]?.sign) {   // wide: ray vs its box (local frame)
+        const t0 = this._pickBox(o, dir, d, this.modelOf(d.type));
+        if (t0 !== null && t0 < bestT) { bestT = t0; best = d; }
+        continue;
+      }
       const def = getDecorationModel(d.type);
       const r = Math.max(0.9, def.radius * (d.type === 'fir' ? 0.7 : 0.55));
       const cy = terrain.heightAt(d.x, d.z) + def.height * 0.5;
@@ -346,6 +332,25 @@ export class DecorationSystem {
       if (t0 < bestT) { bestT = t0; best = d; }
     }
     return best ? { id: best.id, distance: bestT } : null;
+  }
+
+  /** ray vs the oriented box of a prop (model width x height x depth): distance or null */
+  _pickBox(o, dir, d, m) {
+    const cs = Math.cos(d.rot || 0), sn = Math.sin(d.rot || 0), y = this.game.terrain.heightAt(d.x, d.z);
+    const ox = o.x - d.x, oz = o.z - d.z;
+    const lo = [ox * cs - oz * sn, o.y - y, ox * sn + oz * cs];
+    const ld = [dir.x * cs - dir.z * sn, dir.y, dir.x * sn + dir.z * cs];
+    const hi = [m.width / 2, m.height, m.depth / 2], lw = [-m.width / 2, 0, -m.depth / 2];
+    let t0 = 0, t1 = Infinity;
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < lw[k] || lo[k] > hi[k]) return null; continue; }
+      let a = (lw[k] - lo[k]) / ld[k], b = (hi[k] - lo[k]) / ld[k];
+      if (a > b) { const tt = a; a = b; b = tt; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 > t1) return null;
+    }
+    return t0;
   }
 
   // ------------------------------------------------------------------ per frame
