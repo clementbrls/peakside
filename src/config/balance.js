@@ -107,7 +107,7 @@ export const BUILDINGS = {
   patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
   // Resort sign (`sign`): a red board showing the resort name (src/core/resort.js), purely decorative. No door and no
   // graph node: it never needs to be linked to the network (no "not connected" warning).
-  sign:       { cost: 3000,   upkeep: 0,    w: 10, d: 3,  stars: 0, sign: true },
+  sign:       { cost: 3000,   upkeep: 0,    w: 10, d: 3,  stars: 5, sign: true },   // a reward for the 5th star
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
