@@ -7,7 +7,7 @@ import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
 import { addContours, setContours } from './contours.js';
-import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
+import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
