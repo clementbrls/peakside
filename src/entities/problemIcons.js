@@ -1,7 +1,7 @@
 // Problem icons: small pastel billboard icons floating above lifts with a long queue (red clock), pistes with poor
 // or no snow (snowflake with a slash) and buildings that are full (people). They are clickable in the select tool
-// (selects the entity -> info panel). Injured skiers who need attention get a red cross (with a blue badge once a
-// patroller is on the way); skiers limping down alone get the cross too. Pistes / lifts that are not connected are handled by networkMarkers.js.
+// (selects the entity -> info panel). Injured skiers who need attention get a red cross (gone as soon as a patroller
+// is on the way); skiers limping down alone get the cross too. Pistes / lifts that are not connected are handled by networkMarkers.js.
 // Created by ui/thoughtFeed.js: `new ProblemIcons(game)`, `update()` a few times per second, `dispose()`.
 // Icons keep a constant size on screen (sizeAttenuation = false); the pool is reused, no per-frame work at all.
 import * as THREE from 'three';
@@ -50,7 +50,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], hurtHelp: ['#fff', '#e0605e'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -65,15 +65,9 @@ function drawIcon(kind) {
       c.fillStyle = '#fff'; c.font = '900 30px Nunito, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('!', C + 40, C - 39);
     }
-  } else if (kind === 'hurt' || kind === 'hurtHelp') {   // red cross: injured skier
+  } else if (kind === 'hurt') {   // red cross: injured skier nobody is helping
     c.beginPath(); c.roundRect(C - 11, C - 32, 22, 64, 4); c.fill();
     c.beginPath(); c.roundRect(C - 32, C - 11, 64, 22, 4); c.fill();
-    if (kind === 'hurtHelp') {   // blue badge with an arrow: a patroller is on the way
-      c.beginPath(); c.arc(C + 40, C - 40, 22, 0, Math.PI * 2); c.fillStyle = '#4a86e8'; c.fill();
-      c.lineWidth = 5; c.strokeStyle = '#fff'; c.stroke();
-      c.lineWidth = 6; c.beginPath(); c.moveTo(C + 30, C - 40); c.lineTo(C + 50, C - 40);
-      c.moveTo(C + 42, C - 48); c.lineTo(C + 50, C - 40); c.lineTo(C + 42, C - 32); c.stroke();
-    }
   } else if (kind === 'shuttle') {   // little bus: skiers who missed the last lift home
     c.lineWidth = 7;
     c.beginPath(); c.roundRect(C - 34, C - 22, 68, 36, 9); c.stroke();
@@ -107,7 +101,7 @@ export class ProblemIcons {
     this.group.name = 'problemIcons';
     game.scene.add(this.group);
     this.mats = {};
-    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'hurtHelp']) {
+    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt']) {
       const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
       this.mats[k] = m;
     }
@@ -192,12 +186,12 @@ export class ProblemIcons {
       if (f.on ? f.ema < FULL_OFF : f.ema >= FULL_ON) f.on = !f.on;
       if (f.on) this._put('full', 'building', b.id, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
     }
-    // skiers: injured on a piste (waiting, or a patroller on the way / giving first aid) or limping down alone
+    // skiers: injured on a piste with no patroller assigned yet, or limping down alone
     const sk = g.skiers;
     if (sk?.injured) {
       for (const a of sk.injured) {
-        if (!a.active || a.state !== SKIER_STATE.INJURED) continue;
-        this._put(a.rescuer >= 0 ? 'hurtHelp' : 'hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
+        if (!a.active || a.state !== SKIER_STATE.INJURED || a.rescuer >= 0) continue;
+        this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
       }
       for (const a of sk.agents) {
         if (a.active && a.state === SKIER_STATE.LIMPING) this._put('hurt', 'skier', a.id, a.x, a.y + SKIER_UP, a.z);
