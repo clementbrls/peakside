@@ -1688,6 +1688,7 @@ export class SkierSystem {
     const g = this.game, gr = g.graph;
     const bid = a.careBid;
     g.patrol?.onHealed?.(a, bid);
+    a.state = ST_LEAVING; // out of care: the bed is already freed (despawn must not free it again)
     dayPatrolStats(g.state).healed++;
     const main = g.buildings.get(bid)?.type !== 'home';
     if (main && g.rng() < PATROL.BACK_TO_SKI && !a.leaving) {
