@@ -30,6 +30,7 @@ import { DecorationSystem } from '../entities/decorations.js';
 import { SnowGuns } from '../entities/snowGuns.js';
 import { Graph } from '../sim/graph.js';
 import { SkierSystem } from '../sim/skiers.js';
+import { PatrolSystem } from '../sim/patrol.js';
 import { Simulation } from '../sim/simulation.js';
 import { EconomySystem } from '../sim/economy.js';
 import { WeatherSystem } from '../sim/weather.js';
@@ -86,6 +87,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.snowGuns = new SnowGuns(game);
   game.graph = new Graph(game);
   game.skiers = new SkierSystem(game);
+  game.patrol = new PatrolSystem(game);
   game.simulation = new Simulation(game);
   game.audio = new AudioSystem(game);
   game.ui = new UISystem(game);
@@ -107,7 +109,7 @@ export function createGame(mapIdOrState, opts = {}) {
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
     game.terrain, game.trees, game.cameraCtl, game.scenery, game.economy, game.weather, game.objectives,
-    game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.graph, game.skiers, game.simulation,
+    game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.graph, game.skiers, game.patrol, game.simulation,
     game.audio, game.ui, game.tools,
   ];
   for (const s of initOrder) s.init?.();
@@ -116,7 +118,7 @@ export function createGame(mapIdOrState, opts = {}) {
   if (loaded) {
     // terrain & trees already replay state in init()
     for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.economy, game.weather,
-      game.objectives, game.graph, game.skiers, game.simulation, game.scenery, game.ui]) s.rebuildFromState?.();
+      game.objectives, game.graph, game.skiers, game.patrol, game.simulation, game.scenery, game.ui]) s.rebuildFromState?.();
   }
 
   // ---- per-frame update. Entity systems expose tick() because update(id, patch) is their edit API.
@@ -135,6 +137,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.simulation.update?.(dt, simDt);
     game.lifts.tick?.(dt, simDt);
     game.skiers.update?.(dt, simDt);
+    game.patrol.update?.(dt, simDt);
     game.pistes.tick?.(dt, simDt);
     game.buildings.tick?.(dt, simDt);
     game.decorations.tick?.(dt, simDt);
@@ -180,7 +183,7 @@ export function createGame(mapIdOrState, opts = {}) {
   };
 
   game.dispose = () => {
-    const order = [game.tools, game.ui, game.audio, game.simulation, game.skiers, game.graph, game.snowGuns, game.decorations,
+    const order = [game.tools, game.ui, game.audio, game.simulation, game.patrol, game.skiers, game.graph, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
       game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), game.zones, game.trees, game.terrain];
     for (const s of order) {
