@@ -1534,6 +1534,9 @@ export class SkierSystem {
   }
 
   // ------------------------------------------------------------------ ski patrol (injuries; rescue by src/sim/patrol.js)
+  /** jacket colour of a skier (THREE.Color, shared: do not modify) */
+  colorOf(a) { return PALETTE[a.color] || PALETTE[0]; }
+
   /** per-piste risk factor (snow quality, grooming, safety nets, storm, crowding), refreshed every RISK_PERIOD */
   _refreshRisk() {
     const g = this.game, P = PATROL, R = this._risk;
@@ -2099,7 +2102,7 @@ function rgb(hex) {
 
 /** chunky flat-colored low-poly skier (~110 tris). aMask = 1 for the parts tinted by the per-instance jacket color.
  *  Dark trousers/helmet/gloves contrast with the bright jacket so the figure reads against the snow. */
-function buildSkierGeometry(seated) {
+export function buildSkierGeometry(seated) {
   const pos = [], col = [], mask = [];
   const tri = (a, b, c, color, m) => {
     const k = rgb(color);

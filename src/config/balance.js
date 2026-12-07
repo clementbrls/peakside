@@ -120,16 +120,16 @@ export const PATROL = {
   SPEED_DOWN: 9,            // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
   SPEED_UP: 3.5,            // ... going up it (snowmobile)
   SPEED_FLAT: 6,            // ... on walk links / nearly flat parts
-  FIRST_AID: 20,            // s kneeling next to the casualty
-  HANDOVER: 4,              // s at the door of the care building
-  MAX_WAIT: 150,            // s an injured skier waits for a patroller before limping down alone
-  UNREACHABLE_WAIT: 12,     // s before limping down when no post can reach the piste at all
-  SLOW_WAIT: 60,            // s after which bystanders complain about the patrol
+  FIRST_AID: 8,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
+  HANDOVER: 2,              // s at the door of the care building
+  MAX_WAIT: 70,             // s an injured skier waits for a patroller before limping down alone (~3 game hours)
+  UNREACHABLE_WAIT: 8,      // s before limping down when no post can reach the piste at all
+  SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
-  COVER_BANDS_MIN: [2, 5, 10], // overlay bands (game minutes): green / yellow / orange / red beyond
+  COVER_BANDS_MIN: [30, 60, 120], // coverage overlay bands (game minutes): green / yellow / orange / red beyond
 };
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
