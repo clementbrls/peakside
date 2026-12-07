@@ -59,6 +59,18 @@ export const PISTE = {
   SKI_SPEED: [7, 11, 15, 19],
 };
 
+// ---- Travel time scale (designer knob, default 1 = original speeds). Multiplies the cable speed of every lift
+// (ride time = length / (speed x LIFT); the boarding interval stays LIFTS[type].interval, so the hourly capacity does
+// not change: faster cable = carriers further apart), the ski speed on pistes (PISTE.SKI_SPEED x SKI) and the walk
+// speed (SKIER.WALK_SPEED / STUCK_WALK_SPEED x WALK). Used for the animation AND every travel-time estimate (graph
+// edge costs, route tables, lift values, way-home deadlines, balance-sim lap model) so they always agree. Patience in
+// lines (QUEUE.FREE_RIDE) keeps using the unscaled ride. Mutable at runtime ONLY through game.setTravelScale().
+export const TRAVEL = {
+  LIFT_SPEED_SCALE: 1,
+  SKI_SPEED_SCALE: 1,
+  WALK_SPEED_SCALE: 1,
+};
+
 // Lift types. interval = seconds between carriers, seats per carrier.
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
 export const LIFTS = {
@@ -150,10 +162,11 @@ export const QUEUE = {
   BAN_SECONDS: 40, FEDUP_ABANDONS: 2, FEDUP_CHANCE: 0.4,
   SWITCH_EVERY: 2, SWITCH_RATIO: 1.6, SWITCH_MIN_LEFT: 15, PERCEIVE_LEN_W: 0.3, PERCEIVE_SIGMA: 0.25,
   EMA_TAU: 20, ROUTE_REFRESH: 8,
-  // riding down (LIFTS[type].download): route cost = ride + down-line wait + DOWN_PENALTY s-sim (an open run home at
-  // the skier's level is preferred unless ~DOWN_PENALTY s longer); downloads keep boarding DOWN_GRACE_MIN game
-  // minutes after the last ride up ("last descent")
-  DOWN_PENALTY: 40, DOWN_GRACE_MIN: 45,
+  // riding down (LIFTS[type].download): route cost = (ride + down-line wait) x DOWN_COST_K + DOWN_PENALTY s-sim, so an
+  // open run home at the skier's level wins unless it is about twice as long (timing of the way home uses the real
+  // ride + wait). Riding down goes on until the end of the day (the lines are cleared); a way home that only rides
+  // down is planned to be done DOWN_GRACE_MIN game minutes after the last ride up ("last descent")
+  DOWN_COST_K: 2, DOWN_PENALTY: 30, DOWN_GRACE_MIN: 45,
 };
 export const CHOICE = {
   FIT_W: { 2: 1, 1: 0.7, 0: 0.25, '-1': -0.6 }, HARD_TOL: 60, VARIETY_STEP: 0.12, VARIETY_MAX: 5,
@@ -163,6 +176,8 @@ export const CHOICE = {
   FIRST_TIMERS: 0.5, CARPET_BOOST: 4, CONF_CARPET: 0.25, CONF_GREEN: 0.15, CONF_LESSON: 0.5,
   LUNCH: { from: 705, to: 795, hunger: 1.8 }, SHUTTLE_MOOD: -8, ACCESS_SHARE: 0.25,
   PLAN_NO_WAY_BACK: 0.01, // lift-model addition: weight x of a top from which the way home (needs a lift) can no longer fit before 16:30
+  ACCESS_SHARE_HOME: 0.8,  // several villages / bases: a lift the bottom's own village needs for >= 80 % of its reach is its access lift
+  LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
 };
 /** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
 export function waitMinutes(s) { return Math.max(0, Math.round((s || 0) * QUEUE.DISPLAY_MIN_PER_S)); }
@@ -197,7 +212,7 @@ export const DEMAND = {
   PRICE_ELASTICITY: 1.3, PRICE_FACTOR_MAX: 1.6,
   WEATHER: { sunny: 1.1, cloudy: 1.0, snow: 0.85, storm: 0.5, powderDayBonus: 1.15 },
   SNOW_FACTOR: [[0, 0.3], [20, 0.6], [40, 0.9], [70, 1.05]], // piecewise linear on avg open piste depth (cm)
-  ESTIMATED_RIDES_PER_VISITOR: 2,           // used by balance-sim only
+  ESTIMATED_RIDES_PER_VISITOR: 2,           // balance-sim (at the TRAVEL scales as configured) + lifts.comfortCapacity()
 };
 
 export const LODGING = {

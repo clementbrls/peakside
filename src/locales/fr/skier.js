@@ -92,4 +92,9 @@ export default {
   'skier.thought.missedReturn': 'Raté la dernière remontée vers {village}, retour en navette…',
   'skier.thought.fastQueue': 'La file du {name} avance vite en fait !',
   'skier.thought.carpetPractice': 'Encore un tour de tapis et je me lance !',
+  'skier.thought.rideDownGondola': 'Je redescends en télécabine.',
+  'skier.thought.rideDownChair': 'Je redescends en télésiège.',
+  'skier.thought.tooLate': 'Trop tard pour monter là-haut, je rentre.',
+  'skier.thought.noWayBack': 'Pas moyen de rentrer à {village} depuis là-haut, je laisse tomber.',
+  'skier.thought.tooFar': 'Depuis {village}, monter skier là-haut prend la journée entière… je laisse tomber.',
 };

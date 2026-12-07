@@ -1,5 +1,6 @@
 // Peakside — aggregate balance simulator (no agents).
 // Usage: node tools/balance-sim.mjs [--verbose] [--map petitbois] [--seasons 6] [--runs 5]
+//        node tools/balance-sim.mjs --travel 2,2,2   (balance.js TRAVEL lift,ski,walk speed scales; same as --set TRAVEL.X=..)
 //        node tools/balance-sim.mjs --events [compare|engaged|ignore] [--seasons 3]   (F4 daily events: compares a
 //        season without events, a player who answers every event, and one who ignores them)
 // Simulates N seasons per map with a scripted "reasonable player" (ordered build list, ~20 % cash buffer,
@@ -24,6 +25,7 @@ const ONLY = opt('map', null);
 const EV_MODE = (() => { const i = argv.indexOf('--events'); if (i < 0) return null; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : 'compare'; })();
 let CUR_EV_MODE = null;               // set per run by eventsReport()
 const STARTER = +opt('starter', 0);   // --starter N : only the first N plan items, no reactive buying (checks the GDD season-1 targets)
+const TRAVEL0 = { ...B.TRAVEL };      // configured travel scales: ESTIMATED_RIDES_PER_VISITOR holds at these (travelGain)
 // Experiments without editing the config:  --set DEMAND.OFFER_EXP=0.85 --set maps.petitbois.market=200
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] !== '--set') continue;
@@ -33,6 +35,13 @@ for (let i = 0; i < argv.length; i++) {
   const rest = parts[0] === 'maps' ? parts.slice(2) : parts;
   for (let j = 0; j < rest.length - 1; j++) o = o[rest[j]];
   o[rest[rest.length - 1]] = JSON.parse(val);
+}
+{ // --travel lift,ski,walk (a single value scales all three)
+  const tv = opt('travel', null);
+  if (tv) {
+    const [l, s, w] = tv.split(',').map(Number);
+    B.TRAVEL.LIFT_SPEED_SCALE = l; B.TRAVEL.SKI_SPEED_SCALE = s ?? l; B.TRAVEL.WALK_SPEED_SCALE = w ?? s ?? l;
+  }
 }
 
 function mulberry32(a) {
@@ -47,7 +56,23 @@ function mulberry32(a) {
 // ---------------------------------------------------------------- constants of the aggregate model
 const OPEN_SECONDS = 183;          // lift boarding window per day at x1 (see balance.js)
 const USABLE = 0.8;                // arrivals are not flat: only ~80 % of the window is usable
-const RIDES = B.DEMAND.ESTIMATED_RIDES_PER_VISITOR;
+const RIDES = B.DEMAND.ESTIMATED_RIDES_PER_VISITOR;   // at the configured TRAVEL scales (see travelGain)
+// travel time scale (balance.js TRAVEL, --travel / --set TRAVEL.X): rides per visitor follow the lap time of the built
+// lifts. Lap = ride (len / cable speed) + the run down (~1.3 x len at the mix-weighted ski speed, slope factor ~0.8) +
+// a short walk + a fixed line / boarding overhead that does not scale. travelGain = lap at the configured scales
+// (balance.js as written) / lap at the scales of this run: exactly 1 without --travel.
+const LAP_WALK_M = 40, LAP_OVERHEAD_S = 15;
+const SKI_MIX = B.LEVEL_MIX.reduce((s, p, i) => s + p * B.PISTE.SKI_SPEED[i] * 0.8, 0);
+function lapTime(lifts, kl, ks, kw) {
+  let s = 0;
+  for (const l of lifts) s += l.len / (B.LIFTS[l.type].speed * kl) + 1.3 * l.len / (SKI_MIX * ks) + LAP_WALK_M / (B.SKIER.WALK_SPEED * kw) + LAP_OVERHEAD_S;
+  return s / Math.max(1, lifts.length);
+}
+function travelGain(lifts) {
+  const T = B.TRAVEL, T0 = TRAVEL0;
+  if (!lifts.length || (T.LIFT_SPEED_SCALE === T0.LIFT_SPEED_SCALE && T.SKI_SPEED_SCALE === T0.SKI_SPEED_SCALE && T.WALK_SPEED_SCALE === T0.WALK_SPEED_SCALE)) return 1;
+  return lapTime(lifts, T0.LIFT_SPEED_SCALE, T0.SKI_SPEED_SCALE, T0.WALK_SPEED_SCALE) / lapTime(lifts, T.LIFT_SPEED_SCALE, T.SKI_SPEED_SCALE, T.WALK_SPEED_SCALE);
+}
 const WIDTH = 20;
 const SHARE_GEAR = B.LEVEL_MIX.reduce((s, p, i) => s + p * B.SKIER.NEEDS_GEAR[i], 0);   // ~0.325
 const EAT_RESTAURANT = 0.55, EAT_CAFE_ALONE = 0.4, EAT_CAFE_WITH_RESTO = 0.2;
@@ -487,7 +512,8 @@ function simDay(S, plan, st) {
   // --- lift capacity
   let cap = 0;
   for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type); }
-  const need = visitors * RIDES;
+  const rides0 = RIDES * travelGain(S.lifts);   // rides per visitor wanted (lifts not saturated)
+  const need = visitors * rides0;
   const rho = cap > 0 ? need / cap : (need > 0 ? 9 : 0);
   const waitOf = (x) => (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
   const wait = waitOf(rho);
@@ -504,7 +530,7 @@ function simDay(S, plan, st) {
   const waitPeak = waitOf(rhoPeak);
   S.rhoPeakAvg = S.rhoPeakAvg == null ? rhoPeak : S.rhoPeakAvg * 0.8 + rhoPeak * 0.2;
   const served = rho > 1 ? 1 / rho : 1;
-  const ridesPerVisitor = RIDES * served;
+  const ridesPerVisitor = rides0 * served;
   const qOk = Math.max(0.5, 0.82 - 0.2 * Math.min(1, visitors / Math.max(1, snow.open * S.pistes.reduce((s, p) => s + p.len, 0) / 5)));
   const quality = snow.poor * 0.45 + (1 - snow.poor) * qOk;   // poor = thin snow at the piste bottom
 
@@ -672,6 +698,7 @@ function paybackTable(map, runs) {
   const ticket = st.ticket / Math.max(1, st.visitors);
   const extrasPerVisitor = (st.food + st.rental + st.school) / Math.max(1, st.visitors);
   const revPerVisitor = ticket + extrasPerVisitor;
+  const planGain = travelGain((PLANS[map.id] || []).filter((it) => it.k === 'lift'));
   const typicalLen = { carpet: 80, tbar: 0.35 * map.terrain.relief * 2.2, chair2: 0.35 * map.terrain.relief * 2.6, chair4: 0.35 * map.terrain.relief * 2.8, chair6: 0.35 * map.terrain.relief * 3.1, gondola: 0.35 * map.terrain.relief * 3.6 };
   console.log(`\n--- payback @ ${map.id} (usage of season ${ref.s}: ${visDay.toFixed(0)} visitors/day, ${ticket.toFixed(0)} € ticket + ${extrasPerVisitor.toFixed(0)} € extras per visitor) ---`);
   console.log('type'.padEnd(18) + 'cost'.padStart(9) + '  net/day'.padStart(10) + '  payback(days)'.padStart(15) + '  (seasons)');
@@ -680,7 +707,7 @@ function paybackTable(map, runs) {
     const len = Math.max(B.LIFTS[t].minLen, Math.min(B.LIFTS[t].maxLen, typicalLen[t]));
     const cost = liftCost(map, t, len);
     // marginal: carries 70 % of its capacity worth of visitors, bottleneck assumed
-    const carried = (liftRides(t) * 0.7) / RIDES;
+    const carried = (liftRides(t) * 0.7) / (RIDES * planGain);
     row(`${t} ${len.toFixed(0)}m`, cost, carried * revPerVisitor - B.LIFTS[t].upkeep);
   }
   const N = visDay;

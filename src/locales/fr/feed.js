@@ -50,4 +50,7 @@ export default {
   'feed.fastQueue.m': 'La file du {name} avance bien',
   'feed.fastQueue.f': 'La file de la {name} avance bien',
   'feed.carpetPractice': 'Les débutants s’exercent sur le tapis',
+  'feed.noWayBack': 'Pas de retour possible vers {village} : ils renoncent',
+  'feed.tooFar': 'Trop loin des pistes depuis {village} : ils renoncent',
+  'feed.tooLate': 'Trop tard pour monter : ils rentrent',
 };

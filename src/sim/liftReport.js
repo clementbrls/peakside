@@ -1,8 +1,9 @@
 // Peakside — lift model telemetry (docs/LIFT_MODEL.md §5 step 9). Console only:
-//   __peakside.liftReport()  one row per lift: role, importance, vSki, traps, rides by level, waits, balks, switches...
+//   __peakside.liftReport()  one row per lift: role, importance, vSki, traps, rides by level, waits, balks, switches,
+//                            rides down (ridesDown / downWait, '-' for lifts nobody may ride down)...
 //   __peakside.flowReport()  laps per visitor, explorers seeing >= 2 sectors, share of the day spent in lines, hourly waits
 // Both print a console.table and return the rows (plain objects) so they can be copied / compared between runs.
-import { QUEUE } from '../config/balance.js';
+import { QUEUE, TRAVEL } from '../config/balance.js';
 import { dayLiftStats } from '../core/state.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -31,6 +32,9 @@ export function liftReport(game, opts = {}) {
       byLevel: Array.from(rt.ridesByLevel).join('/'),
       avgWait: r1(avg), maxHourWait: r1(maxH), waitEma: r1(rt.waitEma), peakQueue: rt.peakQueue,
       balks: rt.balks, switches: rt.switches, abandons: rt.abandons, missedReturns: rt.missedReturns,
+      // riding down (LIFTS[type].download): rides down today, average wait of the top line ('-': no download)
+      ridesDown: rt.def && rt.def.download ? (rt.ridesDown || 0) : '-',
+      downWait: rt.def && rt.def.download ? r1(rt.ridesDown ? rt.downWaitSum / rt.ridesDown : 0) : '-',
     });
   }
   if (!opts.quiet) console.table(rows);
@@ -69,8 +73,9 @@ export function flowReport(game, opts = {}) {
     avgWait: day.rides ? r1(day.waitSum / day.rides) : 0,
     queueShare: day.presenceSum ? Math.round(1000 * day.waitSum / day.presenceSum) / 10 + '%' : '-',
     balks: day.balks || 0, switches: f.switches, abandons: f.abandons, homeRush: f.homeRush,
-    missedReturns: day.missedReturns || 0, shuttles: f.shuttle,
+    missedReturns: day.missedReturns || 0, shuttles: f.shuttle, downloads: day.downloads || 0,
     comfortCapacity: game.lifts.comfortCapacity(), visitors: st.stats.today.visitors,
+    travel: `${TRAVEL.LIFT_SPEED_SCALE}/${TRAVEL.SKI_SPEED_SCALE}/${TRAVEL.WALK_SPEED_SCALE}`, // lift/ski/walk scale
     hours,
   };
   if (!opts.quiet) {

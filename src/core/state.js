@@ -30,12 +30,12 @@ export function emptyDayStats() {
 /**
  * Lift-queue statistics of the current day (LIFT_MODEL §3.7), created lazily so older saves need no migration:
  * waitSum (s-sim, summed over boardings), rides, presenceSum (skier-seconds on the slopes), balks (skiers turned away
- * by a line), missedReturns, missedBy {liftId: n} and missedVillage {homeIdx: n}. Readers use `|| 0`.
+ * by a line), missedReturns, missedBy {liftId: n} and missedVillage {homeIdx: n}, downloads (rides DOWN a lift on the way home). Readers use `|| 0`.
  * @param {object} state
  */
 export function dayLiftStats(state) {
   const today = state.stats.today;
-  return today.lift || (today.lift = { waitSum: 0, rides: 0, presenceSum: 0, balks: 0, missedReturns: 0, missedBy: {}, missedVillage: {} });
+  return today.lift || (today.lift = { waitSum: 0, rides: 0, presenceSum: 0, balks: 0, missedReturns: 0, missedBy: {}, missedVillage: {}, downloads: 0 });
 }
 
 /**

@@ -7,8 +7,12 @@
 //      game.skiers.onBoard(skier, liftId) is called; fields set on the skier:
 //        queueEnterTime, waitTime, rideLiftId, rideStart, rideTime, rideSeat
 //   positionAt(liftId, d, out, seat) places a rider; d = (simTime - rideStart) * speed, i.e. d/length = elapsed/rideTime.
+// Riding DOWN (LIFTS[type].download, graph 'down' edges): a second line at the top station (enqueueDown / dequeueDown /
+//   downQueueSpot / downQueueIndex), boarded on the descending carriers (same cadence and seats as the up line) ->
+//   game.skiers.onBoardDown(skier, liftId); positionAt(liftId, d, out, seat, true) places a rider on the down track
+//   (d from the BOTTOM, decreasing), downExitSpot() = where he lands beside the bottom station. Counted in ridesDown.
 import * as THREE from 'three';
-import { LIFTS, LIFT_ORDER, LIFT_TREE_CORRIDOR, PISTE, BUILDINGS, QUEUE, CHOICE, TIME, DEMAND } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, LIFT_TREE_CORRIDOR, PISTE, BUILDINGS, QUEUE, CHOICE, TIME, DEMAND, TRAVEL } from '../config/balance.js';
 import { t, hasKey } from '../core/i18n.js';
 import { dayLiftStats } from '../core/state.js';
 import { ensureUndo } from '../core/undo.js';
@@ -244,12 +248,13 @@ export class LiftSystem {
       rt.ridesToday = 0; rt.waitSum = 0; rt.waitCount = 0;
       rt.hourWait.fill(0); rt.hourN.fill(0); rt.ridesByLevel.fill(0);
       rt.balks = 0; rt.switches = 0; rt.abandons = 0; rt.peakQueue = 0; rt.missedReturns = 0;
+      rt.ridesDown = 0; rt.downWaitSum = 0; rt.peakDownQueue = 0;
     }
   }
 
   /** copy the per-day queue statistics of a runtime being replaced (upgrade / move) */
   _keepStats(rt, old) {
-    for (const k of ['ridesToday', 'waitSum', 'waitCount', 'waitEma', 'hourWait', 'hourN', 'ridesByLevel', 'balks', 'switches', 'abandons', 'peakQueue', 'missedReturns', 'alertKey', 'satT']) rt[k] = old[k];
+    for (const k of ['ridesToday', 'waitSum', 'waitCount', 'waitEma', 'hourWait', 'hourN', 'ridesByLevel', 'balks', 'switches', 'abandons', 'peakQueue', 'missedReturns', 'alertKey', 'satT', 'ridesDown', 'downWaitSum', 'downEma', 'peakDownQueue']) rt[k] = old[k];
   }
 
   // ------------------------------------------------------------------ profile (terrain sampling, cable, pylons)
@@ -504,9 +509,9 @@ export class LiftSystem {
     if (!rt || idx < 0) return false;
     const rec = st.lifts[idx];
     const cost = typeof rec.cost === 'number' ? rec.cost : rt.def.cost + rt.length * rt.def.costPerM;
-    const released = rt.queue.concat(rt.riders);
+    const released = rt.queue.concat(rt.riders, rt.downQueue, rt.ridersDown);
     for (const s of released) { s.queueLiftId = null; s.rideLiftId = null; }
-    rt.queue.length = 0; rt.riders.length = 0;
+    rt.queue.length = 0; rt.riders.length = 0; rt.downQueue.length = 0; rt.ridersDown.length = 0;
     st.lifts.splice(idx, 1);
     this._disposeVisual(rt);
     this.rt.delete(id);
@@ -591,13 +596,15 @@ export class LiftSystem {
   /** swap the type of a lift while keeping queue, riders (re-timed), stats and carrier phase */
   _retype(rec, newType) {
     const old = this.rt.get(rec.id);
-    const queue = old ? old.queue : [], riders = old ? old.riders : [];
-    const frac = riders.map((s) => Math.max(0, Math.min(1, ((this.simTime - s.rideStart) * old.def.speed) / old.length)));
+    const queue = old ? old.queue : [], riders = old ? old.riders.concat(old.ridersDown) : [];
+    const downQ = old ? old.downQueue : [], nUp = old ? old.riders.length : 0;
+    const frac = riders.map((s) => Math.max(0, Math.min(1, ((this.simTime - s.rideStart) * old.speed) / old.length)));
     if (old) this._disposeVisual(old);
     rec.type = newType;
     const rt = this._addRuntime(rec);
     if (!rt) return;
-    rt.queue = queue; rt.riders = riders;
+    rt.queue = queue; rt.riders = riders.slice(0, nUp); rt.ridersDown = riders.slice(nUp);
+    rt.downQueue = downQ; // every upgrade target of a download lift is a download lift too (LIFT_ORDER)
     if (old) { this._keepStats(rt, old); rt.clockT = old.clockT; rt.lastK = Math.floor(rt.clockT / rt.interval); }
     riders.forEach((s, i) => {
       const f = frac[i];
@@ -665,9 +672,9 @@ export class LiftSystem {
     const g = this.game, old = this.rt.get(rec.id);
     let released = [];
     if (old) {
-      released = old.queue.concat(old.riders);
+      released = old.queue.concat(old.riders, old.downQueue, old.ridersDown);
       for (const s of released) { s.queueLiftId = null; s.rideLiftId = null; }
-      old.queue.length = 0; old.riders.length = 0;
+      old.queue.length = 0; old.riders.length = 0; old.downQueue.length = 0; old.ridersDown.length = 0;
       this._disposeVisual(old);
     }
     rec.a = { x: a.x, z: a.z }; rec.b = { x: b.x, z: b.z };
@@ -703,6 +710,8 @@ export class LiftSystem {
       // skier level, skiers turned away / switching to another line / giving up, longest queue, missed returns
       waitEma: 0, hourWait: new Float32Array(9), hourN: new Int32Array(9), ridesByLevel: new Int32Array(4),
       balks: 0, switches: 0, abandons: 0, peakQueue: 0, missedReturns: 0, satT: 0, alertKey: '',
+      // riding down (download lifts): line at the top, riders on the down track, rides / waits today, wait average
+      downQueue: [], ridersDown: [], ridesDown: 0, downWaitSum: 0, downEma: 0, peakDownQueue: 0,
       clockT: 0, lastK: 0, running: false, dirty: true, instBase: 0,
       color: new THREE.Color(PALETTE[rec.id % PALETTE.length]),
       group: null,
@@ -720,20 +729,58 @@ export class LiftSystem {
       Lh: prof.Lh, dx: prof.dx, dz: prof.dz, n: prof.n, step: prof.step, gy: prof.gy, cy: prof.cy,
       ay: prof.ay, by: prof.by, pylons: prof.pylons, length: prof.length,
     });
-    const def = rt.def;
     rt.cableAy = rt.cy[0]; rt.cableBy = rt.cy[rt.n];
-    rt.rideTime = rt.length / def.speed;
-    const loop = rt.oneWay ? rt.length : 2 * rt.length;
-    const nCar = Math.max(2, Math.round(loop / (def.speed * def.interval)));
-    rt.loop = loop; rt.nCar = nCar; rt.spacing = loop / nCar;
-    rt.interval = rt.spacing / def.speed; // effective boarding interval (keeps carriers aligned with boarding)
-    rt.throughput = def.seats / rt.interval; // skiers per sim second
+    this._setupTiming(rt);
     const slope = (rt.by - rt.ay) / rt.Lh;
     const pl = Math.hypot(1, slope);
     rt.pitchC = rt.type === 'carpet' ? 1 / pl : 1;
     rt.pitchS = rt.type === 'carpet' ? slope / pl : 0;
     rt.lastK = Math.floor(rt.clockT / rt.interval);
     rt.dirty = true;
+  }
+
+  /**
+   * Cable speed, ride time and carrier layout from the lift type and TRAVEL.LIFT_SPEED_SCALE. The boarding interval
+   * stays ~LIFTS[type].interval (same hourly capacity): a faster cable spreads the carriers further apart.
+   * rideBase = unscaled ride (patience in the line, QUEUE.FREE_RIDE).
+   */
+  _setupTiming(rt) {
+    const def = rt.def;
+    rt.speed = def.speed * TRAVEL.LIFT_SPEED_SCALE;
+    rt.rideTime = rt.length / rt.speed;
+    rt.rideBase = rt.length / def.speed;
+    const loop = rt.oneWay ? rt.length : 2 * rt.length;
+    const nCar = Math.max(2, Math.round(loop / (rt.speed * def.interval)));
+    rt.loop = loop; rt.nCar = nCar; rt.spacing = loop / nCar;
+    rt.interval = rt.spacing / rt.speed; // effective boarding interval (keeps carriers aligned with boarding)
+    rt.throughput = def.seats / rt.interval; // skiers per sim second
+  }
+
+  /**
+   * TRAVEL.LIFT_SPEED_SCALE changed (game.setTravelScale): new cable speed for every lift, riders keep their place on
+   * the line (re-timed), the carrier phase is kept when the carrier count does not change. No world rebuild.
+   */
+  applyTravelScale() {
+    let relayout = false;
+    for (const rt of this.rt.values()) {
+      const oldSpeed = rt.speed, oldN = rt.nCar;
+      if (Math.abs(oldSpeed - rt.def.speed * TRAVEL.LIFT_SPEED_SCALE) < 1e-9) continue;
+      const fr = (s) => Math.max(0, Math.min(1, ((this.simTime - s.rideStart) * oldSpeed) / rt.length));
+      const fUp = rt.riders.map(fr), fDown = rt.ridersDown.map(fr);
+      this._setupTiming(rt);
+      rt.clockT *= oldSpeed / rt.speed; // same cable position (carriers stay put when nCar is unchanged)
+      rt.lastK = Math.floor(rt.clockT / rt.interval);
+      const retime = (s, f) => {
+        s.rideTime = rt.rideTime;
+        s.rideStart = this.simTime - f * rt.rideTime;
+        s.rideUntil = this.simTime + (1 - f) * rt.rideTime;
+      };
+      rt.riders.forEach((s, i) => retime(s, fUp[i]));
+      rt.ridersDown.forEach((s, i) => retime(s, fDown[i]));
+      rt.dirty = true;
+      if (rt.nCar !== oldN) relayout = true;
+    }
+    if (relayout) this._layoutInstances();
   }
 
   getRuntime(id) { return this.rt.get(id) || null; }
@@ -774,6 +821,64 @@ export class LiftSystem {
   }
 
   queueIndex(liftId, skier) { const rt = this.rt.get(liftId); return rt ? rt.queue.indexOf(skier) : -1; }
+
+  // --- riding down (LIFTS[type].download)
+  /** line at the top station for riding down. @returns {number} index (-1: unknown lift or no download) */
+  enqueueDown(liftId, skier) {
+    const rt = this.rt.get(liftId);
+    if (!rt || !skier || !rt.def.download) return -1;
+    const i = rt.downQueue.indexOf(skier);
+    if (i >= 0) return i;
+    skier.queueEnterTime = this.simTime;
+    skier.queueLiftId = liftId;
+    rt.downQueue.push(skier);
+    return rt.downQueue.length - 1;
+  }
+
+  dequeueDown(liftId, skier) {
+    const rt = this.rt.get(liftId);
+    if (!rt) return false;
+    const i = rt.downQueue.indexOf(skier);
+    if (i < 0) return false;
+    rt.downQueue.splice(i, 1);
+    skier.queueLiftId = null;
+    return true;
+  }
+
+  downQueueIndex(liftId, skier) { const rt = this.rt.get(liftId); return rt ? rt.downQueue.indexOf(skier) : -1; }
+
+  /** can skiers board for the ride down right now? (open, no wind closure; after 16:30 too, until the end of the day) */
+  downloadAllowed(liftId) {
+    const rt = this.rt.get(liftId);
+    if (!rt || !rt.def.download || rt.rec.open === false) return false;
+    const g = this.game;
+    return g.clock.liftsOpen() && !g.weather?.windClosed?.(rt.type);
+  }
+
+  /** expected wait (s-sim) in the line for riding down */
+  estimatedDownWait(liftId) { const rt = this.rt.get(liftId); return rt ? rt.downQueue.length / rt.throughput : 0; }
+
+  /** i-th skier waiting to ride down: short zig-zag beside the top station, on the down-track side */
+  downQueueSpot(liftId, index, out) {
+    const rt = this.rt.get(liftId);
+    if (!rt) return out;
+    const lane = Math.floor(index / 6), v = (index % 6) * 1.2;
+    const back = 1.5 + lane * 1.4, lat = -rt.upLat - 1.5 - v;
+    const x = rt.bx + rt.dx * back - rt.dz * lat, z = rt.bz + rt.dz * back + rt.dx * lat;
+    out.x = x; out.z = z; out.y = this.game.terrain.heightAt(x, z);
+    out.yaw = Math.atan2(-rt.dx, -rt.dz);
+    return out;
+  }
+
+  /** where a skier riding down lands (a few meters below the bottom station, down-track side) */
+  downExitSpot(liftId, out) {
+    const rt = this.rt.get(liftId);
+    if (!rt) return out;
+    const x = rt.ax - rt.dx * 4 + rt.dz * rt.upLat, z = rt.az - rt.dz * 4 - rt.dx * rt.upLat;
+    out.x = x; out.z = z; out.y = this.game.terrain.heightAt(x, z);
+    out.yaw = Math.atan2(-rt.dx, -rt.dz);
+    return out;
+  }
   queueLength(liftId) { const rt = this.rt.get(liftId); return rt ? rt.queue.length : 0; }
 
   /** wait left (s-sim) for a skier already in the line: position / throughput (-1 when not queued) */
@@ -870,8 +975,9 @@ export class LiftSystem {
   /**
    * Position of a rider at distance d (0..length) from the bottom, on the up track.
    * @param {number} [seat] seat index within the carrier (spreads riders sideways)
+   * @param {boolean} [down] on the down track (riding down; d still measured from the bottom)
    */
-  positionAt(liftId, d, out, seat) {
+  positionAt(liftId, d, out, seat, down) {
     const rt = this.rt.get(liftId);
     if (!rt) return out;
     let s = (d / rt.length) * rt.Lh;
@@ -879,10 +985,11 @@ export class LiftSystem {
     let lat = rt.upLat;
     if (seat !== undefined && rt.type !== 'carpet' && rt.type !== 'gondola') lat += (seat - (rt.def.seats - 1) / 2) * SEAT_W * (rt.type === 'tbar' ? 0.5 : 1);
     else if (seat !== undefined && rt.type === 'gondola') lat += (seat % 2 === 0 ? -0.4 : 0.4);
+    if (down) lat = -lat;
     out.x = rt.ax + rt.dx * s - rt.dz * lat;
     out.z = rt.az + rt.dz * s + rt.dx * lat;
     out.y = rt.ground ? this._interp(rt.gy, s, rt.step, rt.n) + (rt.type === 'carpet' ? 0.15 : 0.05) : this._attachY(rt, s) - rt.drop;
-    out.yaw = Math.atan2(rt.dx, rt.dz);
+    out.yaw = down ? Math.atan2(-rt.dx, -rt.dz) : Math.atan2(rt.dx, rt.dz);
     return out;
   }
 
@@ -914,17 +1021,22 @@ export class LiftSystem {
         const ql = rt.queue.length;
         rt.waitEma += (ql / rt.throughput - rt.waitEma) * kEma;
         if (ql > rt.peakQueue) rt.peakQueue = ql;
+        const dq = rt.downQueue.length;
+        if (dq || rt.downEma > 0.01) rt.downEma += (dq / rt.throughput - rt.downEma) * kEma;
+        if (dq > rt.peakDownQueue) rt.peakDownQueue = dq;
       }
       // prune finished riders (FIFO: same ride time for everybody)
       while (rt.riders.length && rt.riders[0].rideUntil < this.simTime) rt.riders.shift();
+      while (rt.ridersDown.length && rt.ridersDown[0].rideUntil < this.simTime) rt.ridersDown.shift();
       const wind = weather?.windClosed?.(rt.type);
-      rt.running = simDt > 0 && ((open && liftsOpen && !wind) || rt.riders.length > 0);
+      rt.running = simDt > 0 && ((open && liftsOpen && !wind) || rt.riders.length > 0 || rt.ridersDown.length > 0);
       if (rt.running) rt.clockT += simDt;
       // boarding
       const k = Math.floor(rt.clockT / rt.interval);
       if (k > rt.lastK) {
         rt.lastK = k;
         if (open && !wind && g.clock.boardingAllowed() && rt.queue.length) this._board(rt, skiers);
+        if (rt.downQueue.length && this.downloadAllowed(rt.id)) this._boardDown(rt, skiers);
       }
       if (simDt > 0) this._checkSaturation(rt, simDt, open && !wind);
       if (rt.running || rt.dirty) {
@@ -938,7 +1050,7 @@ export class LiftSystem {
       this._routeT = (this._routeT || 0) + simDt;
       if (this._routeT >= QUEUE.ROUTE_REFRESH) {
         this._routeT = 0;
-        g.graph?.refreshLiftCosts?.(this._waitOf || (this._waitOf = (id) => { const r = this.rt.get(id); return r ? r.waitEma : 0; }));
+        g.graph?.refreshLiftCosts?.(this._waitOf || (this._waitOf = (id, down) => { const r = this.rt.get(id); return r ? (down ? r.downEma : r.waitEma) : 0; }));
       }
     }
     if (touched) {
@@ -966,7 +1078,7 @@ export class LiftSystem {
         if (val && hasKey('lift.saturatedCritical')) {
           let sector = '';
           if (val.role === 'return' && val.returnHome >= 0) sector = gr.homeName(val.returnHome);
-          else if (val.unlockShare >= CHOICE.ACCESS_SHARE) sector = gr.sectorName(val.baseTop >= 0 && val.baseTop !== val.baseBottom ? val.baseTop : val.baseBottom);
+          else if (val.unlockShare >= CHOICE.ACCESS_SHARE || val.unlockShareHome >= CHOICE.ACCESS_SHARE_HOME) sector = gr.sectorName(val.baseTop >= 0 && val.baseTop !== val.baseBottom ? val.baseTop : val.baseBottom);
           if (sector) text = t('lift.saturatedCritical', { name: rt.rec.name, sector, n: rt.queue.length });
         }
         ev.emit('toast', { text: text || t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad' });
@@ -999,11 +1111,32 @@ export class LiftSystem {
     }
   }
 
+  /** riding down: up to `seats` skiers of the top line board a descending carrier (not a lap: own counters) */
+  _boardDown(rt, skiers) {
+    const n = Math.min(rt.def.seats, rt.downQueue.length);
+    const day = dayLiftStats(this.game.state);
+    for (let i = 0; i < n; i++) {
+      const sk = rt.downQueue.shift();
+      const wait = this.simTime - (sk.queueEnterTime ?? this.simTime);
+      rt.downWaitSum += wait; rt.ridesDown++;
+      day.downloads = (day.downloads || 0) + 1;
+      sk.waitTime = wait;
+      sk.queueLiftId = null;
+      sk.rideLiftId = rt.id;
+      sk.rideStart = this.simTime;
+      sk.rideTime = rt.rideTime;
+      sk.rideUntil = this.simTime + rt.rideTime;
+      sk.rideSeat = i;
+      rt.ridersDown.push(sk);
+      skiers?.onBoardDown?.(sk, rt.id);
+    }
+  }
+
   _writeCarriers(rt) {
     const st = this.styles[rt.style];
     if (!st) return;
     const arr = st.mesh.instanceMatrix.array;
-    const speed = rt.def.speed, len = rt.length, spacing = rt.spacing, Lh = rt.Lh;
+    const speed = rt.speed, len = rt.length, spacing = rt.spacing, Lh = rt.Lh;
     const dx = rt.dx, dz = rt.dz, ax = rt.ax, az = rt.az, upLat = rt.upLat;
     const base = (rt.clockT * speed) % spacing;
     const pc = rt.pitchC, ps = rt.pitchS;

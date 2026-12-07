@@ -1,7 +1,8 @@
 // Peakside — navigation graph (owner: sim agent). Contract: docs/ARCHITECTURE.md "Graph".
 //
 // Nodes: home door, building doors, lift bottoms/tops, piste starts/ends, piste junctions.
-// Edges: 'piste' (one segment of a piste between two nodes), 'lift' (bottom -> top), 'walk' (short links).
+// Edges: 'piste' (one segment of a piste between two nodes), 'lift' (bottom -> top), 'walk' (short links),
+// 'down' (top -> bottom: riding a cable lift down, LIFTS[type].download; only on the ways home, never a "lap").
 // Near-coincident piste/lift end points (<= MERGE_DIST) are merged into one node; a piste start/end lying
 // within WALK_LINK_RADIUS of another piste's centerline becomes a junction node on that piste (which is
 // split into segments there); a lift station within WALK_LINK_RADIUS of a piste's centerline gets a junction on
@@ -13,9 +14,9 @@
 //   WALK_MAX_RISE. A piste works when its start is reachable from a village and its end leads back to one.
 import {
   PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE,
-  CHOICE, LEVEL_MIX,
+  CHOICE, LEVEL_MIX, QUEUE, TRAVEL,
 } from '../config/balance.js';
-import { t } from '../core/i18n.js';
+import { t, hasKey } from '../core/i18n.js';
 
 const LEVEL_LIMITED = FIT.map((row) => row.some((f) => f < 0)); // levels for which some difficulty is "too hard"
 const MERGE_DIST = 6;          // piste/lift end points closer than this share one node
@@ -99,6 +100,7 @@ export class Graph {
     this._keys = new Map();
     this._bnode = new Map();     // building id -> node
     this._liftEdge = new Map();  // lift id -> edge index
+    this._downEdge = new Map();  // lift id -> 'down' edge index (lifts skiers may ride down)
     this._pisteEdges = new Map(); // piste id -> [edge idx]
     this._routes = {};
     this._reachTopo = null;
@@ -140,6 +142,26 @@ export class Graph {
 
   rebuildFromState() { this._rebuild(); }
 
+  /**
+   * TRAVEL scales changed (game.setTravelScale, after lifts.applyTravelScale): piste / walk edge times, base areas,
+   * route tables and lift values recomputed in place (lift edges read the new ride times). No rebuild: node / edge
+   * indices (skier plans) stay valid.
+   */
+  applyTravelScale() {
+    if (this._dirty || this._building || !this.edges.length) { this._flush(); return; }
+    this._scaleTravel();
+    this._computeSectors();
+    this._computeDynamic();
+  }
+
+  _scaleTravel() {
+    const ks = 1 / TRAVEL.SKI_SPEED_SCALE, kw = 1 / TRAVEL.WALK_SPEED_SCALE;
+    for (const e of this.edges) {
+      if (e.kind === 'piste') e.cost = e.t0 * ks;
+      else if (e.kind === 'walk') e.cost = e.t0 * kw;
+    }
+  }
+
   dispose() { for (const off of this._offs) off(); this._offs.length = 0; }
 
   update(dt) {
@@ -173,11 +195,12 @@ export class Graph {
   }
 
   /** meters of pistes reachable from home AND served by lifts, per difficulty [green, blue, red, black] */
-  /** home nodes with arrival weights (served piste meters reachable from each; equal when none) */
+  /** home nodes (villages + arrival bases) with arrival weights (served piste meters reachable from each; equal when none) */
   homeWeights() {
     this._flush();
     const tot = this._homeReach.reduce((a, b) => a + b, 0);
-    return this.homeNodes.map((n, i) => ({ node: n, w: tot > 0 ? this._homeReach[i] : 1 }));
+    // x BUILDINGS[type].arrivals for arrival bases that define it (parking...), villages 1
+    return this.homeNodes.map((n, i) => ({ node: n, w: (tot > 0 ? this._homeReach[i] : 1) * (this._homeArr ? this._homeArr[i] ?? 1 : 1) }));
   }
 
   /** nearest home node to a point */
@@ -234,7 +257,11 @@ export class Graph {
     const ei = this._liftEdge.get(id);
     if (ei === undefined) return { reachable: false, returns: false, ok: false };
     const e = this.edges[ei];
-    const reachable = this.nodeReached(e.from), returns = this.nodeReturns(e.to);
+    const reachable = this.nodeReached(e.from);
+    // riding the lift itself back down does not count: its top must lead somewhere (piste, walk, another lift)
+    let returns = false;
+    const back = this._backTopo;
+    if (back) for (const oi of this.out[e.to]) { if (oi !== e.down && back[this.edges[oi].to]) { returns = true; break; } }
     return { reachable, returns, ok: reachable && returns };
   }
 
@@ -272,6 +299,8 @@ export class Graph {
 
   buildingNode(id) { this._flush(); const n = this._bnode.get(id); return n === undefined ? -1 : n; }
   liftEdgeOf(liftId) { this._flush(); const e = this._liftEdge.get(liftId); return e === undefined ? -1 : e; }
+  /** 'down' edge (top -> bottom) of a lift skiers may ride down, or -1 */
+  downEdgeOf(liftId) { this._flush(); const e = this._downEdge.get(liftId); return e === undefined ? -1 : e; }
 
   /** nearest live node to (x,z) within maxDist (default unlimited) or -1 */
   nearestNode(x, z, maxDist = Infinity) {
@@ -316,10 +345,14 @@ export class Graph {
     return a;
   }
 
+  /** cost of 'piste' / 'walk' edges = travel time at the original speeds (t0) / TRAVEL scale (see _scaleTravel) */
   _addEdge(kind, from, to, len, cost, extra) {
     const id = this.edges.length;
+    const t0 = cost;
+    if (kind === 'piste') cost = t0 / TRAVEL.SKI_SPEED_SCALE;
+    else if (kind === 'walk') cost = t0 / TRAVEL.WALK_SPEED_SCALE;
     const e = {
-      id, kind, from, to, len, cost, pisteId: 0, liftId: 0, s0: 0, s1: 0, difficulty: 0,
+      id, kind, from, to, len, cost, t0, pisteId: 0, liftId: 0, s0: 0, s1: 0, difficulty: 0,
       usable: true, served: true, mask: 0, dy: this.nodes[to].y - this.nodes[from].y,
     };
     if (extra) Object.assign(e, extra);
@@ -327,6 +360,24 @@ export class Graph {
     this.out[from].push(id);
     this.inc[to].push(id);
     return id;
+  }
+
+  /**
+   * Edges of one lift: 'lift' bottom -> top (cost = ride + average wait) and, for types with LIFTS[type].download,
+   * 'down' top -> bottom (time = ride + down-line wait, cost = time x QUEUE.DOWN_COST_K + QUEUE.DOWN_PENALTY). Both
+   * carry liftId; up.down / down.up point to each other. @returns {number} the 'lift' edge index
+   */
+  _addLiftEdges(liftId, a, b, rt) {
+    const ei = this._addEdge('lift', a, b, rt.length, rt.rideTime + (rt.waitEma || 0), { liftId, ride: rt.rideTime, runs: true, val: null, maskL: [0, 0, 0, 0], down: -1 });
+    this._liftEdge.set(liftId, ei);
+    const def = LIFTS[rt.type];
+    if (def && def.download && a !== b) {
+      const time = rt.rideTime + (rt.downEma || 0);
+      const di = this._addEdge('down', b, a, rt.length, downCost(time), { liftId, ride: rt.rideTime, time, runs: true, up: ei });
+      this.edges[ei].down = di;
+      this._downEdge.set(liftId, di);
+    }
+    return ei;
   }
 
   _rebuild() {
@@ -347,24 +398,28 @@ export class Graph {
   _build() {
     const g = this.game, st = g.state, terrain = g.terrain;
     this.nodes.length = 0; this.edges.length = 0; this.out.length = 0; this.inc.length = 0;
-    this._keys.clear(); this._bnode.clear(); this._liftEdge.clear(); this._pisteEdges.clear();
+    this._keys.clear(); this._bnode.clear(); this._liftEdge.clear(); this._downEdge.clear(); this._pisteEdges.clear();
 
-    // --- home + building doors
+    // --- home + building doors. Villages first, then the other arrival bases (BUILDINGS[type].base, e.g. a valley
+    // parking): every base is a 'home' node (arrivals, ways home, base areas, access lifts) like a village.
     const home = st.buildings.find((b) => b.type === 'home');
-    this.homeNode = -1; this.homeNodes = [];
-    for (const b of st.buildings) {
-      const d = g.buildings.doorPosition(b.id, _tmp);
-      if (!d) continue;
-      if (b.type === 'home') {
-        const hid = this._addNode('home', this.homeNodes.length ? 'h' + b.id : 'h', d.x, d.y, d.z, b.id, 'b' + b.id, 'home');
+    this.homeNode = -1; this.homeNodes = []; this._homeArr = [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of st.buildings) {
+        if (pass === 0 ? b.type !== 'home' : (b.type === 'home' || !isBaseBuilding(b))) continue;
+        const d = g.buildings.doorPosition(b.id, _tmp);
+        if (!d) continue;
+        const hid = this._addNode('home', this.homeNodes.length ? 'h' + b.id : 'h', d.x, d.y, d.z, b.id, 'b' + b.id, b.type);
         this.nodes[hid].fp = this._footprint(b);
         this._bnode.set(b.id, hid);
         this.homeNodes.push(hid);
+        const def = BUILDINGS[b.type];
+        this._homeArr.push(def && typeof def.arrivals === 'number' ? Math.max(0, def.arrivals) : 1);
         if (this.homeNode < 0) this.homeNode = hid;
       }
     }
     for (const b of st.buildings) {
-      if (b.type === 'home') continue;
+      if (isBaseBuilding(b)) continue;
       const d = g.buildings.doorPosition(b.id, _tmp);
       if (!d) continue;
       const id = this._addNode('building', 'b:' + b.id, d.x, d.y, d.z, b.id, 'b' + b.id, b.type);
@@ -454,11 +509,7 @@ export class Graph {
     }
 
     // --- lift edges (cost = ride + current average wait, refreshed by refreshLiftCosts)
-    for (const { l, rt, a, b } of liftInfos) {
-      const cost = rt.rideTime + (rt.waitEma || 0);
-      const ei = this._addEdge('lift', this._find(a), this._find(b), rt.length, cost, { liftId: l.id, ride: rt.rideTime, runs: true, val: null, maskL: [0, 0, 0, 0] });
-      this._liftEdge.set(l.id, ei);
-    }
+    for (const { l, rt, a, b } of liftInfos) this._addLiftEdges(l.id, this._find(a), this._find(b), rt);
 
     // --- piste segment edges
     for (const info of infos.values()) {
@@ -549,13 +600,17 @@ export class Graph {
 
     for (const e of edges) {
       if (e.kind === 'piste') { e.served = pOpen.get(e.pisteId) !== false; e.usable = e.served; }
-      else if (e.kind === 'lift') {
+      else if (e.kind === 'lift' || e.kind === 'down') {
         e.served = lOpen.get(e.liftId) !== false;
         const rt = g.lifts.getRuntime(e.liftId);
         const windy = !!(rt && wind && wind.windClosed && wind.windClosed(rt.type));
         e.runs = e.served && !windy;          // operating today (ignores the 16:30 stop): lift values use this
-        e.usable = e.runs && !liftsDone;
-        if (rt) { e.ride = rt.rideTime; e.cost = rt.rideTime + (rt.waitEma || 0); }
+        const down = e.kind === 'down';
+        e.usable = e.runs && (down || !liftsDone); // riding down: until the end of the day (lines are cleared)
+        if (rt) {
+          e.ride = rt.rideTime;
+          if (down) { e.time = rt.rideTime + (rt.downEma || 0); e.cost = downCost(e.time); } else e.cost = rt.rideTime + (rt.waitEma || 0);
+        }
       } else { e.served = true; e.usable = true; }
     }
 
@@ -630,7 +685,7 @@ export class Graph {
     for (const b of st.buildings) {
       if (b.open === false) continue;
       const n = this._bnode.get(b.id);
-      if (n === undefined || b.type === 'home') continue;
+      if (n === undefined || isBaseBuilding(b)) continue;
       if (b.type === 'restaurant' || b.type === 'summitRestaurant') targets.food.push(n);
       else if (b.type === 'cafe') targets.cafe.push(n);
       else if (b.type === 'rental') targets.rental.push(n);
@@ -641,7 +696,8 @@ export class Graph {
 
   _runRoutes() {
     const tg = this._routeTargets || this._targets();
-    for (const k of KINDS) this._routes[k] = this._dijkstraInto(tg[k], this._routes[k]);
+    // riding down is for going home only (food / rental / school routes never download)
+    for (const k of KINDS) this._routes[k] = this._dijkstraInto(tg[k], this._routes[k], 'usable', -1, k === 'home');
     for (let h = 0; h < this.homeNodes.length; h++) this._routesHome[h] = this._dijkstraInto([this.homeNodes[h]], this._routesHome[h]);
     this._routesHome.length = this.homeNodes.length;
     if (this._eLvl.length === this.edges.length) {
@@ -657,11 +713,14 @@ export class Graph {
    * Live route costs (LIFT_MODEL §3.1 d): every lift edge costs ride + getWait(liftId) (s-sim), then the route tables
    * (5 kinds + one per village) are recomputed in place. Lift values are not touched. Called by lifts.tick every
    * QUEUE.ROUTE_REFRESH s-sim. Cheap (< 1 ms on ~2000 nodes).
-   * @param {(liftId:number)=>number} getWait
+   * @param {(liftId:number, down:boolean)=>number} getWait  down: wait of the line at the top for riding down
    */
   refreshLiftCosts(getWait) {
     if (this._dirty || this._building || !this.edges.length) return;
-    for (const e of this.edges) if (e.kind === 'lift') e.cost = (e.ride || 0) + (getWait(e.liftId) || 0);
+    for (const e of this.edges) {
+      if (e.kind === 'lift') e.cost = (e.ride || 0) + (getWait(e.liftId, false) || 0);
+      else if (e.kind === 'down') { e.time = (e.ride || 0) + (getWait(e.liftId, true) || 0); e.cost = downCost(e.time); }
+    }
     this._runRoutes();
   }
 
@@ -669,9 +728,9 @@ export class Graph {
 
   /**
    * reverse Dijkstra into `out` (reused when the size matches). flag 'runs': running lifts count even after 16:30.
-   * level >= 0: only pistes compatible with that skier level (this._eLvl)
+   * level >= 0: only pistes compatible with that skier level (this._eLvl). down = false: no riding down
    */
-  _dijkstraInto(targets, out, flag = 'usable', level = -1) {
+  _dijkstraInto(targets, out, flag = 'usable', level = -1, down = true) {
     const N = this.nodes.length;
     const day = flag === 'runs';
     if (!out || out.dist.length !== N) out = { dist: new Float32Array(N), next: new Int32Array(N) };
@@ -687,7 +746,9 @@ export class Graph {
       const du = dist[u];
       for (const ei of inc[u]) {
         const e = edges[ei];
-        if (!(day && e.kind === 'lift' ? e.runs : e.usable)) continue;
+        const ek = e.kind;
+        if (ek === 'down' && !down) continue;
+        if (!(day && (ek === 'lift' || ek === 'down') ? e.runs : e.usable)) continue;
         if (lb && !(eLvl[ei] & lb)) continue;
         const nd = du + e.cost;
         if (nd < dist[e.from]) { dist[e.from] = nd; next[e.from] = ei; heap.push(nd, e.from); }
@@ -765,7 +826,7 @@ export class Graph {
       const du = dist[u];
       for (const ei of this.inc[u]) {
         const e = edges[ei];
-        if (e.kind === 'lift') continue;
+        if (e.kind === 'lift' || e.kind === 'down') continue;
         const nd = du + e.cost;
         if (nd < dist[e.from] && !isBase[e.from]) { dist[e.from] = nd; sector[e.from] = sector[u]; heap.push(nd, e.from); }
       }
@@ -816,7 +877,7 @@ export class Graph {
   /**
    * Bit-parallel BFS (FIFO) over the CSR arrays: every bit of `rootBits[i]` spreads from roots[i] along edges whose
    * `trav` has that bit (travAll: bit 4 = any level, spread to every bit). dir 0 = forward (out), 1 = backward (inc).
-   * Edge `skip` is excluded. Early stop: returns -1 as soon as node `watch` holds all of `watchBits` (nothing lost).
+   * Edge `skip` (a lift edge) is excluded, with its 'down' edge (riding that lift down). Early stop: returns -1 as soon as node `watch` holds all of `watchBits` (nothing lost).
    * `meters` (forward only): metres of piste edges leaving reached nodes, per bit (0..4).
    * @returns {number} stamp of the reached nodes (S.stamp[n] === stamp, bits in mask[n]) or -1 (stopped early)
    */
@@ -824,6 +885,7 @@ export class Graph {
     const stamp = S.stamp, queue = S.stack, trav = S.trav, done = S.done, piste = S.piste, eLen = S.eLen;
     const cur = ++S.cur;
     const cap = queue.length;
+    const skipB = skip >= 0 && this.edges[skip] && this.edges[skip].down >= 0 ? this.edges[skip].down : -1;
     let qh = 0, qt = 0;
     if (meters) meters[0] = meters[1] = meters[2] = meters[3] = meters[4] = 0;
     for (let i = 0; i < roots.length; i++) {
@@ -842,7 +904,7 @@ export class Graph {
       done[u] |= nb;
       for (let k = S0[u], k1 = S0[u + 1]; k < k1; k++) {
         const ei = L0[k];
-        if (ei === skip) continue;
+        if (ei === skip || ei === skipB) continue;
         const tv = travAll ? (trav[ei] & 16 ? 0xffff : 0) : trav[ei];
         const add = nb & tv;
         if (!add) continue;
@@ -872,7 +934,7 @@ export class Graph {
     const FW = [CHOICE.FIT_W['-1'], CHOICE.FIT_W[0], CHOICE.FIT_W[1], CHOICE.FIT_W[2]]; // index f + 1
     const quality = new Map();
     for (const p of st.pistes) quality.set(p.id, p.quality == null ? 1 : p.quality);
-    const spd = [0, 1, 2, 3].map((L) => 1 / (PISTE.SKI_SPEED[L] * 0.8));
+    const spd = [0, 1, 2, 3].map((L) => 1 / (PISTE.SKI_SPEED[L] * 0.8 * TRAVEL.SKI_SPEED_SCALE));
     // --- flat edge arrays. trav bits 0..3 = traversable by level L (compatible piste / walk / running lift), bit 4 = any level
     for (let i = 0; i < E; i++) {
       const e = edges[i];
@@ -881,7 +943,7 @@ export class Graph {
       if (e.kind === 'walk') {
         tv = 31;
         for (let L = 0; L < 4; L++) { gainL[i * 4 + L] = 0; timeL[i * 4 + L] = e.cost; }
-      } else if (e.kind === 'lift') { tv = e.runs ? 31 : 0; isLift[i] = 1; }
+      } else if (e.kind === 'lift' || e.kind === 'down') { tv = e.runs ? 31 : 0; isLift[i] = 1; } // down: reach / way back only, no descent value
       else if (e.usable) {
         piste[i] = 1; eDiff[i] = e.difficulty; ePid[i] = e.pisteId;
         tv = 16;
@@ -945,7 +1007,8 @@ export class Graph {
     // --- baselines: compatible meters reached from the villages (5 bits: levels + any)
     const homes = this.homeNodes, H = Math.min(homes.length, MAX_HOMES);
     const rootBits31 = homes.map(() => 31);
-    const D = [0, 0, 0, 0, 0], M = [0, 0, 0, 0, 0];
+    const D = [0, 0, 0, 0, 0], M = [0, 0, 0, 0, 0], DH = [0, 0, 0, 0, 0], MH = [0, 0, 0, 0, 0];
+    const homeCache = [];   // per village: {len, bits} of its own forward reach (several villages only)
     const curBase = this._bfsBits(S, N, homes, rootBits31, 0, S.mask, -1, false, -1, 0, D);
     const reachedBase = S.baseMask;
     for (let n = 0; n < N; n++) reachedBase[n] = S.stamp[n] === curBase ? S.mask[n] : 0;
@@ -971,7 +1034,7 @@ export class Graph {
       const top = e.to;
       const val = {
         vSki: [0, 0, 0, 0], tDown: [0, 0, 0, 0], nVar: [0, 0, 0, 0], trap: [true, true, true, true], unlock: [0, 0, 0, 0],
-        unlockLen: 0, unlockShare: 0, returnFor: 0, strand: 0,
+        unlockLen: 0, unlockShare: 0, unlockShareHome: 0, returnFor: 0, strand: 0,
         baseBottom: sector[e.from] ?? -1, baseTop: top < sector.length ? sector[top] : -1,
         alts: [], basesAhead: new Uint32Array(4), role: 'loop', roleTarget: null,
         ahead1: [0, 0, 0, 0], vW: 0, anyMask: 0, isCarpet: g.lifts.getRuntime(e.liftId)?.type === 'carpet',
@@ -1034,6 +1097,25 @@ export class Graph {
           val.unlockShare = Math.max(0, Math.min(1, share));
         }
       }
+      // several villages: share of what the bottom's OWN village reaches that needs this lift (a valley village's /
+      // parking's gondola up to the ski area is its access lift even when another village reaches the same runs)
+      const bsec = this.sectors[val.baseBottom];
+      // (only for small bases, <= 3 lifts leave it: a big village never depends on one lift for 80 % of its reach)
+      if (e.runs && homes.length > 1 && bsec && bsec.homeIdx >= 0 && bsec.liftIds.length <= 3 && val.unlockShare < CHOICE.ACCESS_SHARE) {
+        const hi = bsec.homeIdx;
+        let hc = homeCache[hi];
+        if (!hc) { // what this village reaches (metres, any level) and with which bits, once per village
+          const c0 = this._bfsBits(S, N, [homes[hi]], rootBits31, 0, S.mask, -1, false, -1, 0, DH);
+          const bits = new Uint16Array(N);
+          for (let n = 0; n < N; n++) bits[n] = S.stamp[n] === c0 ? S.mask[n] : 0;
+          hc = homeCache[hi] = { len: DH[4], bits };
+        }
+        if (hc.len > 0) {
+          // stops early (nothing lost) when the top is reached without this lift with every bit it had
+          const cu = this._bfsBits(S, N, [homes[hi]], rootBits31, 0, S.mask, li, false, top, hc.bits[top], MH);
+          if (cu >= 0) val.unlockShareHome = Math.max(0, Math.min(1, (hc.len - MH[4]) / hc.len));
+        }
+      }
       // returnFor: places reached from village h that can no longer get back to h without this lift
       if (e.runs && H > 0) {
         // stops early when the bottom still gets back to every village it could (then the lift changes nothing)
@@ -1060,6 +1142,27 @@ export class Graph {
       lifts.push(e);
     }
     this.vSkiMax = vMax;
+
+    // --- transport value: a lift whose top is another base area (gondola up to a village / mid station) is worth the
+    // best lift skiers board there (x CHOICE.LINK_V per hop, 3 hops), with that lift's ride + descent as extra time
+    for (const e of lifts) { e.val.vLink = [0, 0, 0, 0]; e.val.tLink = [0, 0, 0, 0]; }
+    for (let pass = 0; pass < 3; pass++) {
+      for (const e of lifts) {
+        const val = e.val;
+        if (!e.runs || val.baseTop < 0 || val.baseTop === val.baseBottom) continue;
+        for (let L = 0; L < 4; L++) {
+          let best = 0, bt = 0;
+          for (const o of lifts) {
+            const ov = o.val;
+            if (o === e || !o.runs || ov.baseBottom !== val.baseTop || ov.trap[L]) continue;
+            const own = ov.vSki[L], lk = ov.vLink[L] * CHOICE.LINK_V;
+            const v = own >= lk ? own : lk;
+            if (v > best) { best = v; bt = (o.ride || 0) + (own >= lk ? ov.tDown[L] : ov.tLink[L]); }
+          }
+          val.vLink[L] = Math.round(best); val.tLink[L] = bt;
+        }
+      }
+    }
 
     // --- second pass: alternatives, bases ahead, role
     const sectors = this.sectors;
@@ -1096,7 +1199,7 @@ export class Graph {
         if (hs !== val.baseBottom) { retH = h; break; }
       }
       const rt = g.lifts.getRuntime(e.liftId);
-      if (bottomHome >= 0 && val.unlockShare >= CHOICE.ACCESS_SHARE) { val.role = 'access'; val.roleTarget = null; }
+      if (bottomHome >= 0 && (val.unlockShare >= CHOICE.ACCESS_SHARE || val.unlockShareHome >= CHOICE.ACCESS_SHARE_HOME)) { val.role = 'access'; val.roleTarget = null; }
       else if (retH >= 0) { val.role = 'return'; val.roleTarget = sector[homes[retH]] ?? null; val.returnHome = retH; }
       else if (val.baseTop >= 0 && val.baseTop !== val.baseBottom) { val.role = 'link'; val.roleTarget = val.baseTop; }
       else if ((rt && rt.type === 'carpet') || (!val.trap[0] && val.vSki[0] > 0 && !(val.anyMask & 12))) { val.role = 'beginner'; val.roleTarget = null; }
@@ -1108,8 +1211,9 @@ export class Graph {
   /**
    * Value card of a lift (LIFT_MODEL §3.1 b), recomputed on every network / open / wind change (graph.version).
    * @returns {null|{vSki:number[],tDown:number[],nVar:number[],trap:boolean[],unlock:number[],unlockLen:number,
-   *   unlockShare:number,returnFor:number,strand:number,baseBottom:number,baseTop:number,alts:number[],
-   *   basesAhead:Uint32Array,role:'access'|'return'|'link'|'beginner'|'loop',roleTarget:number|null}}
+   *   unlockShare:number,unlockShareHome:number,returnFor:number,strand:number,baseBottom:number,baseTop:number,alts:number[],
+   *   basesAhead:Uint32Array,role:'access'|'return'|'link'|'beginner'|'loop',roleTarget:number|null,
+   *   vLink:number[],tLink:number[]}}  vLink/tLink: transport value (best lift at the top base area) and its extra time
    */
   liftValue(liftId) {
     this._flush();
@@ -1131,11 +1235,15 @@ export class Graph {
     return t('map.area.sector', { name: l ? l.name : '?' });
   }
 
-  /** display name of village index h (homeNodes order) */
+  /** display name of village index h (homeNodes order); an arrival base (parking...): its name / its type name */
   homeName(h) {
     const n = this.nodes[this.homeNodes[h]];
     const b = n ? this.game.state.buildings.find((x) => x.id === n.ref) : null;
     if (b && b.nameKey) return t(b.nameKey);
+    if (b && b.type !== 'home') {
+      if (typeof b.name === 'string' && b.name) return b.name;
+      if (hasKey(`building.name.${b.type}`)) return t(`building.name.${b.type}`);
+    }
     const m = this.game.map;
     return m && m.nameKey ? t(m.nameKey) : t('piste.net.village');
   }
@@ -1191,13 +1299,35 @@ export class Graph {
       const ei = r.next[n];
       if (ei < 0) break;
       const e = this.edges[ei];
-      if (e.kind === 'lift') { const w = getWait(e.liftId) || 0; if (w > bw) { bw = w; best = e.liftId; } }
+      if (e.kind === 'lift' || e.kind === 'down') { const w = getWait(e.liftId, e.kind === 'down') || 0; if (w > bw) { bw = w; best = e.liftId; } }
       n = e.to;
     }
     return best;
   }
 
-  /** true when the route to village h from `node` (for skier level L, see routeHome) rides at least one lift */
+  /**
+   * Way home to village h from `node` for level L (table of routeHome): `out.time` = real travel time in s-sim (riding
+   * down counted as ride + wait, without its route penalty; INF when there is no way), `out.lift` = it rides a lift
+   * (up or down), `out.up` = it rides a lift UP (deadline 16:30; riding down only: the last descent, later).
+   * Walks the route once, no allocation. @returns {object} out
+   */
+  homeRoute(h, node, L, out) {
+    const r = this.routeHome(h, L, node);
+    out.time = INF; out.lift = false; out.up = false;
+    if (node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return out;
+    let n = node, guard = 0, time = 0, lift = false, up = false;
+    while (guard++ < 400) {
+      const ei = r.next[n];
+      if (ei < 0) break;
+      const e = this.edges[ei];
+      if (e.kind === 'down') { time += e.time || e.ride || 0; lift = true; } else { time += e.cost; if (e.kind === 'lift') lift = up = true; }
+      n = e.to;
+    }
+    out.time = time; out.lift = lift; out.up = up;
+    return out;
+  }
+
+  /** true when the route to village h from `node` (for skier level L, see routeHome) rides at least one lift (up or down) */
   homeRouteUsesLift(h, node, L = -1) {
     const r = this.routeHome(h, L, node);
     if (node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return false;
@@ -1206,7 +1336,7 @@ export class Graph {
       const ei = r.next[n];
       if (ei < 0) return false;
       const e = this.edges[ei];
-      if (e.kind === 'lift') return true;
+      if (e.kind === 'lift' || e.kind === 'down') return true;
       n = e.to;
     }
     return false;
@@ -1214,6 +1344,10 @@ export class Graph {
 }
 
 const EMPTY = [];
+/** a village, or a building whose type is an arrival base (BUILDINGS[type].base: parking...) */
+export function isBaseBuilding(b) { return !!b && (b.type === 'home' || !!(BUILDINGS[b.type] && BUILDINGS[b.type].base)); }
+/** route cost of riding a lift down (time = ride + wait): an open run home is preferred unless about twice as long */
+function downCost(time) { return time * QUEUE.DOWN_COST_K + QUEUE.DOWN_PENALTY; }
 function isLiftKind(k) { return k === 'liftBottom' || k === 'liftTop'; }
 
 // ------------------------------------------------------------------ connection rule for tools / UI
@@ -1304,9 +1438,9 @@ export function findLink(game, role, x, z, opts = {}) {
       }
     }
   }
-  // villages (door of each home building)
+  // villages (door of each home building) and arrival bases (parking...)
   for (const b of st.buildings || []) {
-    if (b.type !== 'home') continue;
+    if (!isBaseBuilding(b)) continue;
     const d = game.buildings?.doorPosition?.(b.id, _door);
     const hx = d ? d.x : b.x, hz = d ? d.z : b.z;
     const hy = d && Number.isFinite(d.y) ? d.y : (T ? T.heightAt(hx, hz) : y0);
@@ -1362,8 +1496,8 @@ export function findBuildingLink(game, type, x, z, rot = 0, opts = {}) {
       live: kind === 'home' ? true : live(key), why: dist > radius ? 'far' : null, ...extra });
   };
   for (const b of st.buildings || []) {
-    if (b.type !== 'home' || b.id === opts.ignoreBuilding) continue;
-    const hd = BUILDINGS.home || { w: 18, d: 18 };
+    if (!isBaseBuilding(b) || b.id === opts.ignoreBuilding) continue;
+    const hd = BUILDINGS[b.type] || BUILDINGS.home || { w: 18, d: 18 };
     const hh = Math.max(hd.w, hd.d) / 2;   // same measure as the graph build (home centre + half-size)
     const dd = game.buildings?.doorPosition?.(b.id, _door);
     const hx = dd ? dd.x : b.x, hz = dd ? dd.z : b.z;

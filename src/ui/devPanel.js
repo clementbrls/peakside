@@ -579,6 +579,7 @@ function liftsSection(c) {
   const gSpeed = sliderRow(T('lifts.cable'), { min: 0.25, max: 4, step: 0.25, value: tools.liftSpeedMult, fmt: (v) => `x${v}`, onChange: (v) => { tools.setLiftSpeedScale(v); say(T('lifts.cableSet', { n: v })); } });
   const gThru = sliderRow(T('lifts.throughput'), { min: 0.25, max: 4, step: 0.25, value: tools.liftThroughputAll, fmt: (v) => `x${v}`, onChange: (v) => tools.setLiftThroughputAll(v) });
   const gSki = sliderRow(T('lifts.ski'), { min: 0.25, max: 4, step: 0.25, value: tools.skiMult, fmt: (v) => `x${v}`, onChange: (v) => { tools.setSkiSpeedScale(v); say(T('lifts.skiSet', { n: v })); } });
+  const gWalk = sliderRow(T('lifts.walk'), { min: 0.25, max: 4, step: 0.25, value: tools.walkMult, fmt: (v) => `x${v}`, onChange: (v) => { tools.setWalkSpeedScale(v); say(T('lifts.walkSet', { n: v })); } });
   const per = new Map();
 
   function buildCtl() {
@@ -618,7 +619,7 @@ function liftsSection(c) {
     note(T('lifts.tableNote')),
     group(btn(T('lifts.console'), () => { game.liftReport(); game.flowReport(); say(T('lifts.consoleDone')); })),
     el('div', { class: 'dv-sub', text: T('lifts.global') }),
-    gSpeed.root, note(T('lifts.cableNote')), gThru.root, gSki.root,
+    gSpeed.root, gSki.root, gWalk.root, note(T('lifts.cableNote')), gThru.root,
     el('div', { class: 'dv-sub', text: T('lifts.each') }),
     ctl,
   ]);
