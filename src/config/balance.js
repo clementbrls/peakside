@@ -89,19 +89,48 @@ export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost 
 
 // Buildings. capacity = simultaneous customers; service = seconds inside.
 export const BUILDINGS = {
-  home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true },
+  // the welcome centre is also a basic medical centre (ski patrol, see PATROL): few beds, slow care
+  home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true, careBeds: 2, healMin: 120 },
   cafe:       { cost: 10000,  upkeep: 100,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
   restaurant: { cost: 40000,  upkeep: 350,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
   summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
   rental:     { cost: 20000,  upkeep: 200,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
   school:     { cost: 35000,  upkeep: 450,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
+  // Ski patrol (see PATROL): posts send patrollers along the pistes to injured skiers; the main station heals them
+  patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 0, patrollers: 2 },
+  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 1, careBeds: 6, healMin: 60 },
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
   hotel:      { cost: 0, upkeep: 0, w: 20, d: 16, stars: 2, beds: 80,  investor: true, guestMood: 4 },
   palace:     { cost: 0, upkeep: 0, w: 26, d: 20, stars: 4, beds: 140, investor: true, guestMood: 8 },
 };
-export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school'];
+export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school', 'patrolPost', 'patrolCenter'];
+// Ski patrol (src/sim/patrol.js + injuries in src/sim/skiers.js). Times in sim seconds unless named *_MIN (game minutes).
+export const PATROL = {
+  INJURY_RATE: 6e-5,        // injury chance per second of skiing, before risk factors (~1 injury per 400 runs)
+  RISK_MISMATCH: 4,         // piste too hard for the skier's level (FIT < 0)
+  RISK_POOR_SNOW: 2,        // snow quality below 0.5 (scaled in between)
+  RISK_UNGROOMED: 1.3,
+  RISK_STORM: 1.5,
+  RISK_TIRED: 1.6,          // at full fatigue (scaled from half fatigue)
+  RISK_CROWD: 0.08,         // + per skier within CROWD_R (capped at x2)
+  CROWD_R: 15,
+  NETS_FACTOR: 0.5,         // safety nets on a piste
+  SPEED_DOWN: 9,            // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
+  SPEED_UP: 3.5,            // ... going up it (snowmobile)
+  SPEED_FLAT: 6,            // ... on walk links / nearly flat parts
+  FIRST_AID: 20,            // s kneeling next to the casualty
+  HANDOVER: 4,              // s at the door of the care building
+  MAX_WAIT: 150,            // s an injured skier waits for a patroller before limping down alone
+  UNREACHABLE_WAIT: 12,     // s before limping down when no post can reach the piste at all
+  SLOW_WAIT: 60,            // s after which bystanders complain about the patrol
+  BYSTANDER_R: 25,          // m
+  LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
+  BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
+  MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
+  COVER_BANDS_MIN: [2, 5, 10], // overlay bands (game minutes): green / yellow / orange / red beyond
+};
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
 export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference under footprint
 // Connection rule (see docs/ARCHITECTURE.md "Amendment: connection rule"): skiers walk between any two network points

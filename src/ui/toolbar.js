@@ -24,6 +24,14 @@ const liftItem = (id) => {
 };
 const buildingItem = (id) => {
   const B = BUILDINGS[id];
+  if (B.patrollers || B.careBeds) {
+    return {
+      id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
+      rows: [B.patrollers ? [t('patrol.card.patrollers'), String(B.patrollers)] : [t('patrol.card.beds'), String(B.careBeds)],
+        [t('ui.card.upkeep'), perDay(B.upkeep)]],
+      more: B.healMin ? [[t('patrol.card.heal'), `${B.healMin} min`]] : [],
+    };
+  }
   return {
     id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
     rows: [[t('ui.card.capacity'), t('ui.card.capacityVal', { n: B.capacity })], [t('ui.card.serves'), t(`ui.need.${B.need}`)], [t('ui.card.upkeep'), perDay(B.upkeep)], [t('ui.card.mood'), `+${B.mood}`]],

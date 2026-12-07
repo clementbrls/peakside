@@ -69,6 +69,8 @@ const ART = {
   restaurant: `${G}${house(12, 19, 40, 17.5, 11, '<path d="M18 36.5v-7h6v7M40 24.5h6v6h-6zM29 24.5h6v6h-6z"/>')}<path d="M46 12V8h4v6" class="wd"/>`,
   summitRestaurant: `<path d="M2 36.5l17-24 9 11 7-9 27 22z" class="sn"/><path d="M2 36.5h60"/>${house(30, 24, 22, 12.5, 8, '<path d="M37 36.5v-6h5v6M45 28h4"/>')}<path d="M18 12.5V4l7 2.5-7 2.5" class="rf"/>`,
   rental: `${G}${house(14, 21, 28, 15.5, 9, '<path d="M24 36.5v-8h6v8"/>')}<path d="M47 36V13M52 36V15" /><path d="M45.5 13h3M50.5 15h3"/>`,
+  patrolPost: `${G}${house(16, 21, 26, 15.5, 9, '<path d="M29 26v8M25 30h8" class="rf"/>')}<path d="M48 36.5V10"/><path d="M48 10l9 3.5-9 3.5" class="rf"/>`,
+  patrolCenter: `${G}${house(10, 19, 40, 17.5, 10, '<path d="M30 36.5v-6h6v6"/>')}<path d="M33 22v6M30 25h6" class="rf"/><path d="M52 12V5M48.5 8.5h7" class="rf"/>`,
   school: `${G}${house(14, 22, 32, 14.5, 9, '<path d="M22 36.5v-7h6v7M34 26.5h6v5h-6z"/>')}<path d="M50 36.5V9" /><path d="M50 9l9 3.5-9 3.5" class="rf"/>`,
   fir: `${G}<path d="M32 4l10 12h-5l8 10H27l8-10h-5z" class="fr"/><path d="M32 26v10" />`.replace('M32 4l10 12h-5l8 10H27l8-10h-5z', 'M32 4l9 11h-4.5L45 26H19l8.5-11H23z'),
   bench: `${G}<path d="M16 22h32M16 28.5h32" class="wd"/><path d="M18 22v-6M46 22v-6M16 16h32" class="wd"/><path d="M19 28.5v8M45 28.5v8"/>`,
