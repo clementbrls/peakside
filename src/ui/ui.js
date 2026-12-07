@@ -14,6 +14,7 @@ import { BankPanel } from './bankPanel.js';
 import { StationPanel } from './stationPanel.js';
 import { ObjectiveCard } from './objectiveCard.js'; // F1 objective card + "Montre-moi" hints
 import { openSettings } from './settingsPanel.js';
+import { isDevEnabled, setDevEnabled, isDevHotkey } from './devMode.js'; // developer mode flag (the panel itself is loaded on demand)
 import { openModal, confirmModal, modalCount, closeAllModals } from './kit.js';
 import { buildSlotList, pickSaveFile } from './menu.js';
 import { t, onLangChange } from '../core/i18n.js';
@@ -56,9 +57,35 @@ export class UISystem {
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey, true);
+    if (isDevEnabled()) this._mountDev(false); // developer mode (persisted / ?dev): nothing is loaded when it is off
   }
 
   rebuildFromState() { this.hud?.refresh(); }
+
+  // ------------------------------------------------------------------ developer mode (src/ui/devPanel.js)
+  /** turns the developer mode on / off (persisted in localStorage; Settings toggle). On: the panel is shown. */
+  setDevMode(on) {
+    setDevEnabled(!!on);
+    if (on) this._mountDev(true); else this._unmountDev();
+  }
+
+  _mountDev(show) {
+    if (this.dev) { if (show) this.dev.show(true); return; }
+    if (this._devLoading) { this._devShow = this._devShow || show; return; }
+    this._devLoading = true;
+    this._devShow = show;
+    import('./devPanel.js').then(({ DevPanel }) => {
+      this._devLoading = false;
+      if (!this.root?.isConnected || !isDevEnabled() || this.dev) return; // game closed / mode switched off meanwhile
+      this.dev = new DevPanel(this.game, this.root);
+      if (this._devShow) this.dev.show(true);
+    }).catch((e) => { this._devLoading = false; console.error('[ui] dev panel failed', e); });
+  }
+
+  _unmountDev() {
+    try { this.dev?.dispose(); } catch (e) { console.error('[ui] dev panel dispose', e); }
+    this.dev = null;
+  }
 
   /** register the opener of a panel id: station | finances | bank | menu | ... */
   registerPanel(id, openFn) { this.panels[id] = openFn; }
@@ -111,6 +138,11 @@ export class UISystem {
 
   // ------------------------------------------------------------------ keyboard
   _key(e) {
+    if (isDevHotkey(e) && isDevEnabled()) { // F9 / Ctrl+Shift+D: show / hide the dev panel
+      e.preventDefault();
+      if (this.dev) this.dev.toggle(); else this._mountDev(true);
+      return;
+    }
     if (e.key !== 'Escape' || isTyping(e)) return;
     if (modalCount() > 0) return; // kit.js closes the topmost modal
     if (this.dock) { e.preventDefault(); e.stopImmediatePropagation(); this.closeDock(); return; }
@@ -198,6 +230,7 @@ export class UISystem {
 
   dispose() {
     window.removeEventListener('keydown', this._onKey, true);
+    this._unmountDev();
     this._offAuto?.();
     for (const off of this._offs || []) off();
     this.closeDock();
