@@ -591,6 +591,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .legend-why { font-weight: 700; line-height: 1.3; margin-bottom: 4px; }
 .legend-todo { font-weight: 800; line-height: 1.3; color: var(--accent); }
 @media (max-width: 760px) { .legend-card { bottom: 76px; right: 6px; width: 230px; } }
+.alt-chip { position: absolute; z-index: 22; pointer-events: none; padding: 3px 8px; border-radius: 8px; background: rgba(32, 40, 72, .86); color: #fff; font-size: 12.5px; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 
 /* ---------- glanceable night report (C) ---------- */
 .rp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
