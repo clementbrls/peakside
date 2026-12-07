@@ -44,7 +44,12 @@ export class Simulation {
     this._auto = -1; this._replaySeason = false;
     this._times = new Float32Array(0); this._lodge = new Int32Array(0); this._ptr = 0;
     if (t.phase === 'day') { this.dailyEvents.onDayStart(); this._beginDay(emit, true, t.minutes >= TIME.ARRIVAL_START_MIN); }
-    else if (t.phase === 'night') this._auto = 1.5;       // loaded during the night: just carry on
+    else if (t.phase === 'night' && t.day >= TIME.SEASON_DAYS) {
+      // the autosave (night:report) of the last day is written before _startNight switches to 'offseason': there is
+      // no next day to carry on to, so finish the season (the season modal then calls startNextSeason())
+      t.phase = 'offseason';
+      this._replaySeason = true;
+    } else if (t.phase === 'night') this._auto = 1.5;       // loaded during the night: just carry on
     else if (t.phase === 'offseason') this._replaySeason = true;
   }
 
