@@ -132,6 +132,7 @@ export const PATROL = {
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
+  CENTER_FROM_STARS: 3,     // from this star on, the resort needs an open, connected main patrol station
   COVER_BANDS_MIN: [5, 10, 17], // coverage overlay bands in displayed minutes (waitMinutes): green / yellow / orange / red beyond
 };
 export const LODGING_ORDER = ['chalet', 'hotel', 'palace']; // built by investors only
@@ -343,11 +344,14 @@ export const MISSIONS = [
   { id: 'visitors1', reward: 15000 },   // map.missionVisitors[0]
   { id: 'threeColors', reward: 10000 },
   { id: 'school', reward: 10000 },
+  { id: 'patrolPost', reward: 8000 },   // ski patrol: a patrol post linked to the network
   { id: 'chairlift', reward: 20000 },
   { id: 'profitableSeason', reward: 25000 },
   { id: 'happyDay', reward: 20000 },    // avg satisfaction >= 75
   { id: 'snowmaking', reward: 10000 },
+  { id: 'healed20', reward: 15000 },    // ski patrol: 20 injured skiers healed (all-time)
   { id: 'firstInvestor', reward: 25000 },
+  { id: 'noLimp5', reward: 20000 },     // ski patrol: 5 days in a row with injuries but nobody limping down alone
   { id: 'visitors2', reward: 40000 },   // map.missionVisitors[1]
   { id: 'repayLoan', reward: 10000 },
   { id: 'stars2', reward: 30000 },

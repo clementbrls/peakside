@@ -208,6 +208,25 @@ export function computeAdvice(game, opts = {}) {
   else if (!hasType('rental') && st.lifts.length && vis >= 20) add('noRental', 'info', 36);
   if (sig(cmp.noSchool)) add(hasType('school') ? 'schoolFar' : 'noSchool', 'info', 48);
 
+  // --- ski patrol: injured skiers left waiting (bystander complaints, limped down) -> where to add a post
+  {
+    const pt = today.patrol || {};
+    let worstP = 0, wn = 0;
+    const byP = {};
+    for (const k in cmp) {
+      if (!k.startsWith('noPatrol:') && !k.startsWith('injuryWait:')) continue;
+      const id = +k.slice(k.indexOf(':') + 1);
+      byP[id] = (byP[id] || 0) + cmp[k];
+      if (byP[id] > wn) { wn = byP[id]; worstP = id; }
+    }
+    const pName = nameOf(st.pistes.find((p) => p.id === worstP));
+    if ((pt.limped || 0) > 0 || sig(wn)) {
+      if (!hasType('patrolPost')) add('patrolNone', 'bad', 80, { name: pName, n: pt.limped || 0 });
+      else add('patrolFar', 'warn', 75, { name: pName, n: pt.limped || 0 });
+    }
+    if ((pt.injuries || 0) >= 3 && !hasType('patrolCenter')) add('patrolNoCenter', 'info', 44);
+  }
+
   // --- snow quality
   if (sig(cmp.badSnow)) {
     let worstP = null;
