@@ -554,6 +554,12 @@ function visitorsSection(c) {
     ...mixRows.map((r) => r.root), mixOut,
     group(btn(T('vis.mixReset'), () => { tools.resetLevelMix(); syncMix(); }), note(T('vis.mixNote'))),
     group(btn(T('vis.clear'), () => { tools.clearSkiers(); say(T('vis.cleared')); }, 'dv-warn')),
+    el('div', { class: 'dv-sub', text: T('vis.patrol') }),
+    group(btn(T('vis.injure'), () => {
+      const id = tools.injureSkier();
+      if (id) { game.events.emit('select', { kind: 'skier', id }); say(T('vis.injured')); } else say(T('vis.noSkier'));
+    })),
+    sliderRow(T('vis.injuryMul'), { min: 0, max: 50, step: 1, value: tools.injuryMul(), fmt: (v) => `x${v}`, onChange: (v) => tools.setInjuryMul(v) }).root,
   ]);
   return {
     node,
