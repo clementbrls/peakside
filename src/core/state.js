@@ -91,9 +91,11 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
     weather: {
       today,
       forecast,
-      tempBase: Math.round(WEATHER.tempBase(0)),
+      // real-terrain maps: the real-altitude climate (WEATHER.REAL); villageDepthCm null = the start profile of that
+      // climate (src/sim/weather.js ensureBands, once setSnowClimate ran), not the hand-made village depth
+      tempBase: Math.round(map.climate ? WEATHER.REAL.tempBase(0) : WEATHER.tempBase(0)),
       freshSnowCm: 0,
-      villageDepthCm: WEATHER.START_DEPTH_CM,
+      villageDepthCm: map.climate ? null : WEATHER.START_DEPTH_CM,
     },
     pistes: [],
     lifts: [],

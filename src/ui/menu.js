@@ -192,7 +192,7 @@ export function showMainMenu(root, h) {
         el('div', { class: 'map-name', text: t(map.nameKey) }),
         el('div', { class: 'map-desc', text: t(map.descKey) }),
         el('div', { class: 'map-meta' }, [
-          el('span', { text: `${fmtNumber(Math.round(map.size * mapDisplayScale(map)))} m · ${t('ui.menu.market')} ${map.market}` }), // real metres (real-terrain maps)
+          el('span', { text: `${fmtNumber(Math.round((map.size * mapDisplayScale(map)) / 100) * 100)} m · ${t('ui.menu.market')} ${map.market}` }), // displayed (real) metres, to 100 m
           el('span', { class: 'map-diff', title: t('panel.menu.difficulty') }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' }))),
         ]),
         el('div', { class: 'map-best', html: best > 0 ? Array.from({ length: 5 }, (_, i) => starIcon(i < best, 14)).join('') : `<span class="dim">${t('panel.menu.noStars')}</span>` }),

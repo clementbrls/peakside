@@ -7,7 +7,7 @@
 // File ("PKT2"): 16-byte header ("PKT2", u16 n, u16 cell m, i32 minimum altitude in dm, u32 reserved), then the gzip
 // of the n x n heights in decimetres above the minimum (row-major, +x east, +z south) coded as planar-prediction
 // residuals (prediction W + N - NW; first row W, first column N), zigzag, low-byte plane then high-byte plane.
-// Model scale: the game plays the window at `scale` (game m per real m, 2/3 on the 6400 m maps), horizontally AND
+// Model scale: the game plays the window at `scale` (game m per real m, 3/4 on the 7200 m maps), horizontally AND
 // vertically: slopes are unchanged; displayed lengths / altitudes are converted back (src/world/altitude.js).
 // Determinism: decoding is integer arithmetic; the scale and the 8 orientations (index permutations) use only * and
 // copies: same bits everywhere.
