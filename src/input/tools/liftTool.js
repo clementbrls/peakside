@@ -7,6 +7,10 @@ import * as THREE from 'three';
 import { LIFTS, PISTE, BUILDINGS } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
+
+// approximate station footprints (m): width across the line, length along it (src/entities/lifts.js GEO)
+const STATION_W = { carpet: 3, tbar: 6, chair2: 9, chair4: 11, chair6: 13, gondola: 11 };
+const STATION_L = { carpet: 3, tbar: 4, chair2: 7, chair4: 9, chair6: 10, gondola: 13 };
 import { t, onLangChange } from '../../core/i18n.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
 import { createUndoButton } from '../../core/undo.js';
@@ -419,7 +423,48 @@ export class LiftTool {
     return { x: home.x + c * lx + s * lz, z: home.z - s * lx + c * lz };
   }
 
+  /**
+   * A station magnetised onto another lift's station would be drawn inside it: put it right beside it instead
+   * (still well within the walk-link radius, so the two lifts stay connected), on the side away from the other
+   * lift's cable, perpendicular to the new line.
+   * @param {{x:number,z:number,kind?:string,ref?:number}} pt the station spot @param {{x:number,z:number}} other the other end
+   */
+  _beside(pt, other, selfId = null) {
+    if (!pt || !other) return pt;
+    const g = this.game;
+    const W = STATION_W, L = STATION_L;
+    // the existing station this one would overlap: the snapped one, or any station closer than the two footprints
+    let rec = null, rt = null, top = false, bd = Infinity;
+    for (const l of g.state.lifts || []) {
+      if (l.id === selfId) continue;
+      const r = g.lifts?.getRuntime?.(l.id);
+      if (!r) continue;
+      const lim = Math.max(((W[this.type] || 10) + (W[l.type] || 10)) / 2, ((L[this.type] || 8) + (L[l.type] || 8)) / 4) + 1;
+      for (const [x, z, isTop] of [[r.ax, r.az, false], [r.bx, r.bz, true]]) {
+        const d = Math.hypot(x - pt.x, z - pt.z);
+        if (d < lim && d < bd) { bd = d; rec = l; rt = r; top = isTop; }
+      }
+    }
+    if (!rec) return pt;
+    const sx = top ? rt.bx : rt.ax, sz = top ? rt.bz : rt.az; // offset from that station's centre
+    let ux = rt.bx - rt.ax, uz = rt.bz - rt.az;                // existing cable, leaving that station
+    if (top) { ux = -ux; uz = -uz; }
+    const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+    let nx = other.x - sx, nz = other.z - sz;                    // new line
+    const nl = Math.hypot(nx, nz);
+    if (nl < 1) return pt;
+    nx /= nl; nz /= nl;
+    const px = -nz, pz = nx;
+    let side = px * ux + pz * uz > 0 ? -1 : 1;
+    const D = Math.max(((W[this.type] || 10) + (W[rec.type] || 10)) / 2, ((L[this.type] || 8) + (L[rec.type] || 8)) / 4) + 2;
+    // never push it into a building (e.g. two lifts leaving the village side by side): take the other side then
+    const inBld = (x, z) => !!g.lifts?._hitsBuilding?.(x, z, x, z, false, false);
+    if (inBld(sx + px * side * D, sz + pz * side * D) && !inBld(sx - px * side * D, sz - pz * side * D)) side = -side;
+    return { x: sx + px * side * D, z: sz + pz * side * D, kind: pt.kind, ref: pt.ref, clamped: pt.clamped };
+  }
+
   _order(p, q) {
+    p = this._beside(p, q); q = this._beside(q, p);
     const terr = this.game.terrain;
     return terr.heightAt(p.x, p.z) <= terr.heightAt(q.x, q.z) ? { bottom: p, top: q } : { bottom: q, top: p };
   }
@@ -528,7 +573,8 @@ export class LiftTool {
     if (!force && now - this._lastEval < 60 && this.prev) return;
     this._lastEval = now;
     if (!this.pts) return;
-    const tgt = this.held >= 0 && moved ? this._clampTarget(this.pts[1 - this.held], moved) : null;
+    let tgt = this.held >= 0 && moved ? this._clampTarget(this.pts[1 - this.held], moved) : null;
+    if (tgt) tgt = this._beside(tgt, this.pts[1 - this.held], this.editId);
     const pts = this.pts.map((p, i) => (i === this.held && tgt ? { x: tgt.x, z: tgt.z } : p));
     const res = this._landCheck(this.game.lifts.previewRelocate(this.editId, pts[0], pts[1]), pts[0], pts[1]);
     this.prev = { res, bottom: res.a || pts[0], top: res.b || pts[1], clamped: !!tgt?.clamped };
