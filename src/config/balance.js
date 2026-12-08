@@ -163,6 +163,21 @@ export const PATROL = {
   SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
+  // end of the day (skiers.nightReady): at TIME.DAY_END_MIN the night waits until every skier is home or stuck on the
+  // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim for the ones still on
+  // their way. The stuck ones are collected in turn by one rescue helicopter (src/sim/helicopter.js) and flown to the
+  // valley hospital (they leave the game); each costs HELI_COST and HELI_REPUTATION. The night waits until it has left.
+  DUSK_MAX_WAIT: 120,
+  HELI_FROM_MIN: 17 * 60,   // clock minutes: from then on (and until the night) stuck skiers are picked up at once
+  HELI_SCALE: 2.5,          // model size (readable next to the buildings)
+  HELI_COST: 1000,          // € per evacuated casualty (expense category 'heli')
+  HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)
+  HELI_SPEED: 90,           // m/s (sim time) cruising
+  HELI_CLIMB: 10,           // m/s climbing / descending
+  HELI_CRUISE: 70,          // m above the ground while cruising
+  HELI_HOVER: 20,           // m above the casualty while winching (skids)
+  HELI_WINCH: 5,            // s to winch the casualty up
+  HELI_SPAWN_MAX: 1800,     // m: appears at most this far from the casualty (valley side), leaves the same way
   BACK_TO_SKI: 0.3,         // share of healed skiers that go back skiing (light injury)
   MOOD_INJURED: -20, MOOD_LIMPED: -25, MOOD_HEALED: 10, MOOD_HEALED_HOME: 4, MOOD_NO_PATROL: -6, MOOD_FAST: 3,
   CENTER_FROM_STARS: 4,     // (> the station's own unlock, 3★) from this star on, the resort needs an open, connected main patrol station
