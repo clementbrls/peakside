@@ -118,12 +118,12 @@ export default {
   'feed.foundByPatrol': 'Lost skier found by the ski patrol',
   'patrol.station.lost': 'Lost skiers', 'patrol.station.lostVal': '{found} / {n} found',
   // evening rescue helicopter (src/sim/helicopter.js)
-  'skier.activity.heli': 'Injured, waiting for the evening rescue helicopter',
-  'skier.thought.heliRescue': 'Nobody came before closing… I’m being flown out by helicopter.',
-  'feed.heliRescue': 'Injured skier left on {name} at closing: evacuated by helicopter',
+  'skier.activity.heli': 'Stuck on the mountain, waiting for the rescue helicopter',
+  'skier.thought.heliRescue': 'Still stuck up here at nightfall… I’m being flown out by helicopter.',
+  'feed.heliRescue': 'Skier stuck on {name} at nightfall: evacuated by helicopter',
   'patrol.cas.heli': 'Helicopter ~{min} min',
   'patrol.heli.toast': 'Rescue helicopter called on {name}: {cost}',
-  'patrol.report.heli': '{n} injured skiers evacuated by helicopter at closing: {cost}.',
+  'patrol.report.heli': '{n} skiers stuck on the mountain at nightfall, evacuated by helicopter: {cost}.',
   'patrol.station.heli': 'Helicopter', 'patrol.station.heliVal': '{n} flights · {cost}',
-  'panel.advice.heliRescue': '{n} injured skiers had to be evacuated by helicopter at closing ({cost}), mostly around {name}. Bring the ski patrol closer.',
+  'panel.advice.heliRescue': '{n} skiers were still stuck on the mountain at nightfall and had to be evacuated by helicopter ({cost}), mostly around {name}. Bring the ski patrol closer.',
 };

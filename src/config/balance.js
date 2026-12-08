@@ -147,9 +147,11 @@ export const PATROL = {
   SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
-  // evening rescue helicopter (src/sim/helicopter.js): after the last ride (TIME.LAST_RIDE_MIN), casualties nobody picked
-  // up (instead of limping down) are collected in turn by one helicopter and flown to the valley hospital (they leave
-  // the game); each evacuated casualty costs HELI_COST and HELI_REPUTATION. The night waits until it has left.
+  // end of the day (skiers.nightReady): at TIME.DAY_END_MIN the night waits until every skier is home or stuck on the
+  // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim for the ones still on
+  // their way. The stuck ones are collected in turn by one rescue helicopter (src/sim/helicopter.js) and flown to the
+  // valley hospital (they leave the game); each costs HELI_COST and HELI_REPUTATION. The night waits until it has left.
+  DUSK_MAX_WAIT: 120,
   HELI_COST: 1500,          // € per evacuated casualty (expense category 'heli')
   HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)
   HELI_SPEED: 90,           // m/s (sim time) cruising
