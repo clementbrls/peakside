@@ -30,7 +30,7 @@ export class BankPanel {
     this.body.append(
       el('div', { class: 'kvs' }, [this.kDebt.root, this.debtBar.root, this.kMax.root, this.kCash.root]),
       this.overdraft,
-      section(t('econ.bank.take'), [this.offers, el('div', { class: 'hint', text: t('econ.bank.interest') })]),
+      section(t('econ.bank.take'), [this.offers, el('div', { class: 'hint', text: t('econ.bank.interest', { n: LOANS.DURATION_DAYS }) })]),
       section(t('panel.bank.active'), this.loans),
     );
   }

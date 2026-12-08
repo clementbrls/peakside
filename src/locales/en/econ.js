@@ -1,9 +1,9 @@
-// Economy texts: money, bank, night report, complaints and compliments, calendar.
+// Economy texts: money, bank, end-of-week report, complaints and compliments, calendar.
 export default {
   'econ.money': 'Money',
   'econ.cantAfford': 'Not enough money: you need {cost}.',
   'econ.overdrawn': 'You are overdrawn: construction is blocked for now.',
-  'econ.overdraft': 'Overdraft: {amount} of interest charged tonight.',
+  'econ.overdraft': 'Overdraft: {amount} of interest charged this week.',
   'econ.loanTaken': 'Loan approved: {amount} added to your account.',
   'econ.loanRefused': 'The bank says no: debt ceiling is {max}. Earn stars to raise it.',
   'econ.loanRepaid': 'Loan repaid early ({amount}).',
@@ -14,13 +14,13 @@ export default {
   'econ.bank.max': 'Debt ceiling',
   'econ.bank.take': 'Borrow',
   'econ.bank.repay': 'Repay',
-  'econ.bank.daily': '{amount} per night for {days} nights',
+  'econ.bank.daily': '{amount} per week for {days} weeks',
   'econ.bank.noLoans': 'No loans. The resort is debt-free.',
-  'econ.bank.interest': 'Flat 10 % interest, repaid over 45 nights.',
+  'econ.bank.interest': 'Flat 10 % interest, repaid over {n} weeks.',
 
   'econ.fairPrice': 'Suggested fair price: {price}',
   'econ.fairPrice.hint': 'Above the fair price skiers get scarce; below it they flock in (and queue).',
-  'econ.todayNet': 'Today\'s result',
+  'econ.todayNet': 'This week\'s result',
   'econ.net': 'Result',
   'econ.revenue': 'Revenue',
   'econ.expenses': 'Expenses',
@@ -65,13 +65,6 @@ export default {
 
   'econ.period.christmas': 'Christmas holidays',
   'econ.period.winterBreak': 'Winter break',
+  'econ.period.easter': 'Spring break',
   'econ.period.lateSeason': 'Late season',
-  'econ.weekend': 'Weekend',
-  'econ.weekday.0': 'Mon',
-  'econ.weekday.1': 'Tue',
-  'econ.weekday.2': 'Wed',
-  'econ.weekday.3': 'Thu',
-  'econ.weekday.4': 'Fri',
-  'econ.weekday.5': 'Sat',
-  'econ.weekday.6': 'Sun',
 };

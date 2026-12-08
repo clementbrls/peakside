@@ -1,13 +1,13 @@
-// Textes de l'économie : argent, banque, rapport de nuit, plaintes et compliments, calendrier.
+// Textes de l'économie : argent, banque, rapport de fin de semaine, plaintes et compliments, calendrier.
 export default {
   'econ.money': 'Argent',
   'econ.cantAfford': 'Pas assez d\'argent : il faut {cost}.',
   'econ.overdrawn': 'Vous êtes à découvert : impossible de construire pour l\'instant.',
-  'econ.overdraft': 'Découvert : {amount} d\'intérêts prélevés cette nuit.',
+  'econ.overdraft': 'Découvert : {amount} d\'intérêts prélevés cette semaine.',
   'econ.loanTaken': 'Prêt accordé : {amount} sur votre compte.',
   'econ.loanRefused': 'La banque refuse : plafond d\'endettement de {max}. Gagnez des étoiles pour l\'augmenter.',
   'econ.loanRepaid': 'Prêt remboursé par anticipation ({amount}).',
-  'econ.loanDone': 'Dernière mensualité versée : prêt soldé !',
+  'econ.loanDone': 'Dernière échéance versée : prêt soldé !',
 
   // Banque
   'econ.bank.title': 'Banque',
@@ -15,14 +15,14 @@ export default {
   'econ.bank.max': 'Plafond d\'endettement',
   'econ.bank.take': 'Emprunter',
   'econ.bank.repay': 'Rembourser',
-  'econ.bank.daily': '{amount} par nuit pendant {days} nuits',
+  'econ.bank.daily': '{amount} par semaine pendant {days} semaines',
   'econ.bank.noLoans': 'Aucun prêt en cours. La station est libre de dettes.',
-  'econ.bank.interest': 'Intérêts fixes de 10 %, remboursés sur 45 nuits.',
+  'econ.bank.interest': 'Intérêts fixes de 10 %, remboursés sur {n} semaines.',
 
   // Finances
   'econ.fairPrice': 'Prix juste conseillé : {price}',
   'econ.fairPrice.hint': 'Plus cher que le prix juste, les skieurs se font rares ; moins cher, ils affluent (et font la queue).',
-  'econ.todayNet': 'Résultat du jour',
+  'econ.todayNet': 'Résultat de la semaine',
   'econ.net': 'Résultat',
   'econ.revenue': 'Recettes',
   'econ.expenses': 'Dépenses',
@@ -42,7 +42,7 @@ export default {
   'econ.exp.loan': 'Remboursement de prêts',
   'econ.exp.interest': 'Intérêts',
 
-  // Rapport de nuit : ce dont les skieurs se plaignent
+  // Rapport de fin de semaine : ce dont les skieurs se plaignent
   'econ.complaint.queue': 'Trop d\'attente : {name}',
   'econ.complaint.missedReturn': 'Pas pu rentrer au village à temps (bloqués par {name}) : navette',
   'econ.complaint.hungry': 'Ils ont faim et rien à manger',
@@ -70,13 +70,6 @@ export default {
   // Calendrier
   'econ.period.christmas': 'Vacances de Noël',
   'econ.period.winterBreak': 'Vacances d\'hiver',
+  'econ.period.easter': 'Vacances de printemps',
   'econ.period.lateSeason': 'Fin de saison',
-  'econ.weekend': 'Week-end',
-  'econ.weekday.0': 'Lun',
-  'econ.weekday.1': 'Mar',
-  'econ.weekday.2': 'Mer',
-  'econ.weekday.3': 'Jeu',
-  'econ.weekday.4': 'Ven',
-  'econ.weekday.5': 'Sam',
-  'econ.weekday.6': 'Dim',
 };

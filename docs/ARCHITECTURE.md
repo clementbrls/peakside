@@ -150,7 +150,7 @@ Ids: `state.nextId++`. Names: auto-generated from name lists in the module's loc
 - `rebuildFromState()` re-applies `state.removedTrees`.
 
 ### Clock (`core/clock.js`) — `game.clock`
-- `minutes`, `hour`, `speed`, `paused`, `phase`, `formatTime()`, `dayOfWeek()`, `period()` (calendar period id or null).
+- `minutes`, `hour`, `speed`, `paused`, `phase`, `formatTime()`, `period()` (calendar period id or null), `calendarFactor()`, `weekDates()`. `state.time.day` is the WEEK of the season (1..`TIME.SEASON_WEEKS` = 20; one round = one week, the day on screen is its typical day; old 30-day saves are mapped by `migrateWeeks` in save.js).
 - `setSpeed(i)`, `togglePause()`. Drives `state.time`. Emits `time:hour`, `lifts:closing`, `day:end`. During `night` the clock waits for `simulation.startNextDay()`.
 - `liftsOpen()`, `boardingAllowed()`, `daylight()` 0..1 for scenery.
 

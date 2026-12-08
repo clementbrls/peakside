@@ -3,7 +3,7 @@
 // game.simulation.startNextDay() / startNextSeason().
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { openModal, bar, faceSvg, moodColor, feedbackText, WEATHER_ICON, modalCount } from './kit.js';
+import { openModal, bar, faceSvg, moodColor, feedbackText, WEATHER_ICON, modalCount, fmtWeekDates } from './kit.js';
 import { createChart } from './chart.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
@@ -63,13 +63,13 @@ export class ReportModal {
     prog.setAttribute('stroke-linecap', 'round'); prog.setAttribute('stroke-dasharray', C.toFixed(2)); prog.setAttribute('stroke-dashoffset', '0');
     prog.setAttribute('transform', 'rotate(-90 22 22)');
     svg.append(track, prog);
-    const dow = t(`ui.dow.${(TIME.FIRST_WEEKDAY + r.day - 1) % 7}`);
+    const dates = fmtWeekDates(r.day);
     const root = el('div', { class: `panel night-card ${net >= 0 ? 'good' : 'bad'}`, role: 'status' }, [
       el('div', { class: 'nc-head' }, [
         el('div', { class: 'nc-ringbox', title: t('fx.night.next') }, [svg, num]),
         el('div', { class: 'nc-titles' }, [
-          el('div', { class: 'nc-title', text: t('fx.night.title', { day: r.day }) }),
-          el('div', { class: 'nc-sub', text: t('panel.report.sub', { season: r.season, day: r.day, dow }) }),
+          el('div', { class: 'nc-title', text: t('fx.night.title', { week: r.day, day: r.day }) }),
+          el('div', { class: 'nc-sub', text: t('panel.report.sub', { season: r.season, week: r.day, day: r.day, dates }) }),
         ]),
       ]),
       el('div', { class: 'nc-net', text: fmtMoney(net, { sign: true }) }),
@@ -166,11 +166,11 @@ export class ReportModal {
     let detailsOpen = false;
     const render = () => {
       m.body.replaceChildren();
-      const dow = t(`ui.dow.${(TIME.FIRST_WEEKDAY + r.day - 1) % 7}`);
+      const dates = fmtWeekDates(r.day);
       m.setTitle(t('panel.report.title'));
       const net = Math.round(r.net || 0);
       const hero = el('div', { class: `hero ${net >= 0 ? 'good' : 'bad'}` }, [
-        el('div', { class: 'hero-sub', text: t('panel.report.sub', { season: r.season, day: r.day, dow }) }),
+        el('div', { class: 'hero-sub', text: t('panel.report.sub', { season: r.season, week: r.day, day: r.day, dates }) }),
         el('div', { class: 'hero-num', text: fmtMoney(net, { sign: true }) }),
         el('div', { class: 'hero-lab', text: net >= 0 ? t('panel.report.profit') : t('panel.report.loss') }),
         el('div', { class: 'hero-cash', text: t('panel.report.cash', { money: fmtMoney(r.money ?? g.state.money) }) }),

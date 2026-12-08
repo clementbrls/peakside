@@ -222,7 +222,7 @@ export function stepExtra(extra, lowBefore, lowStep) {
 
 /**
  * Village temperature of a day: seasonal curve + persistent anomaly (warm / cold spells) + weather offset.
- * @param {number} day 1..SEASON_DAYS
+ * @param {number} day 1..SEASON_WEEKS
  * @param {number} seasonDays
  * @param {string} weatherId weather of that day
  * @param {number} prevAnom anomaly of the previous day (°C)

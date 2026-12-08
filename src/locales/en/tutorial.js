@@ -10,7 +10,7 @@ export default {
   'tutorial.card.maxStars': '5-star resort: legendary!',
   'tutorial.gauge.rep': 'Reputation',
   'tutorial.gauge.km': 'Piste km',
-  'tutorial.gauge.visitors': 'Best day',
+  'tutorial.gauge.visitors': 'Best week',
 
   'tutorial.showMe': 'Show me',
   'tutorial.hide': 'Hide',
@@ -33,7 +33,7 @@ export default {
 
   'tutorial.tip.paused': 'Time is paused: press ▶ at the top of the screen.',
   'tutorial.tip.noNetwork': 'No piste works yet: you need a piste connected to the village.',
-  'tutorial.tip.afternoon': 'Skiers arrive in the morning: they will come tomorrow from 8:00.',
+  'tutorial.tip.afternoon': 'Skiers arrive in the morning: they will come next week from 8:00.',
   'tutorial.tip.waiting': 'The first skiers are arriving: watch the village!',
   'tutorial.tip.locked': 'Unlocked at {n} ★: fill the next-star gauges below.',
   'tutorial.tip.noSpot': 'No obvious spot here: try the tool yourself.',

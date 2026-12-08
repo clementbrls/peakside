@@ -35,7 +35,7 @@ export class WeatherSystem {
   }
   update() { this.syncSeason(); }
   /** exposure of the current day (real-terrain maps: sunny faces worse towards spring), see snow.js setAspectSeason */
-  _aspectDay(day = this.game.state.time.day || 1) { setAspectSeason(day, TIME.SEASON_DAYS); }
+  _aspectDay(day = this.game.state.time.day || 1) { setAspectSeason(day, TIME.SEASON_WEEKS); }
   dispose() {}
 
   // ------------------------------------------------------------------ queries
@@ -200,7 +200,7 @@ export class WeatherSystem {
     w.forecast = [];
     let prev = w.today;
     for (let i = 0; i < WEATHER.FORECAST_DAYS; i++) { prev = this._nextWeather(prev); w.forecast.push(prev); }
-    const rt = rollTemp(1, TIME.SEASON_DAYS, w.today, 0, () => this._rand());
+    const rt = rollTemp(1, TIME.SEASON_WEEKS, w.today, 0, () => this._rand());
     w.tempBase = rt.temp; w.tempAnom = rt.anom;
     for (let i = 0; i < s.pistes.length; i++) {
       const p = s.pistes[i];
@@ -253,8 +253,8 @@ export class WeatherSystem {
     const nf = w.forecast.slice(1);
     nf.push(this._nextWeather(nf.length ? nf[nf.length - 1] : w.today));
     w.forecast = nf;
-    const nextDay = Math.min(TIME.SEASON_DAYS, (s.time.day || 1) + 1);
-    const rt = rollTemp(nextDay, TIME.SEASON_DAYS, w.today, w.tempAnom || 0, () => this._rand());
+    const nextDay = Math.min(TIME.SEASON_WEEKS, (s.time.day || 1) + 1);
+    const rt = rollTemp(nextDay, TIME.SEASON_WEEKS, w.today, w.tempAnom || 0, () => this._rand());
     w.tempBase = rt.temp; w.tempAnom = rt.anom;
     this._aspectDay(nextDay);
 

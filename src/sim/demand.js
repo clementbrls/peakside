@@ -2,13 +2,7 @@
 // `balance` is the namespace of src/config/balance.js (import * as balance), `map` an entry of maps.js,
 // `rng` a function returning a number in [0, 1).
 
-/** Weekday index (0 = Monday) of a season day (1-based). */
-export function weekdayOf(day, balance) {
-  const first = balance.TIME.FIRST_WEEKDAY;
-  return (((first + (day | 0) - 1) % 7) + 7) % 7;
-}
-
-/** Calendar period covering `day` ('christmas', 'winterBreak', 'lateSeason') or null. */
+/** Calendar period covering week `day` ('christmas', 'winterBreak', 'easter', 'lateSeason') or null. */
 export function periodAt(day, balance) {
   const ps = balance.CALENDAR.periods;
   for (let i = 0; i < ps.length; i++) {
@@ -18,18 +12,31 @@ export function periodAt(day, balance) {
 }
 
 /**
- * Visitor multiplier of a season day: weekday factor x holiday period factor.
- * @param {number} day 1-based day of the season
+ * Visitor multiplier of a season week (holidays, quiet January...).
+ * @param {number} day 1-based week of the season (state.time.day)
  * @param {object} balance balance namespace
  * @returns {number}
  */
 export function calendarFactor(day, balance) {
-  let f = balance.CALENDAR.weekdayFactor[weekdayOf(day, balance)];
-  const ps = balance.CALENDAR.periods;
-  for (let i = 0; i < ps.length; i++) {
-    if (day >= ps[i].from && day <= ps[i].to) { f *= ps[i].factor; break; }
-  }
-  return f;
+  const f = balance.CALENDAR.weekFactor;
+  return f[Math.max(0, Math.min(f.length - 1, (day | 0) - 1))] ?? 1;
+}
+
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/**
+ * Calendar dates of a season week (labels only, no leap years): first and last day, months 0-based.
+ * @param {number} week 1-based
+ * @returns {{d1:number, m1:number, d2:number, m2:number}}
+ */
+export function weekDates(week, balance) {
+  const st = balance.TIME.SEASON_START;
+  const at = (offset) => {
+    let m = st.month, d = st.day + offset;
+    while (d > MONTH_DAYS[m]) { d -= MONTH_DAYS[m]; m = (m + 1) % 12; }
+    return [d, m];
+  };
+  const [d1, m1] = at(7 * ((week | 0) - 1)), [d2, m2] = at(7 * ((week | 0) - 1) + 6);
+  return { d1, m1, d2, m2 };
 }
 
 /**

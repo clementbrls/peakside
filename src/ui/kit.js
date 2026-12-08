@@ -2,7 +2,18 @@
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
 import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
-import { waitMinutes } from '../config/balance.js';
+import * as balance from '../config/balance.js';
+import { weekDates } from '../sim/demand.js';
+
+const { waitMinutes } = balance;
+
+/** "20–26 déc." / "27 déc. – 2 janv.": calendar dates of a season week (state.time.day) */
+export function fmtWeekDates(week) {
+  const { d1, m1, d2, m2 } = weekDates(week, balance);
+  return m1 === m2
+    ? t('ui.weekDates.same', { d1, d2, m: t(`ui.month.${m1}`) })
+    : t('ui.weekDates.cross', { d1, d2, m1: t(`ui.month.${m1}`), m2: t(`ui.month.${m2}`) });
+}
 import { realAlt, dispLen, dispScale } from '../world/altitude.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)

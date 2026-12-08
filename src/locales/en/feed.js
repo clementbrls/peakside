@@ -21,7 +21,7 @@ export default {
   'feed.expensiveFood': 'Meals too expensive',
   'feed.stuck': 'Skiers stuck: a piste has no exit',
   'feed.badSnow': 'Hard snow on the pistes',
-  'feed.storm': 'The storm is spoiling the day',
+  'feed.storm': 'The storm is spoiling the week',
   'feed.tbarHard': 'The T-bar is tough for beginners',
   'feed.fullHouse': 'Restaurants and cafes are packed',
   'feed.nothingForMe': 'Nothing at their level: they leave',

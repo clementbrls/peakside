@@ -28,7 +28,7 @@ export default {
 
   'building.tip.cost': 'Cost',
   'building.tip.upkeep': 'Upkeep',
-  'building.tip.perDay': ' /day',
+  'building.tip.perDay': ' /week',
   'building.tip.capacity': 'Capacity',
   'building.tip.beds': 'Beds',
   'building.tip.nightPrice': 'Price per night',
@@ -58,8 +58,8 @@ export default {
 
   'building.open': 'Open',
   'building.closed': 'Closed',
-  'building.visits': 'Visits today',
-  'building.revenue': 'Revenue today',
+  'building.visits': 'Visits this week',
+  'building.revenue': 'Revenue this week',
   'building.occupancy': 'Occupancy',
   'building.notConnected': 'Not served: too far from the network.',
 
@@ -83,7 +83,7 @@ export default {
   'deco.tip.radius': 'Radius',
 
   // Investors
-  'investor.built': 'Investors opened a new lodging: {name}! +{beds} beds, +{guests} visitors per day',
+  'investor.built': 'Investors opened a new lodging: {name}! +{beds} beds, +{guests} visitors per week',
   'investor.name.chalet.0': 'Larch Chalet', 'investor.name.chalet.1': 'Edelweiss Chalet',
   'investor.name.chalet.2': 'Shepherd\'s Chalet', 'investor.name.chalet.3': 'Marmot Chalet',
   'investor.name.hotel.0': 'Hotel des Cimes', 'investor.name.hotel.1': 'Glacier Hotel',

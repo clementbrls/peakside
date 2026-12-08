@@ -44,7 +44,7 @@ export class Simulation {
     this._auto = -1; this._replaySeason = false;
     this._times = new Float32Array(0); this._lodge = new Int32Array(0); this._ptr = 0;
     if (t.phase === 'day') { this.dailyEvents.onDayStart(); this._beginDay(emit, true, t.minutes >= TIME.ARRIVAL_START_MIN); }
-    else if (t.phase === 'night' && t.day >= TIME.SEASON_DAYS) {
+    else if (t.phase === 'night' && t.day >= TIME.SEASON_WEEKS) {
       // the autosave (night:report) of the last day is written before _startNight switches to 'offseason': there is
       // no next day to carry on to, so finish the season (the season modal then calls startNextSeason())
       t.phase = 'offseason';
@@ -139,7 +139,7 @@ export class Simulation {
     try { ev.rollNext(); } catch (e) { console.error('[sim] event roll failed', e); }       // tomorrow's event (needs tomorrow's weather)
     const report = g.economy.night();
     void report;
-    if (t.day >= TIME.SEASON_DAYS) {
+    if (t.day >= TIME.SEASON_WEEKS) {
       t.phase = 'offseason';
       g.events.emit('season:end', this._seasonSummary());
     } else {
@@ -157,7 +157,7 @@ export class Simulation {
       if (h.mood > 0) { moodSum += h.mood; moodN++; }
     }
     return {
-      season, days: hist.length || TIME.SEASON_DAYS, visitors, net, seasonNet: st.stats.seasonNet || net,
+      season, days: hist.length || TIME.SEASON_WEEKS, visitors, net, seasonNet: st.stats.seasonNet || net,
       bestDayVisitors: best, mood: moodN ? moodSum / moodN : 0, stars: st.stars, reputation: st.reputation, money: st.money,
     };
   }
@@ -184,7 +184,7 @@ export class Simulation {
   startNextDay() {
     const g = this.game, t = g.state.time;
     if (t.phase !== 'night') return false;
-    if (t.day >= TIME.SEASON_DAYS) return false; // the season modal must call startNextSeason()
+    if (t.day >= TIME.SEASON_WEEKS) return false; // the season modal must call startNextSeason()
     this._auto = -1;
     t.day += 1;
     g.clock.beginDay();

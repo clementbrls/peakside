@@ -8,10 +8,10 @@ export default {
   'fx.unlock.investor': 'built by investors',
   'fx.unlock.nothing': 'More visitors, more fame: keep it up!',
   'fx.unlock.ok': 'Awesome!',
-  'fx.night.title': 'End of day {day}',
-  'fx.night.next': 'Next day',
+  'fx.night.title': 'End of week {week}',
+  'fx.night.next': 'Next week',
   'fx.night.detail': 'See details',
   'fx.night.skip': 'Continue',
-  'fx.night.passed': 'A quiet night. Result: {net}',
+  'fx.night.passed': 'A quiet week. Result: {net}',
   'fx.night.visitors': 'visitors',
 };

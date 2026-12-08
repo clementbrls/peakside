@@ -5,6 +5,7 @@ import { t, onLangChange } from '../core/i18n.js';
 import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
+import { fmtWeekDates } from './kit.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
@@ -177,11 +178,10 @@ export class Hud {
     this._set('delta', this.moneyDelta, delta === 0 ? '' : fmtMoney(delta, { sign: true }));
     this.moneyDelta.classList.toggle('neg', delta < 0);
 
-    const dow = t(`ui.dow.${c.dayOfWeek()}`);
     let timeStr = c.formatTime();
     if (tm.phase === 'night') timeStr = t('ui.night');
     else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
-    this._set('date', this.dateMain, t('ui.date', { season: tm.season, day: tm.day, dow, time: timeStr }));
+    this._set('date', this.dateMain, t('ui.date', { season: tm.season, week: tm.day, day: tm.day, dates: fmtWeekDates(tm.day), time: timeStr }));
     const p = c.period();
     this._set('period', this.datePeriod, p ? t(`ui.period.${p}`) : '');
     this.datePeriod.style.display = p ? '' : 'none';
