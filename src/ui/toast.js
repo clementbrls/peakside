@@ -21,6 +21,7 @@ export class Toasts {
     const last = this.root.lastElementChild;
     if (last && last.dataset.text === text) { last.classList.remove('out'); last._until = performance.now() + LIFETIME; this._bump(last); return; }
     const node = el('div', { class: `toast toast-${kind}`, role: 'status', dataset: { text } }, text);
+    if (p.color) node.style.borderLeft = `5px solid ${p.color}`; // multiplayer: the player who did it
     node._until = performance.now() + LIFETIME;
     this.root.append(node);
     while (this.root.children.length > MAX) this.root.firstElementChild.remove();

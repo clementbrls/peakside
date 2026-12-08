@@ -15,6 +15,7 @@ import { applyUiScale } from './ui/uiScale.js';
 import { getSettings } from './core/save.js';
 import { getMap } from './config/maps.js';
 import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
+import { hostGame, joinGame } from './net/index.js';
 
 applyUiScale(getSettings().uiScale);   // GUI scale (settings)
 const app = document.getElementById('app');
@@ -48,6 +49,7 @@ function createRenderer() {
 function destroyGame() {
   running = false;
   if (game) {
+    try { game.net?.session.close(); } catch (e) { /* ignore */ } // leaving a multiplayer game leaves its room
     game.dispose();
     game = null;
   }
@@ -69,7 +71,9 @@ function openMenu() {
     quality,
     onQuality: (q) => { quality = q; try { localStorage.setItem(QUALITY_KEY, q); } catch (e) { /* ignore */ } },
     onStart: (mapId, opts) => start(mapId, opts),
-    onContinue: (state) => start(state, {}),
+    onContinue: (state, opts) => start(state, opts || {}),
+    // multiplayer: join a friend's room, then start from the host's state (src/net)
+    onJoin: (code) => joinGame(code).then(({ state, net }) => start(state, { net })),
   });
 }
 
@@ -99,7 +103,7 @@ async function start(mapOrState, opts) {
   requestAnimationFrame(() => setTimeout(() => {
     try {
       renderer = createRenderer();
-      game = createGame(mapOrState, { renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot });
+      game = createGame(mapOrState, { renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot, net: o.net || null });
       game.loadTimes = { fetchMs: Math.round(tFetch), totalMs: Math.round(performance.now() - t0) };
       game.events.on('game:quit', () => openMenu());
       // pause menu -> Load / Import: tear the current game down and start the given saved state
@@ -108,6 +112,14 @@ async function start(mapOrState, opts) {
       // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed, site}})
       game.events.on('game:new', (p) => { if (p && p.mapId) { destroyGame(); start(p.mapId, p.opts || {}); } });
       if (loaded) game.events.emit('game:loaded');
+      // multiplayer host (menu -> Multijoueur -> Héberger): open the room once the game runs
+      if (o.mp === 'host') {
+        const g0 = game;
+        hostGame(g0).then((code) => g0.events.emit('ui:open', { panel: 'net', code })).catch((e) => {
+          console.error(e);
+          g0.events.emit('toast', { text: 'net.err.hostFailed', kind: 'bad' });
+        });
+      }
       if (gestured) game.audio?.unlock?.();
       loading.remove();
       running = true;
@@ -142,7 +154,7 @@ window.addEventListener('keydown', unlock);
 
 // pause when the tab is hidden, restore on return
 document.addEventListener('visibilitychange', () => {
-  if (!game) return;
+  if (!game || game.net?.isGuest) return; // a guest's speed is the host's
   if (document.hidden) {
     if (game.state.time.speed > 0) { prevSpeed = game.state.time.speed; game.clock.setSpeed(0); autoPaused = true; }
   } else {

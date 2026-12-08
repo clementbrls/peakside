@@ -8,6 +8,7 @@ import { DECORATIONS, DECORATION_MOOD_CAP } from '../config/balance.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { resortName } from '../core/resort.js';
 import { getDecorationModel, buildSignModel, SIGN_MAX_FOOTPRINT, bodyMaterial, bulbMaterial, updateGlow, disposeMeshes } from './meshes.js';
+import { allocId } from '../core/state.js';
 
 const CELL = 16;            // spatial grid cell (m)
 const EDGE_MARGIN = 3;
@@ -253,7 +254,7 @@ export class DecorationSystem {
       return null;
     }
     if (!g.economy.spend(def.cost, 'build')) return null;
-    const d = { id: g.state.nextId++, type, x, z, rot };
+    const d = { id: allocId(g.state), type, x, z, rot };
     g.state.decorations.push(d);
     this._byId.set(d.id, d);
     this._gridAdd(d);
@@ -292,6 +293,32 @@ export class DecorationSystem {
     g.events.emit('decorations:changed', { id });
     return true;
   }
+
+  // ------------------------------------------------------------------ multiplayer (src/net/sync.js)
+  netAdd(d) {
+    if (this._byId.has(d.id)) return this.netChange(d);
+    if (!DECORATIONS[d.type]) return;
+    this.game.state.decorations.push(d);
+    this._byId.set(d.id, d);
+    this._gridAdd(d);
+    this._repack(d.type);
+    this.game.events.emit('decorations:changed', { id: d.id });
+  }
+
+  netChange(d) {
+    const cur = this._byId.get(d.id);
+    if (!cur) return this.netAdd(d);
+    this._gridRemove(cur);
+    const oldType = cur.type;
+    for (const k of Object.keys(cur)) if (!(k in d)) delete cur[k];
+    Object.assign(cur, d);
+    this._gridAdd(cur);
+    if (oldType !== cur.type && DECORATIONS[oldType]) this._repack(oldType);
+    this._repack(cur.type);
+    this.game.events.emit('decorations:changed', { id: d.id });
+  }
+
+  netRemove(id) { return this.remove(id, false); }
 
   /** remove every prop inside a rotated rectangle (used when a building is placed over them) */
   removeInRect(x, z, w, d, rot = 0) {
