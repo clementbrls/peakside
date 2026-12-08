@@ -96,7 +96,7 @@ export class FinancePanel {
 
   _setTicket(v) {
     const p = Math.max(PRICES.TICKET_MIN, Math.min(PRICES.TICKET_MAX, Math.round(v)));
-    this.game.state.prices.ticket = p;
+    this.game.economy.setTicketPrice(p);
     this.ticketSlider.value = p;
     this.ticketSlider.paint();
     this.game.events.emit('sfx', { name: 'click' });

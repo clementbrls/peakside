@@ -10,6 +10,7 @@ import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
 import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
 import { mapDisplayScale } from '../world/altitude.js';
+import { loadProfile, saveProfile, PLAYER_COLORS, cleanCode } from '../net/index.js';
 
 export { QUALITY_KEY };
 
@@ -44,7 +45,7 @@ const LOGO_MARK = `<svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true"
 
 // ------------------------------------------------------------------ save slots
 function slotName(slot) {
-  return slot === 'auto' ? t('panel.slot.auto') : t('panel.slot.n', { n: slot });
+  return slot === 'auto' ? t('panel.slot.auto') : slot === 'mp' ? t('net.slot') : t('panel.slot.n', { n: slot });
 }
 
 function fmtDate(ts) {
@@ -111,11 +112,16 @@ export function pickSaveFile() {
 // ------------------------------------------------------------------ main menu
 /**
  * @param {HTMLElement} root
- * @param {{onStart:(mapId:string, opts:{sandbox:boolean})=>void, onContinue?:(state:object)=>void, quality:string, onQuality:(q:string)=>void}} h
+ * @param {{onStart:(mapId:string, opts:{sandbox:boolean, mp?:'host'})=>void, onContinue?:(state:object, opts?:{mp?:'host'})=>void,
+ *   onJoin?:(code:string)=>Promise<void>, quality:string, onQuality:(q:string)=>void}} h
+ *   mp 'host': open the game to friends once it runs (src/net); onJoin: join a friend's room (rejects with an Error)
  * @returns {{close:()=>void}}
  */
 export function showMainMenu(root, h) {
-  let view = 'home'; // home | new | load
+  let view = 'home'; // home | new | load | mp
+  let mpHost = false; // new / load screens reached from the multiplayer screen: host the game
+  let joining = false;
+  let joinCode = '';
   let selected = MAPS[0].id;
   let sandbox = false;
   let seed = randomSeed(); // procedural map ("Vallée inconnue")
@@ -137,9 +143,9 @@ export function showMainMenu(root, h) {
   function start(mapId) {
     const m = getMap(mapId);
     close();
-    h.onStart(mapId, { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}) });
+    h.onStart(mapId, { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}), ...(mpHost ? { mp: 'host' } : {}) });
   }
-  function cont(state) { if (state) { close(); h.onContinue?.(state); } }
+  function cont(state) { if (state) { close(); h.onContinue?.(state, mpHost ? { mp: 'host' } : {}); } }
 
   function logo() {
     return [
@@ -161,8 +167,9 @@ export function showMainMenu(root, h) {
       ]));
     }
     col.append(
-      el('button', { class: `btn menu-btn${last ? '' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { view = 'new'; render(); } }),
-      h.onContinue ? el('button', { class: 'btn menu-btn', text: t('panel.menu.load'), onclick: () => { view = 'load'; error = ''; render(); } }) : null,
+      el('button', { class: `btn menu-btn${last ? '' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { mpHost = false; view = 'new'; render(); } }),
+      h.onContinue ? el('button', { class: 'btn menu-btn', text: t('panel.menu.load'), onclick: () => { mpHost = false; view = 'load'; error = ''; render(); } }) : null,
+      h.onJoin ? el('button', { class: 'btn menu-btn', text: t('net.menu.title'), onclick: () => { view = 'mp'; error = ''; render(); } }) : null,
       el('button', { class: 'btn menu-btn', text: t('panel.settings.title'), onclick: () => openSettings(wrap, { quality, onQuality: (q) => { quality = q; h.onQuality(q); } }) }),
       el('button', { class: 'btn menu-btn', text: t('panel.credits.title'), onclick: openCredits }),
     );
@@ -174,7 +181,7 @@ export function showMainMenu(root, h) {
   function renderNew() {
     card.classList.remove('menu-home');
     card.append(
-      el('div', { class: 'menu-head' }, [el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }), el('h2', { class: 'menu-h2', text: t('ui.menu.newGame') })]),
+      el('div', { class: 'menu-head' }, [el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = mpHost ? 'mp' : 'home'; render(); } }), el('h2', { class: 'menu-h2', text: t(mpHost ? 'net.menu.hostNew' : 'ui.menu.newGame') })]),
     );
     const progress = readProgress();
     const grid = el('div', { class: 'map-grid' });
@@ -235,15 +242,67 @@ export function showMainMenu(root, h) {
   function renderLoad() {
     card.classList.remove('menu-home');
     card.append(el('div', { class: 'menu-head' }, [
-      el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }),
-      el('h2', { class: 'menu-h2', text: t('panel.menu.load') }),
+      el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = mpHost ? 'mp' : 'home'; render(); } }),
+      el('h2', { class: 'menu-h2', text: t(mpHost ? 'net.menu.hostSave' : 'panel.menu.load') }),
     ]));
-    card.append(buildSlotList({ slots: ['auto', '1', '2', '3'], mode: 'load', parent: wrap, onChange: render, onPick: (slot) => cont(loadGame(slot)) }));
+    card.append(buildSlotList({ slots: ['auto', 'mp', '1', '2', '3'], mode: 'load', parent: wrap, onChange: render, onPick: (slot) => cont(loadGame(slot)) }));
     if (error) card.append(el('div', { class: 'form-error', text: error }));
     card.append(el('div', { class: 'menu-actions' }, el('button', {
       class: 'btn', text: t('panel.menu.import'),
       onclick: () => pickSaveFile().then(cont).catch((e) => { if (e.message !== 'cancel') { error = t(e.message === 'outdated' ? 'panel.import.outdated' : 'panel.import.invalid'); render(); } }),
     })));
+  }
+
+  // multiplayer: nickname + colour, host (new game / save) or join with a 6-letter code
+  function renderMp() {
+    card.classList.remove('menu-home');
+    card.append(el('div', { class: 'menu-head' }, [
+      el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }),
+      el('h2', { class: 'menu-h2', text: t('net.menu.title') }),
+    ]));
+    const prof = loadProfile();
+    const name = el('input', { type: 'text', class: 'seed-input net-name-input', maxlength: '16', value: prof.name, placeholder: t('net.menu.namePh'), 'aria-label': t('net.menu.name') });
+    const needName = () => { if (name.value.trim()) return true; error = t('net.err.name'); render(); return false; };
+    name.oninput = () => saveProfile({ name: name.value, color: loadProfile().color });
+    const swatches = el('span', { class: 'net-swatches' }, PLAYER_COLORS.map((c) => el('button', {
+      class: `net-swatch${c === prof.color ? ' on' : ''}`, style: { background: c }, 'aria-label': c, type: 'button',
+      onclick: () => { saveProfile({ name: name.value, color: c }); render(); },
+    })));
+    card.append(el('div', { class: 'net-form' }, [
+      el('label', { class: 'net-row' }, [el('span', { text: t('net.menu.name') }), name]),
+      el('div', { class: 'net-row' }, [el('span', { text: t('net.menu.color') }), swatches]),
+    ]));
+    const code = el('input', { type: 'text', class: 'seed-input net-code-input', maxlength: '7', value: joinCode, placeholder: 'ABCDEF', 'aria-label': t('net.menu.code'), autocomplete: 'off', spellcheck: 'false' });
+    code.oninput = () => { joinCode = code.value.toUpperCase(); code.value = joinCode; };
+    const doJoin = () => {
+      if (joining || !needName()) return;
+      if (!cleanCode(joinCode)) { error = t('net.err.bad-code'); render(); return; }
+      joining = true; error = ''; render();
+      h.onJoin(joinCode).then(() => { joining = false; close(); }).catch((e) => {
+        joining = false;
+        const k = `net.err.${e && (e.type || e.message)}`;
+        error = t(k) !== k ? t(k) : t('net.err.network');
+        if (wrap.isConnected) render();
+      });
+    };
+    code.onkeydown = (e) => { if (e.key === 'Enter') doJoin(); };
+    card.append(
+      el('div', { class: 'net-box' }, [
+        el('h3', { text: t('net.menu.host') }),
+        el('p', { class: 'dim', text: t('net.menu.hostHint') }),
+        el('div', { class: 'menu-actions' }, [
+          el('button', { class: 'btn btn-primary', text: t('net.menu.hostNew'), onclick: () => { if (!needName()) return; mpHost = true; view = 'new'; error = ''; render(); } }),
+          el('button', { class: 'btn', text: t('net.menu.hostSave'), onclick: () => { if (!needName()) return; mpHost = true; view = 'load'; error = ''; render(); } }),
+        ]),
+      ]),
+      el('div', { class: 'net-box' }, [
+        el('h3', { text: t('net.menu.join') }),
+        el('p', { class: 'dim', text: t('net.menu.joinHint') }),
+        el('div', { class: 'menu-actions' }, [code, el('button', { class: 'btn btn-primary', text: joining ? t('net.menu.joining') : t('net.menu.joinBtn'), disabled: joining ? 'disabled' : undefined, onclick: doJoin })]),
+      ]),
+    );
+    if (error) card.append(el('div', { class: 'form-error', text: error }));
+    if (!joining) setTimeout(() => (name.value ? code : name).focus?.(), 30);
   }
 
   function openCredits() {
@@ -264,6 +323,7 @@ export function showMainMenu(root, h) {
     clear(card);
     if (view === 'new') renderNew();
     else if (view === 'load') renderLoad();
+    else if (view === 'mp') renderMp();
     else renderHome();
   }
 
