@@ -7,6 +7,7 @@ export default {
   'tutorial.card.expand': 'Show the objective',
   'tutorial.card.done': 'Objective complete!',
   'tutorial.card.nextStar': 'Next star',
+  'tutorial.card.more': 'All objectives ›',
   'tutorial.card.maxStars': '5-star resort: legendary!',
   'tutorial.gauge.rep': 'Reputation',
   'tutorial.gauge.km': 'Piste km',

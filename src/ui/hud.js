@@ -78,12 +78,7 @@ export class Hud {
     this.moneyDelta = el('span', { class: 'delta' });
     this.money.append(el('span', { class: 'stack' }, [this.moneyVal, this.moneyDelta]));
     // the cash chip opens the bank (loans, debt)
-    this.money.classList.add('chip-btn');
-    this.money.setAttribute('role', 'button');
-    this.money.tabIndex = 0;
-    const openBank = () => { this.game.events.emit('ui:open', { panel: 'bank' }); this.game.events.emit('sfx', { name: 'click' }); };
-    this.money.addEventListener('click', openBank);
-    this.money.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBank(); } });
+    this._clickable(this.money, { panel: 'bank' });
 
     this.date = el('div', { class: 'chip chip-date' });
     this.dateMain = el('span', { class: 'val' });
@@ -104,24 +99,42 @@ export class Hud {
     this.weatherVal = el('span', { class: 'val' });
     this.weather.append(this.weatherIco, this.weatherVal);
 
-    this.speedWrap = el('div', { class: 'chip speed' });
+    // speed controls live in the date chip (one "time" block)
+    this.speedWrap = el('div', { class: 'speed speed-inline' });
     this.speedBtns = TIME.SPEEDS.map((s, i) => {
       const b = el('button', { class: 'speed-btn', 'data-i': i, onclick: () => this.game.clock.setSpeed(i), html: icon(SPEED_ICONS[i], 18) });
       this.speedWrap.append(b);
       return b;
     });
 
+    this.date.classList.add('chip-clock');
+    this.date.append(this.speedWrap);
+
+    // the skiers chip opens the resort's Visitors tab, the stars chip its Objectives tab
+    this._clickable(this.visitors, { panel: 'station', tab: 'visitors' });
+    this._clickable(this.rep, { panel: 'station', tab: 'objectives' });
+
     this.root = el('div', { class: 'hud' }, [
       el('div', { class: 'hud-group' }, [this.money, this.date]),
-      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather, this.speedWrap]),
+      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
     ]);
     parent.append(this.root);
   }
 
+  /** a HUD chip that opens a panel (`ui:open` payload) on click / Enter / Space */
+  _clickable(chip, open) {
+    chip.classList.add('chip-btn');
+    chip.setAttribute('role', 'button');
+    chip.tabIndex = 0;
+    const go = () => { this.game.events.emit('ui:open', open); this.game.events.emit('sfx', { name: 'click' }); };
+    chip.addEventListener('click', go);
+    chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
+
   _refreshStatic() {
     this.money.title = t('ui.hud.moneyBank');
-    this.visitors.title = t('ui.hud.visitors');
-    this.rep.title = t('ui.hud.reputation');
+    this.visitors.title = t('ui.hud.visitorsOpen');
+    this.rep.title = t('ui.hud.reputationOpen');
     this.speedBtns.forEach((b, i) => {
       b.title = `${t(['ui.speed.pause', 'ui.speed.x1', 'ui.speed.x2', 'ui.speed.x4'][i])} [${i + 1}]`;
     });

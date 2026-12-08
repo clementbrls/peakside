@@ -41,17 +41,31 @@ export class StationPanel {
       visitors: el('div', { class: 'station-visitors' }),
       domain: this.domain.root,
     };
-    const tabs = seg(TABS.map((id) => ({ id, label: t(`dom.tab.${id}`) })), this._tab, (id) => {
-      this._tab = id;
-      for (const k of TABS) this.views[k].hidden = k !== id;
-      this._acc = REFRESH;
-      this.update(0);
-    });
+    this.tabs = seg(TABS.map((id) => ({ id, label: t(`dom.tab.${id}`) })), this._tab, (id) => this._show(id));
     for (const k of TABS) this.views[k].hidden = k !== this._tab;
-    outer.append(el('div', { class: 'station-tabs' }, [tabs]), ...TABS.map((k) => this.views[k]));
+    outer.append(el('div', { class: 'station-tabs' }, [this.tabs]), ...TABS.map((k) => this.views[k]));
     this._buildOverview(this.views.overview);
     this._buildObjectives(this.views.objectives);
     this._buildVisitors(this.views.visitors);
+  }
+
+  /** the visible tab id */
+  get tab() { return this._tab; }
+
+  /** shows a tab from outside (HUD chips, objective card): 'overview' | 'objectives' | 'visitors' | 'domain' */
+  setTab(id) {
+    if (!TABS.includes(id)) return;
+    this.tabs.setValue(id);
+    this._show(id);
+  }
+
+  _show(id) {
+    this._tab = id;
+    for (const k of TABS) this.views[k].hidden = k !== id;
+    const sc = this.body.closest('.dock');
+    if (sc) sc.scrollTop = 0;
+    this._acc = REFRESH;
+    this.update(0);
   }
 
   // ------------------------------------------------------------------ Resort
@@ -191,7 +205,11 @@ export class StationPanel {
 
     this.curBox = el('div', { class: 'missions mission-current-box' });
     this.curTitle = el('div', { class: 'sec-title' });
-    root.append(el('div', { class: 'sec' }, [this.curTitle, this.curBox]));
+    // same tip + hint buttons as the objective card (objectiveCard.actionState / act)
+    this.curTip = el('div', { class: 'obj-tip' });
+    this.curActions = el('div', { class: 'obj-actions' });
+    this._actSig = '';
+    root.append(el('div', { class: 'sec' }, [this.curTitle, this.curBox, this.curTip, this.curActions]));
     this.missionsBox = el('div', { class: 'missions' });
     this.missionTitle = el('div', { class: 'sec-title', text: t('panel.station.nextMissions') });
     this.missionsSec = el('div', { class: 'sec' }, [this.missionTitle, this.missionsBox]);
@@ -268,9 +286,29 @@ export class StationPanel {
       this._missionSig = sig;
       this._renderMissions(list, cur);
     }
-    const doneN = list.filter((m) => m.done).length;
-    const ct = `${t('panel.station.currentMission')} · ${doneN}/${list.length}`;
+    const ct = cur ? `${t('panel.station.currentMission')} · ${cur.index + 1}/${cur.total}` : t('panel.station.currentMission');
     if (this.curTitle.textContent !== ct) this.curTitle.textContent = ct;
+    this._renderActions();
+  }
+
+  _renderActions() {
+    const card = this.game.objectiveCard;
+    const st = card?.actionState?.();
+    const sig = st ? st.sig + t('tutorial.showMe') : '';
+    if (sig === this._actSig) return;
+    this._actSig = sig;
+    this.curTip.textContent = st?.tip || '';
+    this.curTip.hidden = !st?.tip;
+    this.curActions.replaceChildren(...(st?.actions || []).map((a) => el('button', {
+      class: `btn btn-small${a.primary ? ' btn-primary' : ''}`, type: 'button', text: a.label, disabled: !!a.disabled,
+      onclick: () => {
+        // world hints are shown on the map: get the panel out of the way (a panel hint opens its own panel)
+        if ((a.id === 'show' && !a.panel) || a.id === 'build' || a.id === 'manual') this.game.ui?.closeDock?.();
+        card.act(a.id);
+        this._actSig = '';
+      },
+    })));
+    this.curActions.hidden = !this.curActions.childElementCount;
   }
 
   // ------------------------------------------------------------------ Visitors
