@@ -195,12 +195,14 @@ export class HelicopterSystem {
     }
     const G = this._geo, mat = bodyMaterial();
     const shadows = this.game.quality?.shadows > 0;
-    const obj = new THREE.Group();
+    const obj = new THREE.Group(), model = new THREE.Group();
+    model.scale.setScalar(PATROL.HELI_SCALE);   // the cable stays in world units (child of obj, not of the model)
     const body = new THREE.Mesh(G.body, mat); body.castShadow = shadows;
     const rotor = new THREE.Mesh(G.rotor, mat); rotor.position.y = HELI_ROTOR_Y; rotor.castShadow = shadows;
     const tail = new THREE.Mesh(G.tail, mat); tail.position.set(HELI_TAIL_POS[0], HELI_TAIL_POS[1], HELI_TAIL_POS[2]);
     const cable = new THREE.Mesh(G.cable, this._cableMat); cable.visible = false;
-    obj.add(body, rotor, tail, cable);
+    model.add(body, rotor, tail);
+    obj.add(model, cable);
     obj.position.set(f.x, f.y, f.z);
     this.group.add(obj);
     f.obj = obj; f.rotorObj = rotor; f.tailObj = tail; f.cable = cable;

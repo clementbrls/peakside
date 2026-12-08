@@ -119,11 +119,11 @@ export default {
   'patrol.station.lost': 'Skieurs égarés', 'patrol.station.lostVal': '{found} / {n} retrouvés',
   // hélicoptère de secours du soir (src/sim/helicopter.js)
   'skier.activity.heli': 'Bloqué sur la montagne, attend l’hélicoptère de secours',
-  'skier.thought.heliRescue': 'Toujours coincé là-haut à la nuit tombée… on m’évacue en hélico.',
-  'feed.heliRescue': 'Skieur bloqué sur {name} à la nuit tombée : évacué en hélicoptère',
+  'skier.thought.heliRescue': 'Toujours coincé là-haut en fin de journée… on m’évacue en hélico.',
+  'feed.heliRescue': 'Skieur bloqué sur {name} en fin de journée : évacué en hélicoptère',
   'patrol.cas.heli': 'Hélicoptère ~{min} min',
   'patrol.heli.toast': 'Hélicoptère de secours appelé sur {name} : {cost}',
-  'patrol.report.heli': '{n} skieurs encore bloqués sur la montagne à la nuit tombée, évacués en hélicoptère : {cost}.',
+  'patrol.report.heli': '{n} skieurs encore bloqués sur la montagne en fin de journée, évacués en hélicoptère : {cost}.',
   'patrol.station.heli': 'Hélicoptère', 'patrol.station.heliVal': '{n} vols · {cost}',
-  'panel.advice.heliRescue': '{n} skieurs étaient encore bloqués sur la montagne à la nuit tombée et ont dû être évacués en hélicoptère ({cost}), surtout vers {name}. Rapprochez les pisteurs.',
+  'panel.advice.heliRescue': '{n} skieurs étaient encore bloqués sur la montagne en fin de journée et ont dû être évacués en hélicoptère ({cost}), surtout vers {name}. Rapprochez les pisteurs.',
 };
