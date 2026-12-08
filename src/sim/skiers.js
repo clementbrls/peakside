@@ -1733,7 +1733,7 @@ export class SkierSystem {
     if (a.state === ST_INJURED) this._unlistInjured(a);
     if (a.rescuer >= 0) g.patrol?.onCasualtyGone?.(a);
     a.rescuer = -1;
-    if (this.game.rng() < PATROL.HELI_CHANCE && this._callHeli(a)) return;   // cannot walk: flown out instead
+    if (this._liftsClosed() && this._callHeli(a)) return;   // end of the day: the evening helicopter takes him instead
     a.state = ST_LIMPING; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
     a.pitch = 0.15; a.roll = 0;
     const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
@@ -1748,15 +1748,23 @@ export class SkierSystem {
     g.events.emit('patrol:limp', { id: a.id, pisteId: a.injPiste });
   }
 
+  /** after the last ride (LAST_RIDE_MIN) and before the night: casualties nobody picked up go by helicopter */
+  _liftsClosed() {
+    const tm = this.game.state.time;
+    return tm.phase === 'day' && tm.minutes >= TIME.LAST_RIDE_MIN;
+  }
+
   /**
-   * The casualty cannot limp down: the rescue helicopter is called (src/sim/helicopter.js pays PATROL.HELI_COST and
-   * the reputation). He keeps lying where he is until the helicopter winches him up, then leaves the game.
+   * End of the day: a casualty nobody picked up is evacuated by the evening rescue helicopter (src/sim/helicopter.js
+   * pays PATROL.HELI_COST and the reputation, one helicopter collects every casualty in turn). He keeps lying where he
+   * is until it winches him up, then leaves the game.
    * @returns {boolean} false when no helicopter can come (he limps down instead)
    */
   _callHeli(a) {
     const g = this.game;
     if (!g.helicopter || !g.helicopter.call(a, this._pisteName(a.injPiste))) return false;
     a.state = ST_HELI; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
+    a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25;   // lying (also when dropped from a sled)
     a.heliUp = false;   // true once the winch has started (no hurt icon any more)
     a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);
     const st = dayPatrolStats(g.state);

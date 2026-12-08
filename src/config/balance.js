@@ -147,11 +147,11 @@ export const PATROL = {
   SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
-  // rescue helicopter (src/sim/helicopter.js): instead of limping down, HELI_CHANCE of the casualties cannot walk and
-  // are flown out to the valley hospital (they leave the game); each flight costs HELI_COST and HELI_REPUTATION
-  HELI_CHANCE: 0.25,
-  HELI_COST: 1500,          // € per flight (expense category 'heli')
-  HELI_REPUTATION: -0.5,    // per flight, at once (the slopes were unsafe)
+  // evening rescue helicopter (src/sim/helicopter.js): after the last ride (TIME.LAST_RIDE_MIN), casualties nobody picked
+  // up (instead of limping down) are collected in turn by one helicopter and flown to the valley hospital (they leave
+  // the game); each evacuated casualty costs HELI_COST and HELI_REPUTATION. The night waits until it has left.
+  HELI_COST: 1500,          // € per evacuated casualty (expense category 'heli')
+  HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)
   HELI_SPEED: 90,           // m/s (sim time) cruising
   HELI_CLIMB: 10,           // m/s climbing / descending
   HELI_CRUISE: 70,          // m above the ground while cruising

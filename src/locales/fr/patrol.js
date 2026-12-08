@@ -117,13 +117,13 @@ export default {
   'feed.lostAlone': 'Des skieurs égarés rentrent seuls',
   'feed.foundByPatrol': 'Skieur égaré retrouvé par les pisteurs',
   'patrol.station.lost': 'Skieurs égarés', 'patrol.station.lostVal': '{found} / {n} retrouvés',
-  // hélicoptère de secours (src/sim/helicopter.js)
-  'skier.activity.heli': 'Blessé, ne peut pas marcher : attend l’hélicoptère',
-  'skier.thought.heliRescue': 'Je ne peux pas marcher… il a fallu appeler l’hélico.',
-  'feed.heliRescue': 'Hélicoptère appelé pour un blessé sur {name}',
+  // hélicoptère de secours du soir (src/sim/helicopter.js)
+  'skier.activity.heli': 'Blessé, attend l’hélicoptère de secours du soir',
+  'skier.thought.heliRescue': 'Personne n’est venu avant la fermeture… on m’évacue en hélico.',
+  'feed.heliRescue': 'Blessé resté sur {name} à la fermeture : évacué en hélicoptère',
   'patrol.cas.heli': 'Hélicoptère ~{min} min',
   'patrol.heli.toast': 'Hélicoptère de secours appelé sur {name} : {cost}',
-  'patrol.report.heli': '{n} évacuations en hélicoptère : {cost}.',
+  'patrol.report.heli': '{n} blessés évacués en hélicoptère à la fermeture : {cost}.',
   'patrol.station.heli': 'Hélicoptère', 'patrol.station.heliVal': '{n} vols · {cost}',
-  'panel.advice.heliRescue': '{n} évacuations en hélicoptère aujourd’hui ({cost}) : des blessés ont trop attendu vers {name}. Rapprochez les pisteurs.',
+  'panel.advice.heliRescue': '{n} blessés ont dû être évacués en hélicoptère à la fermeture ({cost}), surtout vers {name}. Rapprochez les pisteurs.',
 };
