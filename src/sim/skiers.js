@@ -457,8 +457,9 @@ export class SkierSystem {
   update(dt, simDt) {
     // dusk: the night waits for everybody to be home or stuck (nightReady, core/clock.js)
     const tm = this.game.state.time;
-    if (tm.phase === 'day' && tm.minutes >= TIME.DAY_END_MIN) {
-      this._duskT += simDt; this._duskScan -= simDt;
+    if (tm.phase === 'day' && tm.minutes >= PATROL.HELI_FROM_MIN) {   // from 17:00: stuck skiers -> helicopter
+      if (tm.minutes >= TIME.DAY_END_MIN) this._duskT += simDt;
+      this._duskScan -= simDt;
       if (this._duskScan <= 0 || this._duskLeft < 0) { this._duskScan = 0.5; this._duskSweep(); }
     } else if (this._duskLeft !== -1) { this._duskT = 0; this._duskScan = 0; this._duskLeft = -1; }
     if (simDt > 0 && this.active > 0) {
@@ -1756,8 +1757,9 @@ export class SkierSystem {
 
   /**
    * End of the day (core/clock.js asks before the night, the clock stays at TIME.DAY_END_MIN): the night waits until
-   * every skier has reached the village (or a care bed). The ones stuck on the mountain (injured nobody is coming for,
-   * limping down, lost off-piste) are collected by the evening rescue helicopter (src/sim/helicopter.js). After
+   * every skier has reached the village (or a care bed). From PATROL.HELI_FROM_MIN, the ones stuck on the mountain
+   * (injured nobody is coming for, limping down, lost off-piste) are collected by the rescue helicopter
+   * (src/sim/helicopter.js) while the others go home. After
    * PATROL.DUSK_MAX_WAIT s-sim the night comes anyway (the last skiers are cleared, as before).
    * @returns {boolean} true when the night can start
    */
@@ -1766,7 +1768,7 @@ export class SkierSystem {
     return this._duskLeft === 0 || this._duskT >= PATROL.DUSK_MAX_WAIT;
   }
 
-  /** dusk (clock at DAY_END_MIN): stuck skiers -> helicopter; counts the ones still on their way home */
+  /** end of the day (from PATROL.HELI_FROM_MIN): stuck skiers -> helicopter; counts the ones still on their way home */
   _duskSweep() {
     let left = 0;
     for (const a of this.agents) {
