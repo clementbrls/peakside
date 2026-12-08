@@ -3,7 +3,7 @@ export default {
   'ui.comingSoon': 'Bientôt disponible',
   'ui.night': 'Nuit',
   'ui.offseason': 'Intersaison',
-  'ui.dateWeek': 'Semaine {week} · {dates}',
+  'ui.dateWeek': 'Semaine {week}',
   'ui.dateSeason': 'Saison {season}',
   'ui.month.0': 'janv.', 'ui.month.1': 'févr.', 'ui.month.2': 'mars', 'ui.month.3': 'avr.', 'ui.month.4': 'mai', 'ui.month.5': 'juin',
   'ui.month.6': 'juil.', 'ui.month.7': 'août', 'ui.month.8': 'sept.', 'ui.month.9': 'oct.', 'ui.month.10': 'nov.', 'ui.month.11': 'déc.',

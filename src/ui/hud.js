@@ -5,7 +5,6 @@ import { t, onLangChange } from '../core/i18n.js';
 import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
-import { fmtWeekDates } from './kit.js';
 import { uiPx } from './uiScale.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
@@ -207,7 +206,7 @@ export class Hud {
     else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
     this._set('time', this.timeEl, timeStr);
     this.timeEl.classList.toggle('off', tm.phase !== 'day');
-    this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day, dates: fmtWeekDates(tm.day) }));
+    this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day }));
     const p = c.period();
     this._set('period', this.datePeriod, p ? `${t('ui.dateSeason', { season: tm.season })} · ${t(`ui.period.${p}`)}` : t('ui.dateSeason', { season: tm.season }));
     this.datePeriod.classList.toggle('holiday', !!p);
