@@ -6,6 +6,7 @@ import { Sfx } from './sfx.js';
 const STORAGE_KEY = 'peakside.volume';
 const DEFAULTS = { master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.4, muted: false };
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
+const ROTOR_RANGE = 1500;   // m from the camera: the rescue helicopter is loud below this, faint beyond
 
 function moodForHour(h) {
   if (h >= 6 && h < 10) return 'morning';
@@ -30,6 +31,7 @@ export class AudioSystem {
     this._wantMusic = true;
     this._mutedSfx = {}; // sfx name -> timestamp (ms) until which it is replaced by a music sting
     this._lastReport = null;
+    this._rotorLevel = 0;
   }
 
   init() {
@@ -134,6 +136,7 @@ export class AudioSystem {
 
   update(dt, simDt) {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    this._rotor(simDt);
     this._ambTimer -= dt;
     if (this._ambTimer > 0) return;
     this._ambTimer = 0.5;
@@ -142,6 +145,22 @@ export class AudioSystem {
       if (w !== this._lastWeather) { this._lastWeather = w; this.sfx?.setWeather(w); this.music?.setWeather?.(w); }
       this.sfx?.setAmbienceLevel(this._ambienceLevel());
     } catch (e) { /* ignore */ }
+  }
+
+  /** rescue helicopter loop: audible anywhere while it is out, louder near the camera; silent when paused */
+  _rotor(simDt) {
+    if (!this.sfx?.setRotor) return;
+    const p = simDt > 0 ? this.game?.helicopter?.position?.() : null;
+    const cam = this.game?.camera?.position;
+    let level = 0, near = 0;
+    if (p && cam) {
+      const d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
+      near = Math.max(0, 1 - d / ROTOR_RANGE);
+      level = 0.12 + 0.88 * near * near;
+    }
+    if (Math.abs(level - this._rotorLevel) < 0.01 && (level > 0) === (this._rotorLevel > 0)) return;
+    this._rotorLevel = level;
+    try { this.sfx.setRotor(level, near); } catch (e) { /* ignore */ }
   }
 
   _ambienceLevel() {
@@ -207,7 +226,7 @@ export class AudioSystem {
       document.removeEventListener('visibilitychange', this._onVisibility);
       this._removeGestureListeners();
     }
-    try { this.music?.dispose(); this.sfx?.stopAmbience(); this.ctx?.close?.(); } catch (e) { /* ignore */ }
+    try { this.music?.dispose(); this.sfx?.stopAmbience(); this.sfx?.stopRotor(); this.ctx?.close?.(); } catch (e) { /* ignore */ }
     this.ctx = null; this.music = null; this.sfx = null;
   }
 }

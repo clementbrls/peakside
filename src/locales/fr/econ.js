@@ -41,6 +41,7 @@ export default {
   'econ.exp.snowmaking': 'Neige de culture',
   'econ.exp.loan': 'Remboursement de prêts',
   'econ.exp.interest': 'Intérêts',
+  'econ.exp.heli': 'Hélicoptère de secours',
 
   // Rapport de fin de semaine : ce dont les skieurs se plaignent
   'econ.complaint.queue': 'Trop d\'attente : {name}',

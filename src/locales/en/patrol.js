@@ -117,4 +117,13 @@ export default {
   'feed.lostAlone': 'Lost skiers walking back alone',
   'feed.foundByPatrol': 'Lost skier found by the ski patrol',
   'patrol.station.lost': 'Lost skiers', 'patrol.station.lostVal': '{found} / {n} found',
+  // evening rescue helicopter (src/sim/helicopter.js)
+  'skier.activity.heli': 'Stuck on the mountain, waiting for the rescue helicopter',
+  'skier.thought.heliRescue': 'Still stuck up here at the end of the day… I’m being flown out by helicopter.',
+  'feed.heliRescue': 'Skier stuck on {name} at the end of the day: evacuated by helicopter',
+  'patrol.cas.heli': 'Helicopter ~{min} min',
+  'patrol.heli.toast': 'Rescue helicopter called on {name}: {cost}',
+  'patrol.report.heli': '{n} skiers stuck on the mountain at the end of the day, evacuated by helicopter: {cost}.',
+  'patrol.station.heli': 'Helicopter', 'patrol.station.heliVal': '{n} flights · {cost}',
+  'panel.advice.heliRescue': '{n} skiers were still stuck on the mountain at the end of the day and had to be evacuated by helicopter ({cost}), mostly around {name}. Bring the ski patrol closer.',
 };

@@ -96,7 +96,8 @@ export class Clock {
       ev.emit('time:hour', { hour: h });
     }
     if (prev < TIME.LAST_RIDE_MIN && t.minutes >= TIME.LAST_RIDE_MIN) ev.emit('lifts:closing');
-    if (t.minutes >= TIME.DAY_END_MIN) {
+    // the night waits for every skier to be home or stuck, and for the rescue helicopter (skiers.nightReady)
+    if (t.minutes >= TIME.DAY_END_MIN && (this.game.skiers?.nightReady?.() ?? true)) {
       t.phase = 'night';
       ev.emit('day:end');
     }
