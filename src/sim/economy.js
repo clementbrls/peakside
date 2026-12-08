@@ -6,6 +6,7 @@ import { t } from '../core/i18n.js';
 import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './demand.js';
 import { pisteAreaEstimate } from './weather.js';
 import { Investors } from './investors.js';
+import { allocId } from '../core/state.js';
 
 const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep } = balance;
 /** operating revenue: what the visitors spend on the day on screen, x TIME.WEEK_MONEY for the whole week */
@@ -106,6 +107,8 @@ export class EconomySystem {
     const s = this.game.state, today = s.stats.today;
     if (category !== 'grant') amount *= this.eventMult(category); // F4 daily events (e.g. festival: food x1.3)
     if (WEEK_REVENUE.has(category)) amount *= TIME.WEEK_MONEY;
+    // multiplayer guest: the host owns the money; only this player's own actions (src/net/sync.js) move it here
+    if (this._remoteOwned()) { this.game.events.emit('money:changed', { money: s.money, delta: amount, category, remote: true }); return; }
     if (category === 'refund') today.expenses.build = (today.expenses.build || 0) - amount;
     else if (category in today.revenue) today.revenue[category] += amount;
     s.money += amount;
@@ -134,10 +137,24 @@ export class EconomySystem {
   /** Unconditional charge (upkeep, loans...). Overdraft is handled at night. */
   _charge(amount, category) {
     if (!(amount > 0)) return;
+    if (this._remoteOwned()) return;
     const s = this.game.state, ex = s.stats.today.expenses;
     ex[category] = (ex[category] || 0) + amount;
     s.money -= amount;
     this.game.events.emit('money:changed', { money: s.money, delta: -amount, category });
+  }
+
+  /** multiplayer guest outside one of its own actions: money is the host's (snapshots), never booked locally */
+  _remoteOwned() { const n = this.game.net; return !!(n && n.isGuest && !n.local); }
+
+  /**
+   * Ticket price chosen by the player (finance panel). A method so that multiplayer can share it (src/net/sync.js).
+   * @param {number} p euros (already clamped by the caller)
+   */
+  setTicketPrice(p) {
+    if (!(p > 0)) return;
+    this.game.state.prices.ticket = p;
+    this._fairDirty = true;
   }
 
   /** Today's operating balance so far (revenue - expenses, construction excluded) for the HUD. */
@@ -465,7 +482,7 @@ export class EconomySystem {
       return null;
     }
     const total = Math.round(amount * (1 + LOANS.FLAT_INTEREST));
-    const loan = { id: s.nextId++, principal: amount, remaining: total, dailyPayment: total / LOANS.DURATION_DAYS, daysLeft: LOANS.DURATION_DAYS };
+    const loan = { id: allocId(s), principal: amount, remaining: total, dailyPayment: total / LOANS.DURATION_DAYS, daysLeft: LOANS.DURATION_DAYS };
     s.loans.push(loan);
     this.earn(amount, 'loan');
     g.events.emit('toast', { text: t('econ.loanTaken', { amount: fmtEuro(amount) }), kind: 'money' });

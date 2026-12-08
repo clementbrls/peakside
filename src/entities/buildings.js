@@ -8,6 +8,7 @@ import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { getBuildingModel, bodyMaterial, windowMaterial, updateGlow, doorLocal, disposeMeshes } from './meshes.js';
 import { easeOutBack, POP_TIME } from './celebrations.js'; // F2 juice
+import { allocId } from '../core/state.js';
 
 const EDGE_MARGIN = 6;        // keep buildings this far from the map border
 const BUILDING_GAP = 1.5;     // min clearance between buildings
@@ -365,7 +366,7 @@ export class BuildingSystem {
     if (!inv && def.investor) return null; // lodging is investor-only
     if (!inv && !g.economy.spend(def.cost, 'build')) return null;
     const s = g.state;
-    const b = { id: s.nextId++, type, x, z, rot, open: true };
+    const b = { id: allocId(s), type, x, z, rot, open: true };
     if (inv) b.owner = 'investor';
     s.buildings.push(b);
     // flatten + record the op so it is replayed on load
@@ -421,6 +422,48 @@ export class BuildingSystem {
     const k = s.findIndex((e) => e.id === id);
     if (k >= 0) s.splice(k, 1);
     g.events.emit('buildings:changed', { id });
+    return true;
+  }
+
+  // ------------------------------------------------------------------ multiplayer (src/net/sync.js)
+  /** a building placed by another player / the host's investors (terrain edit + trees come in the same delta) */
+  netAdd(b) {
+    if (this._recs.has(b.id)) return this.netChange(b);
+    this.game.state.buildings.push(b);
+    const rec = this._add(b);
+    if (rec) { rec.pop = 0; this._popping.push(rec); }
+    this.game.events.emit('buildings:changed', { id: b.id });
+  }
+
+  netChange(b) {
+    const r = this._recs.get(b.id);
+    if (!r) return this.netAdd(b);
+    const moved = r.b.x !== b.x || r.b.z !== b.z || (r.b.rot || 0) !== (b.rot || 0) || r.b.type !== b.type;
+    for (const k of Object.keys(r.b)) if (!(k in b)) delete r.b[k];
+    Object.assign(r.b, b);
+    if (moved) {
+      const cur = r.b;
+      this._disposeRec(r);
+      this._recs.delete(b.id);
+      const i = this._list.indexOf(r);
+      if (i >= 0) this._list.splice(i, 1);
+      this._add(cur);
+    }
+    this.game.events.emit('buildings:changed', { id: b.id });
+  }
+
+  /** removed by another player (no refund; investor buildings too, the host decides) */
+  netRemove(id) {
+    const r = this._recs.get(id);
+    if (!r) return false;
+    this._disposeRec(r);
+    this._recs.delete(id);
+    const i = this._list.indexOf(r);
+    if (i >= 0) this._list.splice(i, 1);
+    const s = this.game.state.buildings;
+    const k = s.findIndex((e) => e.id === id);
+    if (k >= 0) s.splice(k, 1);
+    this.game.events.emit('buildings:changed', { id });
     return true;
   }
 

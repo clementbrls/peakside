@@ -26,6 +26,7 @@ import { Celebrations, easeOutBack, POP_TIME } from './celebrations.js'; // F2 j
 const SEAT_W = 0.78;       // lateral spacing between seats (m)
 const MAP_MARGIN = 3;
 import { dispM } from '../world/altitude.js';
+import { allocId } from '../core/state.js';
 const STATION_PISTE_R = 10;     // a piste may not come closer than this to a station (centre to centre)
 const CONNECT_R = 14;           // a piste end / lift station closer than this counts as an intentional connection
 // saturation warning: QUEUE.SAT_WAIT (estimated wait, s-sim) held for QUEUE.SAT_TIME s-sim (config/balance.js)
@@ -439,7 +440,7 @@ export class LiftSystem {
     }
     if (!g.economy.spend(p.cost, 'build')) return null;
     g.trees?.removeInSegment?.(a.x, a.z, b.x, b.z, LIFT_TREE_CORRIDOR);
-    const id = g.state.nextId++;
+    const id = allocId(g.state);
     const rec = { id, name: this._genName(type), type, a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, open: true, cost: p.cost };
     g.state.lifts.push(rec);
     this._addRuntime(rec);
@@ -527,6 +528,33 @@ export class LiftSystem {
     if (!opts || !opts.silent) g.events.emit('sfx', { name: 'demolish' });
     return true;
   }
+
+  // ------------------------------------------------------------------ multiplayer (src/net/sync.js)
+  /** a lift built by another player (no payment, no toast; its trees come in the same delta) */
+  netAdd(rec) {
+    if (this.rt.has(rec.id)) return this.netChange(rec);
+    this.game.state.lifts.push(rec);
+    this._addRuntime(rec);
+    this._layoutInstances();
+    this.game.events.emit('lifts:changed', { id: rec.id });
+  }
+
+  /** another player renamed / opened / upgraded / moved a lift */
+  netChange(rec) {
+    const rt = this.rt.get(rec.id);
+    if (!rt) return this.netAdd(rec);
+    const cur = rt.rec;
+    const moved = cur.a.x !== rec.a.x || cur.a.z !== rec.a.z || cur.b.x !== rec.b.x || cur.b.z !== rec.b.z;
+    if (cur.type !== rec.type) this._retype(cur, rec.type);
+    if (moved) this._moveTo(cur, rec.a, rec.b);
+    for (const k of Object.keys(cur)) if (!(k in rec)) delete cur[k];
+    Object.assign(cur, rec, { a: cur.a, b: cur.b });
+    const now = this.rt.get(rec.id);
+    if (now) now.open = cur.open;
+    this.game.events.emit('lifts:changed', { id: rec.id });
+  }
+
+  netRemove(id) { return this.remove(id, { refund: false, silent: true }); }
 
   // ------------------------------------------------------------------ upgrade in place / station move
   /** the money paid so far for a lift (state.cost, or an estimate for old saves) */

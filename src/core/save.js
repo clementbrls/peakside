@@ -10,7 +10,7 @@ import { WEATHER, TIME } from '../config/balance.js';
 import { bandsFromVillage } from '../sim/snow.js';
 
 const PREFIX = 'peakside.save.';
-export const SLOTS = ['auto', '1', '2', '3'];
+export const SLOTS = ['auto', '1', '2', '3', 'mp']; // 'mp': autosave of a multiplayer game (every player keeps one)
 export const MANUAL_SLOTS = ['1', '2', '3'];
 /** version of the save envelope */
 export const SAVE_VERSION = 1;
@@ -256,7 +256,7 @@ export async function importFromFile(file) {
 // ------------------------------------------------------------------ autosave
 const lastAuto = { key: '' };
 /**
- * Autosaves to the 'auto' slot every night report. Returns the unsubscribe function.
+ * Autosaves to the 'auto' slot every night report ('mp' in a multiplayer game). Returns the unsubscribe function.
  * @param {object} game
  */
 export function attachAutosave(game) {
@@ -264,7 +264,8 @@ export function attachAutosave(game) {
     const key = `${game.state.time.season}:${game.state.time.day}:${game.state.money}`;
     if (key === lastAuto.key) return; // the report can be emitted twice (economy + simulation)
     lastAuto.key = key;
-    if (saveGame(game, 'auto')) game.events.emit('autosaved', { slot: 'auto' });
+    const slot = game.net ? 'mp' : 'auto';
+    if (saveGame(game, slot)) game.events.emit('autosaved', { slot });
   });
 }
 

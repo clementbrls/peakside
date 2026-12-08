@@ -464,6 +464,12 @@ export class Trees {
     return visible;
   }
 
+  /** multiplayer (src/net/sync.js): remove trees by index (another player's clearing), appended to state.removedTrees */
+  removeIndices(list) {
+    let i = 0;
+    return this._remove((fn) => { for (; i < list.length; i++) if (list[i] >= 0 && list[i] < this.count) fn(list[i]); });
+  }
+
   // ------------------------------------------------------------------ public API (contract)
   /** @returns {number} trees removed (visible ones) */
   removeInPolyline(points, halfWidth) { return this._remove((fn) => this._collectPolyline(points, halfWidth, fn)); }

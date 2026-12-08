@@ -153,6 +153,7 @@ export class ReportModal {
 
   _startNextDay() {
     const g = this.game;
+    if (g.net?.isGuest) { g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' }); return; } // the host continues for everybody
     if (g.state.time.phase === 'night') g.simulation?.startNextDay?.();
   }
 
@@ -347,7 +348,8 @@ export class ReportModal {
           btn.disabled = true;
           g.events.emit('sfx', { name: 'click' });
           m.close();
-          g.simulation?.startNextSeason?.();
+          if (g.net?.isGuest) g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' });
+          else g.simulation?.startNextSeason?.();
         },
       });
       m.body.append(hero, chips, chartBox, cols, el('div', { class: 'row-end' }, btn));
@@ -363,6 +365,15 @@ export class ReportModal {
     const origClose = m.close;
     m.close = () => { offLang(); chart?.destroy(); origClose(); this.current = null; this._next(); };
     return m;
+  }
+
+  /** multiplayer guest: the host moved on to the next day / season — close what is open here (src/net/sync.js) */
+  netClose() {
+    for (const id of this._timers) clearTimeout(id);
+    this._timers.length = 0;
+    this._dismissCard();
+    this.queue.length = 0;
+    if (this.current) { const c = this.current; this.current = null; c.close(); }
   }
 
   dispose() {

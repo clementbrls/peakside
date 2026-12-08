@@ -73,6 +73,9 @@ export function createGame(mapIdOrState, opts = {}) {
     state, map, quality, renderer, scene, camera,
     events: new EventBus(),
     rng: createRng((map.seed * 2654435761) ^ (Date.now() & 0xfffff)),
+    // multiplayer guest: the NetSync is known from the start (the systems check game.net.isGuest while they init);
+    // a host gets it later through net.install(game) (src/net/sync.js)
+    net: opts.net || null,
     uiRoot: opts.uiRoot || document.getElementById('ui'),
     time: 0, // real seconds since start (animations)
   };
@@ -133,6 +136,8 @@ export function createGame(mapIdOrState, opts = {}) {
       game.objectives, game.graph, game.skiers, game.patrol, game.helicopter, game.simulation, game.scenery, game.ui, game.road, game.rocks]) s?.rebuildFromState?.();
   }
 
+  if (opts.net) opts.net.install(game);
+
   // ---- per-frame update. Entity systems expose tick() because update(id, patch) is their edit API.
   /**
    * @param {number} dt real seconds, already clamped to 0.1
@@ -163,6 +168,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.tools.update(dt);
     game.ui.update?.(dt, simDt);
     game.audio.update?.(dt, simDt);
+    game.net?.update(dt);
   };
 
   // lift model telemetry (console): __peakside.liftReport() / __peakside.flowReport()
@@ -198,6 +204,7 @@ export function createGame(mapIdOrState, opts = {}) {
   };
 
   game.dispose = () => {
+    try { game.net?.dispose(); } catch (e) { console.error('[game] net dispose failed', e); }
     const order = [game.tools, game.ui, game.audio, game.simulation, game.helicopter, game.patrol, game.skiers, game.graph, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
       game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), ...(game.road ? [game.road] : []), ...(game.rocks ? [game.rocks] : []), game.zones, game.trees, game.terrain];

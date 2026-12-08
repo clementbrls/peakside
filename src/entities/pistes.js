@@ -8,6 +8,7 @@ import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
 import { naturalDepthAt } from '../sim/snow.js';
 import { snowOverlayColor } from '../world/terrain.js';
 import { dispM } from '../world/altitude.js';
+import { allocId } from '../core/state.js';
 
 const FADE_TIME = 0.6; // F2 juice: new ribbons fade in
 
@@ -525,7 +526,7 @@ export class PisteSystem {
     g.trees.removeInPolyline(this._treePts(res.polyline, res.n), res.halfWidth);
     const s = g.state;
     const p = {
-      id: s.nextId++, name: this._genName(),
+      id: allocId(s), name: this._genName(),
       points: this._cleanPoints(res.points), width: res.width,
       groom: true, snowmaking: false, open: true, autoClosed: false,
       quality: 1, snowDepth: s.weather ? s.weather.villageDepthCm : 45, snowExtra: 0, cost: res.cost,
@@ -666,6 +667,35 @@ export class PisteSystem {
     }
     return true;
   }
+
+  // ------------------------------------------------------------------ multiplayer (src/net/sync.js)
+  /** a piste built by another player: no payment, no trees (they come in the same delta), no toast */
+  netAdd(p) {
+    const g = this.game;
+    if (this._find(p.id)) return this.netChange(p);
+    g.state.pistes.push(p);
+    const item = this._buildItem(p);
+    this._refreshSnow(p);
+    this._startFade(item);
+    this._polesDirty = true;
+    g.events.emit('pistes:changed', { id: p.id });
+  }
+
+  /** another player edited a piste (any field) */
+  netChange(p) {
+    const cur = this._find(p.id);
+    if (!cur) return this.netAdd(p);
+    const geo = cur.width !== p.width || JSON.stringify(cur.points) !== JSON.stringify(p.points);
+    const named = cur.name !== p.name;
+    for (const k of Object.keys(cur)) if (!(k in p)) delete cur[k];
+    Object.assign(cur, p);
+    if (geo) { this._buildItem(cur); this._refreshSnow(cur); }
+    else { this._repaint(cur); if (named) this._rebuildSignFor(cur); }
+    this._polesDirty = true;
+    this.game.events.emit('pistes:changed', { id: p.id });
+  }
+
+  netRemove(id) { return this.remove(id, { refund: false, silent: true }); }
 
   /** skier finished a run: slow snow quality loss (scaled by 20 / width) */
   recordPass(id) {

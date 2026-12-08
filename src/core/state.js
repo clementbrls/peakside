@@ -118,3 +118,20 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
     ...(zones ? { zones } : {}),
   };
 }
+
+// ------------------------------------------------------------------ ids (multiplayer-safe)
+let idSlot = 0;
+/** Multiplayer (src/net/sync.js): the local player's slot. 0 = state.nextId, k >= 1 = ids k * 1e6 + counter. */
+export function setIdSlot(slot) { idSlot = Math.max(0, slot | 0); }
+
+/**
+ * New entity id. Solo / player 0: `state.nextId++`. Player k >= 1 of a multiplayer game draws from its own range
+ * (k * 1e6 + state.idSlots[k]) so that two players building at the same moment never get the same id.
+ * @param {object} s GameState
+ */
+export function allocId(s) {
+  if (!idSlot) return s.nextId++;
+  const c = s.idSlots || (s.idSlots = {});
+  c[idSlot] = (c[idSlot] || 0) + 1;
+  return idSlot * 1e6 + c[idSlot];
+}
