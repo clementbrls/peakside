@@ -154,7 +154,7 @@ export const PATROL = {
   DUSK_MAX_WAIT: 120,
   HELI_FROM_MIN: 17 * 60,   // clock minutes: from then on (and until the night) stuck skiers are picked up at once
   HELI_SCALE: 2.5,          // model size (readable next to the buildings)
-  HELI_COST: 1500,          // € per evacuated casualty (expense category 'heli')
+  HELI_COST: 1000,          // € per evacuated casualty (expense category 'heli')
   HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)
   HELI_SPEED: 90,           // m/s (sim time) cruising
   HELI_CLIMB: 10,           // m/s climbing / descending
