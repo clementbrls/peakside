@@ -15,6 +15,7 @@ export default {
   'ui.weather.sunny': 'Ensoleillé', 'ui.weather.cloudy': 'Nuageux', 'ui.weather.snow': 'Neige', 'ui.weather.storm': 'Tempête',
   'ui.speed.pause': 'Pause', 'ui.speed.x1': 'Vitesse x1', 'ui.speed.x2': 'Vitesse x2', 'ui.speed.x4': 'Vitesse x4',
   'ui.hud.money': 'Trésorerie',
+  'ui.hud.moneyBank': 'Trésorerie : cliquez pour ouvrir la banque',
   'ui.hud.visitors': 'Skieurs présents / visiteurs de la semaine',
   'ui.hud.reputation': 'Étoiles et réputation',
   'ui.tool.select': 'Sélection', 'ui.tool.piste': 'Pistes', 'ui.tool.lift': 'Remontées', 'ui.tool.building': 'Bâtiments',

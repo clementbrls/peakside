@@ -5,6 +5,7 @@ import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
 import { isDevEnabled, setDevEnabled } from './devMode.js';
+import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
 
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
 const VOL_DEFAULTS = { master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.4, muted: false };
@@ -72,6 +73,19 @@ export function openSettings(parent, opts = {}) {
     const note = el('div', { class: 'set-note', text: t('panel.settings.qualityNote') });
     note.hidden = true;
     body.append(note);
+
+    // GUI scale (live; saved when the slider is released)
+    const scOut = el('span', { class: 'set-vol-val', text: `${Math.round(uiZoom() * 100)} %` });
+    const sc = slider({
+      min: UI_SCALE_MIN, max: UI_SCALE_MAX, step: 0.05, value: uiZoom(),
+      onInput: (v) => { scOut.textContent = `${Math.round(v * 100)} %`; },
+    });
+    sc.addEventListener('change', () => { applyUiScale(sc.valueAsNumber); setSettings({ uiScale: uiZoom() }); });
+    const scReset = el('button', { class: 'btn btn-small', type: 'button', text: t('panel.settings.uiScaleReset'), onclick: () => { sc.value = 1; sc.paint(); scOut.textContent = '100 %'; applyUiScale(1); setSettings({ uiScale: 1 }); } });
+    body.append(el('div', { class: 'set-row set-scale' }, [
+      el('div', { class: 'set-lab', text: t('panel.settings.uiScale') }),
+      el('div', { class: 'set-vol' }, [sc, scOut, scReset]),
+    ]));
 
     // volumes
     const vols = el('div', { class: 'set-vols' });

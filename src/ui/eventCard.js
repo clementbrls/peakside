@@ -4,6 +4,7 @@
 // Self-contained: polls a few times per second and cleans itself up when the UI root goes away.
 import { el } from './dom.js';
 import { t, onLangChange } from '../core/i18n.js';
+import { uiPx } from './uiScale.js';
 
 const ICONS = {
   beginnerClub: '<circle cx="8" cy="6.5" r="2.4"/><circle cx="16.5" cy="9" r="2"/><path d="M4 20c.4-4 2-6.5 4-6.5s3.6 2.5 4 6.5"/><path d="M13 20c.3-3 1.6-4.8 3.5-4.8S19.7 17 20 20"/><path d="M2.5 21.5h19"/>',
@@ -154,7 +155,7 @@ export class EventCard {
     const obj = this.parent.querySelector('.obj-card');
     let top = 64;
     if (obj && obj.offsetParent) {
-      top = Math.round(obj.getBoundingClientRect().bottom - this.parent.getBoundingClientRect().top + 8);
+      top = Math.round(uiPx(obj.getBoundingClientRect().bottom - this.parent.getBoundingClientRect().top) + 8);   // #ui px (GUI scale)
     }
     if (this._top !== top) { this._top = top; this.root.style.setProperty('--ev-top', `${top}px`); }
   }

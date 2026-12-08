@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { el, fmtMoney } from './dom.js';
 import { UnlockModal } from './unlockModal.js';
+import { uiPx } from './uiScale.js';
 
 const POOL = 20;
 const AGG = 1.0;      // s: sales at one place are summed for this long, then shown as ONE label
@@ -90,7 +91,7 @@ export class Fx {
       const sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H - k * RISE;
       const a = k < 0.12 ? k / 0.12 : k > 0.7 ? (1 - k) / 0.3 : 1;
       L.el.style.opacity = a.toFixed(2);
-      L.el.style.transform = `translate3d(${sx | 0}px,${sy | 0}px,0) translate(-50%,-100%)`;
+      L.el.style.transform = `translate3d(${uiPx(sx) | 0}px,${uiPx(sy) | 0}px,0) translate(-50%,-100%)`;   // #ui px (GUI scale)
     }
     this._raf = (any || this.pend.size) ? requestAnimationFrame(this._loop) : 0;
   }

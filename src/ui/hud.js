@@ -6,6 +6,7 @@ import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
 import { fmtWeekDates } from './kit.js';
+import { uiPx } from './uiScale.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
@@ -51,7 +52,7 @@ export class Hud {
       x = Math.max(8, Math.min(window.innerWidth - tr.width - 8, x));
       let y = r.top - tr.height - 8;
       if (y < 8) y = r.bottom + 8;
-      tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+      tip.style.left = `${uiPx(x)}px`; tip.style.top = `${uiPx(y)}px`;   // screen px -> #ui px (GUI scale)
     };
     this._tipOver = (e) => {
       if (e.pointerType === 'touch') return;
@@ -76,6 +77,13 @@ export class Hud {
     this.moneyVal = el('span', { class: 'val' });
     this.moneyDelta = el('span', { class: 'delta' });
     this.money.append(el('span', { class: 'stack' }, [this.moneyVal, this.moneyDelta]));
+    // the cash chip opens the bank (loans, debt)
+    this.money.classList.add('chip-btn');
+    this.money.setAttribute('role', 'button');
+    this.money.tabIndex = 0;
+    const openBank = () => { this.game.events.emit('ui:open', { panel: 'bank' }); this.game.events.emit('sfx', { name: 'click' }); };
+    this.money.addEventListener('click', openBank);
+    this.money.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBank(); } });
 
     this.date = el('div', { class: 'chip chip-date' });
     this.dateMain = el('span', { class: 'val' });
@@ -111,7 +119,7 @@ export class Hud {
   }
 
   _refreshStatic() {
-    this.money.title = t('ui.hud.money');
+    this.money.title = t('ui.hud.moneyBank');
     this.visitors.title = t('ui.hud.visitors');
     this.rep.title = t('ui.hud.reputation');
     this.speedBtns.forEach((b, i) => {

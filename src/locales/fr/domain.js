@@ -1,6 +1,6 @@
 // Station panel « Domaine » tab (src/ui/domainStats.js)
 export default {
-  'dom.tab.overview': 'Station', 'dom.tab.domain': 'Domaine',
+  'dom.tab.overview': 'Station', 'dom.tab.objectives': 'Objectifs', 'dom.tab.visitors': 'Visiteurs', 'dom.tab.domain': 'Domaine',
   'dom.empty': 'Tracez des pistes pour voir les statistiques du domaine.',
   'dom.pistes': 'Pistes · {km} ({n})',
   'dom.aspect': 'Exposition des pistes',

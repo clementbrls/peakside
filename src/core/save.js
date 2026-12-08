@@ -269,7 +269,7 @@ export function attachAutosave(game) {
 }
 
 // ------------------------------------------------------------------ settings
-const SETTINGS_DEFAULT = { nightReport: true };
+const SETTINGS_DEFAULT = { nightReport: true, uiScale: 1 };
 
 /**
  * Persisted preferences: language (i18n), quality, volumes (audio.js key) and the night-report toggle.
@@ -278,17 +278,18 @@ const SETTINGS_DEFAULT = { nightReport: true };
 export function getSettings() {
   const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
   const q = lsGet(QUALITY_KEY);
-  return { lang: getLang(), quality: q === 'low' || q === 'medium' || q === 'high' ? q : null, volume: lsJson(VOLUME_KEY), nightReport: !!own.nightReport };
+  return { lang: getLang(), quality: q === 'low' || q === 'medium' || q === 'high' ? q : null, volume: lsJson(VOLUME_KEY), nightReport: !!own.nightReport, uiScale: +own.uiScale || 1 };
 }
 
-/** @param {{lang?:string, quality?:string, volume?:object, nightReport?:boolean}} patch */
+/** @param {{lang?:string, quality?:string, volume?:object, nightReport?:boolean, uiScale?:number}} patch */
 export function setSettings(patch) {
   if (patch.lang && LANGS.includes(patch.lang)) setLang(patch.lang);
   if (patch.quality) lsSet(QUALITY_KEY, patch.quality);
   if (patch.volume) lsSet(VOLUME_KEY, JSON.stringify(Object.assign(lsJson(VOLUME_KEY) || {}, patch.volume)));
-  if (patch.nightReport !== undefined) {
+  if (patch.nightReport !== undefined || patch.uiScale !== undefined) {
     const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
-    own.nightReport = !!patch.nightReport;
+    if (patch.nightReport !== undefined) own.nightReport = !!patch.nightReport;
+    if (patch.uiScale !== undefined) own.uiScale = +patch.uiScale || 1;
     lsSet(SETTINGS_KEY, JSON.stringify(own));
   }
 }

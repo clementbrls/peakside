@@ -83,7 +83,8 @@ export class FinancePanel {
     this.chart = createChart(chartBox, { height: 160 });
 
     // ---- upkeep
-    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
+    // 'heli': rescue helicopter flights of this week so far (not a fixed cost; shown once the ski patrol is unlocked)
+    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'heli', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
     this.kUpTotal = kv(t('panel.fin.up.total'), { className: 'strong' });
     body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') })]));
 
@@ -163,9 +164,17 @@ export class FinancePanel {
       if (p.snowmaking) snow += area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
     }
     for (const ln of s.loans) loans += Math.min(ln.dailyPayment, ln.remaining);
-    const vals = { lifts, buildings: blds, grooming: groom, snowmaking: snow, loans };
+    const ps = s.stats.today.patrol || {};
+    const heli = s.stats.today.expenses.heli || 0;
+    const vals = { lifts, buildings: blds, grooming: groom, snowmaking: snow, heli, loans };
     let total = 0;
-    for (const { k, row } of this.upRows) { total += vals[k]; row.set(fmtMoney(vals[k])); }
+    for (const { k, row } of this.upRows) {
+      total += vals[k];
+      if (k !== 'heli') { row.set(fmtMoney(vals[k])); continue; }
+      row.root.hidden = g.skiers?.patrolUnlocked?.() === false && !(heli > 0);
+      row.set(heli > 0 ? t('panel.fin.up.heliVal', { n: ps.heli || 0, cost: fmtMoney(heli) }) : fmtMoney(0));
+      row.val.style.color = heli > 0 ? 'var(--bad)' : '';
+    }
     this.kUpTotal.set(fmtMoney(total));
   }
 

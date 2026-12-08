@@ -10,6 +10,7 @@ import { LIFTS, PISTE, BUILDINGS, WALK_MAX_RISE } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { fmtMoney } from '../ui/dom.js';
 import { dispM } from '../world/altitude.js';
+import { uiPx } from '../ui/uiScale.js';
 
 /** What "Montre-moi" does for each mission (anything else opens the station panel). */
 const SPEC = {
@@ -627,7 +628,7 @@ export class HintSystem {
         v.set(l.x, l.y + 10 + 8 * k, l.z).project(cam);
         if (v.z > 1 || v.z < -1) { l.el.style.display = 'none'; continue; }
         l.el.style.display = '';
-        l.el.style.transform = `translate(${Math.round((v.x * 0.5 + 0.5) * W)}px, ${Math.round((-v.y * 0.5 + 0.5) * H)}px) translate(-50%, -100%)`;
+        l.el.style.transform = `translate(${Math.round(uiPx((v.x * 0.5 + 0.5) * W))}px, ${Math.round(uiPx((-v.y * 0.5 + 0.5) * H))}px) translate(-50%, -100%)`;   // #ui px (GUI scale)
       }
     }
   }
