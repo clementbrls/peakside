@@ -7,6 +7,7 @@ export default {
   'tutorial.card.expand': 'Afficher l\'objectif',
   'tutorial.card.done': 'Objectif atteint !',
   'tutorial.card.nextStar': 'Prochaine étoile',
+  'tutorial.card.more': 'Tous les objectifs ›',
   'tutorial.card.maxStars': 'Station 5 étoiles : légendaire !',
   'tutorial.gauge.rep': 'Réputation',
   'tutorial.gauge.km': 'Km de pistes',

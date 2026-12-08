@@ -11,9 +11,12 @@ import { createGame } from './core/game.js';
 import { t } from './core/i18n.js';
 import { el } from './ui/dom.js';
 import { showMainMenu, defaultQuality, QUALITY_KEY } from './ui/menu.js';
+import { applyUiScale } from './ui/uiScale.js';
+import { getSettings } from './core/save.js';
 import { getMap } from './config/maps.js';
 import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
 
+applyUiScale(getSettings().uiScale);   // GUI scale (settings)
 const app = document.getElementById('app');
 const uiRoot = document.getElementById('ui');
 

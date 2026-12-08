@@ -4,7 +4,8 @@
 // is on the way); skiers limping down alone get the cross too. Care buildings (welcome center, main patrol station)
 // with every bed taken and casualties queuing get a bed icon. Pistes / lifts that are not connected are handled by networkMarkers.js.
 // Created by ui/thoughtFeed.js: `new ProblemIcons(game)`, `update()` a few times per second, `dispose()`.
-// Icons keep a constant size on screen (sizeAttenuation = false); the pool is reused, no per-frame work at all.
+// Icons keep a constant size on screen (sizeAttenuation = false) up close and shrink when the camera zooms out
+// (iconScale, applied in onBeforeRender: one multiply per visible icon); the pool is reused.
 import * as THREE from 'three';
 import { PISTE, QUEUE, CHOICE } from '../config/balance.js';
 import { SKIER_STATE } from '../sim/skiers.js';
@@ -13,7 +14,17 @@ const QUEUE_ON = QUEUE.ICON_ON;     // estimated wait (sim seconds) from which a
 const QUEUE_OFF = QUEUE.ICON_OFF;   // ... and below which it goes away again (hysteresis)
 const SHUTTLE_FROM = 900;          // 15:00: the shuttle icon may appear over the lift that caused missed returns
 const FULL_ON = 0.85, FULL_OFF = 0.6;   // smoothed occupancy ratio of a building
-const ICON_SCALE = 0.05;      // ~5% of the screen height
+const ICON_SCALE = 0.05;      // ~5% of the screen height (camera closer than ICON_NEAR)
+const ICON_NEAR = 450;        // m: full size below this camera distance ...
+const ICON_MIN = 0.35;        // ... smaller further away, down to this fraction
+
+/** screen size of an icon `d` m from the camera */
+function iconScale(d) { return ICON_SCALE * Math.max(ICON_MIN, Math.min(1, Math.pow(ICON_NEAR / Math.max(1, d), 0.65))); }
+/** Sprite.onBeforeRender: shrink with the distance to the camera (takes effect on the next frame's matrices) */
+function fitIcon(renderer, scene, camera) {
+  const k = iconScale(camera.position.distanceTo(this.position));
+  if (Math.abs(this.scale.x - k) > 1e-5) { this.scale.set(k, k, 1); this.updateMatrixWorld(); }
+}
 const LIFT_UP = 16, PISTE_UP = 12, BUILDING_UP = 15, SKIER_UP = 5;   // m above the ground
 
 const _v = new THREE.Vector3();
@@ -134,6 +145,7 @@ export class ProblemIcons {
     if (!s) {
       s = new THREE.Sprite(this.mats[kind]);
       s.scale.set(ICON_SCALE, ICON_SCALE, 1);
+      s.onBeforeRender = fitIcon;
       s.renderOrder = 1002;
       s.frustumCulled = false;
       this.group.add(s);
@@ -227,16 +239,17 @@ export class ProblemIcons {
     const g = this.game;
     if (g.tools && g.tools.active !== 'select') return;
     const cam = g.camera, r = this._dom.getBoundingClientRect();
-    const rad = (ICON_SCALE * cam.projectionMatrix.elements[5] * r.height) / 4 + 6;   // half the icon size + slack
-    let best = null, bd = rad * rad;
+    const px = (cam.projectionMatrix.elements[5] * r.height) / 4;   // screen px per unit of sprite scale, halved
+    let best = null, bd = Infinity;
     for (let i = 0; i < this.active; i++) {
       const s = this.pool[i];
+      const rad = iconScale(cam.position.distanceTo(s.position)) * px + 6;   // half the icon size + slack
       _v.copy(s.position).project(cam);
       if (_v.z < -1 || _v.z > 1) continue;
       const dx = (_v.x * 0.5 + 0.5) * r.width + r.left - e.clientX;
       const dy = (-_v.y * 0.5 + 0.5) * r.height + r.top - e.clientY;
       const d = dx * dx + dy * dy;
-      if (d < bd) { bd = d; best = s; }
+      if (d < rad * rad && d < bd) { bd = d; best = s; }
     }
     if (!best) return;
     e.stopImmediatePropagation();

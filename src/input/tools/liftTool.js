@@ -15,6 +15,7 @@ import { t, onLangChange } from '../../core/i18n.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
 import { createUndoButton } from '../../core/undo.js';
 import { dispM } from '../../world/altitude.js';
+import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
 const COL_OK = 0x4fae7b, COL_BAD = 0xe0605e, COL_NEUTRAL = 0x6c8cff, COL_WARN = 0xf0a04a;
 // ghost station boxes: [length along line, height, width]
@@ -209,12 +210,12 @@ export class LiftTool {
   _placeTip(ev) {
     if (!this.tip || !ev) return;
     this.tip.style.display = '';
-    const w = this.tip.offsetWidth || 190, h = this.tip.offsetHeight || 120;
+    const z = uiZoom(), w = (this.tip.offsetWidth || 190) * z, h = (this.tip.offsetHeight || 120) * z;   // screen px (GUI scale)
     let x = ev.clientX + 18, y = ev.clientY + 18;
     if (x + w > window.innerWidth - 8) x = ev.clientX - w - 18;
     if (y + h > window.innerHeight - 8) y = ev.clientY - h - 18;
-    this.tip.style.left = `${Math.max(8, x)}px`;
-    this.tip.style.top = `${Math.max(8, y)}px`;
+    this.tip.style.left = `${uiPx(Math.max(8, x))}px`;
+    this.tip.style.top = `${uiPx(Math.max(8, y))}px`;
   }
 
   // ------------------------------------------------------------------ ghost (3D)

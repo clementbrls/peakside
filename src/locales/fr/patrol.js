@@ -124,6 +124,5 @@ export default {
   'patrol.cas.heli': 'Hélicoptère ~{min} min',
   'patrol.heli.toast': 'Hélicoptère de secours appelé sur {name} : {cost}',
   'patrol.report.heli': '{n} skieurs encore bloqués sur la montagne en fin de journée, évacués en hélicoptère : {cost}.',
-  'patrol.station.heli': 'Hélicoptère', 'patrol.station.heliVal': '{n} vols · {cost}',
   'panel.advice.heliRescue': '{n} skieurs étaient encore bloqués sur la montagne en fin de journée et ont dû être évacués en hélicoptère ({cost}), surtout vers {name}. Rapprochez les pisteurs.',
 };
