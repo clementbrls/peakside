@@ -1,14 +1,22 @@
-// Station dock panel: stars & next-star requirements, missions, key stats, top complaints/compliments.
+// Station dock panel, four tabs:
+// - Resort: key numbers of the resort (km, lifts, buildings, lodging, snow), ski patrol, advice;
+// - Objectives: stars, what the next star needs, the current mission, the other missions;
+// - Visitors: reputation (and where it is heading), attendance (expected this week and why), satisfaction, queues,
+//   what skiers say (complaints / compliments);
+// - Ski area: OpenSkiMap-like statistics (domainStats.js).
+// Only the visible tab is refreshed (once a second).
 import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { DomainView } from './domainStats.js';
 import { t } from '../core/i18n.js';
-import { LIFTS, BUILDINGS } from '../config/balance.js';
+import { LIFTS, BUILDINGS, DEMAND, REPUTATION } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
 import { dispLen } from '../world/altitude.js';
 
 const REFRESH = 1;
+const TABS = ['overview', 'objectives', 'visitors', 'domain'];
+const OK_COL = '#7cc9a0', TODO_COL = '#7fa3ff';
 
 export class StationPanel {
   /** @param {object} game @param {HTMLElement} body */
@@ -24,34 +32,44 @@ export class StationPanel {
   static titleKey() { return 'ui.panel.station'; }
 
   _build() {
-    // tabs: overview (stars, stats, advice, missions) | ski area statistics (OpenSkiMap-like)
     const outer = this.body;
     this._tab = 'overview';
     this.domain = new DomainView(this.game);
-    this.body = el('div', { class: 'station-overview' });
-    const tabs = seg([{ id: 'overview', label: t('dom.tab.overview') }, { id: 'domain', label: t('dom.tab.domain') }], this._tab, (id) => {
-      this._tab = id;
-      this.body.hidden = id !== 'overview';
-      this.domain.root.hidden = id !== 'domain';
-      if (id === 'domain') this.domain.refresh();
-    });
-    this.domain.root.hidden = true;
-    outer.append(el('div', { class: 'station-tabs' }, [tabs]), this.body, this.domain.root);
+    this.views = {
+      overview: el('div', { class: 'station-overview' }),
+      objectives: el('div', { class: 'station-objectives' }),
+      visitors: el('div', { class: 'station-visitors' }),
+      domain: this.domain.root,
+    };
+    this.tabs = seg(TABS.map((id) => ({ id, label: t(`dom.tab.${id}`) })), this._tab, (id) => this._show(id));
+    for (const k of TABS) this.views[k].hidden = k !== this._tab;
+    outer.append(el('div', { class: 'station-tabs' }, [this.tabs]), ...TABS.map((k) => this.views[k]));
+    this._buildOverview(this.views.overview);
+    this._buildObjectives(this.views.objectives);
+    this._buildVisitors(this.views.visitors);
+  }
 
-    // --- stars
-    this.starsRow = el('div', { class: 'stars-big' });
-    this.repLine = el('div', { class: 'rep-line' });
-    this.starTarget = el('div', { class: 'star-target' });
-    this.pRep = progressRow('');
-    this.pKm = progressRow('');
-    this.pVis = progressRow('');
-    this.pPatrol = progressRow(''); // ski patrol: main patrol station required from PATROL.CENTER_FROM_STARS
-    this.maxNote = el('div', { class: 'hint', text: t('panel.station.maxStars') });
-    this.maxNote.hidden = true;
-    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.pPatrol.root, this.maxNote);
-    this.body.append(el('div', { class: 'stars-card' }, [this.starsRow, this.repLine]), this.starTarget);
+  /** the visible tab id */
+  get tab() { return this._tab; }
 
-    // --- key stats
+  /** shows a tab from outside (HUD chips, objective card): 'overview' | 'objectives' | 'visitors' | 'domain' */
+  setTab(id) {
+    if (!TABS.includes(id)) return;
+    this.tabs.setValue(id);
+    this._show(id);
+  }
+
+  _show(id) {
+    this._tab = id;
+    for (const k of TABS) this.views[k].hidden = k !== id;
+    const sc = this.body.closest('.dock');
+    if (sc) sc.scrollTop = 0;
+    this._acc = REFRESH;
+    this.update(0);
+  }
+
+  // ------------------------------------------------------------------ Resort
+  _buildOverview(root) {
     this.kmChips = DIFF_IDS.map((id, i) => {
       const val = el('b', { text: '0' });
       return { root: el('div', { class: 'km-chip', style: { '--c': PISTE_COLORS[i] } }, [el('i'), el('span', { text: t(`panel.diff.${id}`) }), val]), val };
@@ -63,55 +81,32 @@ export class StationPanel {
     this.kBld = kv(t('panel.station.buildings'));
     this.kBeds = kv(t('panel.station.lodging'));
     this.investNote = el('div', { class: 'hint' });
-    this.kVis = kv(t('panel.station.visitorsToday'));
-    this.kBest = kv(t('panel.station.bestDay'));
-    this.moodWrap = el('span', { class: 'mood-inline' });
-    this.kMood = kv(t('panel.station.mood'));
     this.kSnow = kv(t('panel.station.snow')); // snow by altitude: village (band 0) and summit
-    this.body.append(section(t('panel.station.stats'), [
+    root.append(section(t('panel.station.stats'), [
       el('div', { class: 'km-chips' }, this.kmChips.map((c) => c.root)),
       this.investNote,
-      el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kVis.root, this.kBest.root, this.kMood.root, this.kSnow.root]),
+      el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kSnow.root]),
     ]));
 
-    // --- queues (lift model KPIs: today's waits, turned away, missed returns, comfortable capacity)
-    this.kAvgWait = kv(t('panel.station.avgWait'));
-    this.kQShare = kv(t('panel.station.queueShare'));
-    this.kBalks = kv(t('panel.station.balks'));
-    this.kMissed = kv(t('panel.station.missed'));
-    this.kCap = kv(t('panel.station.capacity'));
-    this.body.append(section(t('panel.station.queues'), el('div', { class: 'kvs' }, [this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
-
-    // --- ski patrol (src/sim/patrol.js): patrollers on duty, today's injuries, response time, limped down, healed
+    // ski patrol (src/sim/patrol.js): patrollers on duty, this week's injuries, response time, limped down, healed
     this.kPatrol = kv(t('patrol.station.patrollers'));
     this.kInj = kv(t('patrol.station.injuries'));
     this.kResp = kv(t('patrol.station.response'));
     this.kLimped = kv(t('patrol.station.limped'));
     this.kHealed = kv(t('patrol.station.healed'));
     this.kLost = kv(t('patrol.station.lost'));
-    this.kHeli = kv(t('patrol.station.heli'));
     // live casualties (click -> camera + skier panel)
     this.casList = el('ul', { class: 'cas-list' });
     this._casSig = '';
     this.patrolSec = section(t('patrol.station.title'), [
-      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kLost.root, this.kHeli.root]),
+      el('div', { class: 'kvs' }, [this.kPatrol.root, this.kInj.root, this.kResp.root, this.kLimped.root, this.kHealed.root, this.kLost.root]),
       el('div', { class: 'sec-title', text: t('patrol.station.casualties') }),
       this.casList,
     ]);
-    this.body.append(this.patrolSec);
+    root.append(this.patrolSec);
 
-    // --- advice
     this.adviceBox = el('ul', { class: 'advice-list' });
-    this.body.append(section(t('panel.station.advice'), this.adviceBox));
-
-    // --- missions
-    this.missionsBox = el('div', { class: 'missions' });
-    this.missionTitle = el('div', { class: 'sec-title' });
-    this.body.append(el('div', { class: 'sec' }, [this.missionTitle, this.missionsBox]));
-
-    // --- feedback
-    this.fbBox = el('div', { class: 'fb-cols' });
-    this.body.append(section(t('panel.station.feedback'), this.fbBox));
+    root.append(section(t('panel.station.advice'), this.adviceBox));
   }
 
   _kmArr() {
@@ -119,80 +114,8 @@ export class StationPanel {
     return c && c.length >= 4 ? c : [0, 0, 0, 0];
   }
 
-  _renderMissions(list) {
-    clear(this.missionsBox);
-    const pending = list.filter((m) => !m.done).sort((a, b) => b.progress - a.progress);
-    const done = list.filter((m) => m.done);
-    for (const m of pending) {
-      const b = bar({ className: 'thin', color: '#7fa3ff' });
-      b.set(m.progress);
-      this.missionsBox.append(el('div', { class: 'mission' }, [
-        el('div', { class: 'mission-top' }, [
-          el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) }),
-          m.reward > 0 ? el('span', { class: 'mission-reward', text: `+${fmtMoney(m.reward)}` }) : null,
-        ]),
-        el('div', { class: 'mission-hint', text: t(m.hintKey, m.labelParams) }),
-        b.root,
-      ]));
-    }
-    if (done.length) {
-      const d = el('details', { class: 'missions-done-box' }, [
-        el('summary', { text: t('panel.station.doneMissions', { n: done.length }) }),
-        ...done.map((m) => el('div', { class: 'mission done' }, [el('span', { class: 'ck', html: icon('check', 15) }), el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) })])),
-      ]);
-      if (this._doneOpen) d.open = true;
-      d.addEventListener('toggle', () => { this._doneOpen = d.open; });
-      this.missionsBox.append(d);
-    }
-    if (!list.length) this.missionsBox.append(el('div', { class: 'dim', text: t('panel.station.noMissions') }));
-  }
-
-  _renderFeedback(bad, good) {
-    clear(this.fbBox);
-    const col = (title, list, tone, empty) => el('div', { class: `fbox ${tone}` }, [
-      el('div', { class: 'sec-title', text: title }),
-      ...(list.length ? list.map((e) => el('div', { class: 'frow' }, [el('span', { text: e.text }), el('b', { class: 'count', text: `\u00d7${e.count}` })])) : [el('div', { class: 'dim', text: empty })]),
-    ]);
-    this.fbBox.append(col(t('panel.report.complaints'), bad, 'bad', t('panel.report.noComplaints')), col(t('panel.report.compliments'), good, 'good', t('panel.report.noCompliments')));
-  }
-
-  update(dt) {
-    this._acc += dt;
-    if (this._acc < REFRESH) return;
-    this._acc = 0;
-    if (this._tab === 'domain') { this.domain.refresh(); return; }
-    const g = this.game, s = g.state;
-
-    // stars
-    const stars = s.stars | 0;
-    const sh = Array.from({ length: 5 }, (_, i) => starIcon(i < stars, 30)).join('');
-    if (this._starsHtml !== sh) { this._starsHtml = sh; this.starsRow.innerHTML = sh; }
-    const rep = `${t('panel.station.reputation')} ${Math.round(s.reputation)}%`;
-    if (this.repLine.textContent !== rep) this.repLine.textContent = rep;
-    // shared with the objective card (objectives.starGauges)
-    const sg = g.objectives?.starGauges?.();
-    const next = sg?.next;
-    this.starTarget.classList.toggle('maxed', !next);
-    this.maxNote.hidden = !!next;
-    for (const p of [this.pRep, this.pKm, this.pVis]) p.root.hidden = !next;
-    if (next) {
-      const ok = '#7cc9a0', todo = '#7fa3ff';
-      const [gRep, gKm, gVis] = sg.gauges;
-      this.pRep.lab.textContent = t('panel.station.req.rep');
-      this.pRep.set(t('mission.stars.reputation', { value: Math.round(gRep.value), target: gRep.target }), gRep.ratio, gRep.ok ? ok : todo);
-      this.pKm.lab.textContent = t('panel.station.req.km');
-      this.pKm.set(t('mission.stars.km', { value: dispLen(gKm.value).toFixed(1).replace('.', ','), target: String(Math.round(dispLen(gKm.target) * 10) / 10).replace('.', ',') }), gKm.ratio, gKm.ok ? ok : todo);
-      this.pVis.lab.textContent = t('panel.station.req.visitors');
-      this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? ok : todo);
-    }
-    const gPat = next && sg.gauges.find((x) => x.id === 'patrol');
-    this.pPatrol.root.hidden = !gPat;
-    if (gPat) {
-      this.pPatrol.lab.textContent = t('patrol.star.req');
-      this.pPatrol.set(t(gPat.ok ? 'patrol.star.ok' : 'patrol.star.todo'), gPat.ratio, gPat.ok ? '#7cc9a0' : '#7fa3ff');
-    }
-
-    // stats
+  _upOverview() {
+    const g = this.game, s = g.state, td = s.stats.today;
     const km = this._kmArr();
     let total = 0;
     km.forEach((m, i) => { total += m; this.kmChips[i].val.textContent = fmtKm(m / 1000); });
@@ -215,25 +138,8 @@ export class StationPanel {
         : nx.kind === 'cap' ? t('panel.station.investCap') : t('panel.station.investWatching');
       if (this.investNote.textContent !== txt) this.investNote.textContent = txt;
     }
-    this.kVis.set(fmtNumber(s.stats.today.visitors));
-    this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, s.stats.today.visitors)));
-    const td = s.stats.today;
-    this.kMood.set(td.moodCount > 0 ? fmtPct(td.moodSum / td.moodCount / 100) : '\u2014');
 
-    // queues (stats.today.lift may be missing -> 0)
-    const tl = td.lift || {};
-    this.kAvgWait.set(tl.rides > 0 ? fmtWait(tl.waitSum / tl.rides) : '—');
-    this.kQShare.set(tl.presenceSum > 0 ? fmtPct(Math.min(1, (tl.waitSum || 0) / tl.presenceSum)) : '—');
-    this.kBalks.set(fmtNumber(tl.balks || 0));
-    this.kMissed.set(fmtNumber(tl.missedReturns || 0));
-    const cap = typeof g.lifts?.comfortCapacity === 'function' ? Math.round(g.lifts.comfortCapacity() || 0) : 0;
-    this.kCap.root.hidden = !(cap > 0);
-    if (cap > 0) {
-      this.kCap.set(t('panel.station.capacityVal', { visitors: fmtNumber(td.visitors), cap: fmtNumber(cap) }));
-      this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
-    }
-
-    // ski patrol (hidden until it is unlocked)
+    // ski patrol (hidden until it is unlocked); the helicopter is in Finances (weekly costs)
     this.patrolSec.hidden = g.skiers?.patrolUnlocked?.() === false;
     const ps = td.patrol || {}, sum = g.patrol?.summary?.();
     this.kPatrol.set(sum ? t('patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
@@ -244,11 +150,9 @@ export class StationPanel {
     this.kHealed.set(fmtNumber(ps.healed || 0));
     this.kLost.root.hidden = !(ps.lost > 0);
     if (ps.lost > 0) this.kLost.set(t('patrol.station.lostVal', { found: ps.found || 0, n: ps.lost }));
-    this.kHeli.root.hidden = !(ps.heli > 0);
-    if (ps.heli > 0) { this.kHeli.set(t('patrol.station.heliVal', { n: ps.heli, cost: fmtMoney(ps.heliCost || 0) })); this.kHeli.val.style.color = 'var(--bad)'; }
     if (!this.patrolSec.hidden) this._casualties(g);
 
-    // advice (from today's complaints + network state)
+    // advice (from this week's complaints + network state)
     const adv = computeAdvice(g, { limit: 4 });
     const asig = adv.map((x) => x.id + JSON.stringify(x.params)).join('|') + t('panel.station.advice');
     if (asig !== this._advSig) {
@@ -256,23 +160,6 @@ export class StationPanel {
       clear(this.adviceBox);
       for (const x of adv) this.adviceBox.append(el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: x.kind === 'good' ? '✓' : '!' }), el('span', { text: adviceText(x) })]));
     }
-
-    // missions (rebuilt only when something changed)
-    const list = g.objectives?.missions?.() || [];
-    const sig = list.map((m) => `${m.done ? 1 : 0}${Math.round(m.progress * 20)}`).join('');
-    if (sig !== this._missionSig) {
-      this._missionSig = sig;
-      this._renderMissions(list);
-    }
-    const doneN = list.filter((m) => m.done).length;
-    const mt = `${t('mission.title')} \u00b7 ${doneN}/${list.length}`;
-    if (this.missionTitle.textContent !== mt) this.missionTitle.textContent = mt;
-
-    // feedback
-    const bad = topFeedback(g, 'complaint', td.complaints, 4);
-    const good = topFeedback(g, 'compliment', td.compliments, 3);
-    const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
-    if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
   }
 
   /** live list of injured skiers (sim/skiers.js casualties), rebuilt only when it changes */
@@ -300,6 +187,242 @@ export class StationPanel {
       ])));
     }
     if (list.length > MAX) this.casList.append(el('li', { class: 'cas-empty', text: t('patrol.station.moreCasualties', { n: list.length - MAX }) }));
+  }
+
+  // ------------------------------------------------------------------ Objectives
+  _buildObjectives(root) {
+    this.starsRow = el('div', { class: 'stars-big' });
+    this.repLine = el('div', { class: 'rep-line' });
+    this.starTarget = el('div', { class: 'star-target' });
+    this.pRep = progressRow('');
+    this.pKm = progressRow('');
+    this.pVis = progressRow('');
+    this.pPatrol = progressRow(''); // ski patrol: main patrol station required from PATROL.CENTER_FROM_STARS
+    this.maxNote = el('div', { class: 'hint', text: t('panel.station.maxStars') });
+    this.maxNote.hidden = true;
+    this.starTarget.append(el('div', { class: 'sec-title', text: t('panel.station.nextStar') }), this.pRep.root, this.pKm.root, this.pVis.root, this.pPatrol.root, this.maxNote);
+    root.append(el('div', { class: 'stars-card' }, [this.starsRow, this.repLine]), this.starTarget);
+
+    this.curBox = el('div', { class: 'missions mission-current-box' });
+    this.curTitle = el('div', { class: 'sec-title' });
+    // same tip + hint buttons as the objective card (objectiveCard.actionState / act)
+    this.curTip = el('div', { class: 'obj-tip' });
+    this.curActions = el('div', { class: 'obj-actions' });
+    this._actSig = '';
+    root.append(el('div', { class: 'sec' }, [this.curTitle, this.curBox, this.curTip, this.curActions]));
+    this.missionsBox = el('div', { class: 'missions' });
+    this.missionTitle = el('div', { class: 'sec-title', text: t('panel.station.nextMissions') });
+    this.missionsSec = el('div', { class: 'sec' }, [this.missionTitle, this.missionsBox]);
+    root.append(this.missionsSec);
+  }
+
+  _missionCard(m, current) {
+    const b = bar({ className: 'thin', color: current ? '#f0a63a' : TODO_COL });
+    b.set(m.progress);
+    return el('div', { class: `mission${current ? ' current' : ''}` }, [
+      el('div', { class: 'mission-top' }, [
+        el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) }),
+        m.reward > 0 ? el('span', { class: 'mission-reward', text: `+${fmtMoney(m.reward)}` }) : null,
+      ]),
+      el('div', { class: 'mission-hint', text: t(m.hintKey, m.labelParams) }),
+      b.root,
+    ]);
+  }
+
+  _renderMissions(list, cur) {
+    clear(this.curBox);
+    clear(this.missionsBox);
+    if (cur) this.curBox.append(this._missionCard(cur.mission, true));
+    else this.curBox.append(el('div', { class: 'dim', text: list.length ? t('panel.station.allMissionsDone') : t('panel.station.noMissions') }));
+    const pending = list.filter((m) => !m.done && (!cur || m.id !== cur.mission.id));   // missions() builds new objects each call
+    for (const m of pending) this.missionsBox.append(this._missionCard(m, false));
+    const done = list.filter((m) => m.done);
+    if (done.length) {
+      const d = el('details', { class: 'missions-done-box' }, [
+        el('summary', { text: t('panel.station.doneMissions', { n: done.length }) }),
+        ...done.map((m) => el('div', { class: 'mission done' }, [el('span', { class: 'ck', html: icon('check', 15) }), el('span', { class: 'mission-name', text: t(m.labelKey, m.labelParams) })])),
+      ]);
+      if (this._doneOpen) d.open = true;
+      d.addEventListener('toggle', () => { this._doneOpen = d.open; });
+      this.missionsBox.append(d);
+    }
+    this.missionsSec.hidden = !pending.length && !done.length;
+  }
+
+  _upObjectives() {
+    const g = this.game, s = g.state;
+    const stars = s.stars | 0;
+    const sh = Array.from({ length: 5 }, (_, i) => starIcon(i < stars, 30)).join('');
+    if (this._starsHtml !== sh) { this._starsHtml = sh; this.starsRow.innerHTML = sh; }
+    const rep = `${t('panel.station.reputation')} ${Math.round(s.reputation)}%`;
+    if (this.repLine.textContent !== rep) this.repLine.textContent = rep;
+    // shared with the objective card (objectives.starGauges)
+    const sg = g.objectives?.starGauges?.();
+    const next = sg?.next;
+    this.starTarget.classList.toggle('maxed', !next);
+    this.maxNote.hidden = !!next;
+    for (const p of [this.pRep, this.pKm, this.pVis]) p.root.hidden = !next;
+    if (next) {
+      const [gRep, gKm, gVis] = sg.gauges;
+      this.pRep.lab.textContent = t('panel.station.req.rep');
+      this.pRep.set(t('mission.stars.reputation', { value: Math.round(gRep.value), target: gRep.target }), gRep.ratio, gRep.ok ? OK_COL : TODO_COL);
+      this.pKm.lab.textContent = t('panel.station.req.km');
+      this.pKm.set(t('mission.stars.km', { value: dispLen(gKm.value).toFixed(1).replace('.', ','), target: String(Math.round(dispLen(gKm.target) * 10) / 10).replace('.', ',') }), gKm.ratio, gKm.ok ? OK_COL : TODO_COL);
+      this.pVis.lab.textContent = t('panel.station.req.visitors');
+      this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? OK_COL : TODO_COL);
+    }
+    const gPat = next && sg.gauges.find((x) => x.id === 'patrol');
+    this.pPatrol.root.hidden = !gPat;
+    if (gPat) {
+      this.pPatrol.lab.textContent = t('patrol.star.req');
+      this.pPatrol.set(t(gPat.ok ? 'patrol.star.ok' : 'patrol.star.todo'), gPat.ratio, gPat.ok ? OK_COL : TODO_COL);
+    }
+
+    // current mission (the one of the objective card) + the others (rebuilt only when something changed)
+    const list = g.objectives?.missions?.() || [];
+    const cur = g.objectives?.currentMission?.() || null;
+    const sig = list.map((m) => `${m.done ? 1 : 0}${Math.round(m.progress * 20)}`).join('') + `#${cur ? cur.mission.id : ''}`;
+    if (sig !== this._missionSig) {
+      this._missionSig = sig;
+      this._renderMissions(list, cur);
+    }
+    const ct = cur ? `${t('panel.station.currentMission')} · ${cur.index + 1}/${cur.total}` : t('panel.station.currentMission');
+    if (this.curTitle.textContent !== ct) this.curTitle.textContent = ct;
+    this._renderActions();
+  }
+
+  _renderActions() {
+    const card = this.game.objectiveCard;
+    const st = card?.actionState?.();
+    const sig = st ? st.sig + t('tutorial.showMe') : '';
+    if (sig === this._actSig) return;
+    this._actSig = sig;
+    this.curTip.textContent = st?.tip || '';
+    this.curTip.hidden = !st?.tip;
+    this.curActions.replaceChildren(...(st?.actions || []).map((a) => el('button', {
+      class: `btn btn-small${a.primary ? ' btn-primary' : ''}`, type: 'button', text: a.label, disabled: !!a.disabled,
+      onclick: () => {
+        // world hints are shown on the map: get the panel out of the way (a panel hint opens its own panel)
+        if ((a.id === 'show' && !a.panel) || a.id === 'build' || a.id === 'manual') this.game.ui?.closeDock?.();
+        card.act(a.id);
+        this._actSig = '';
+      },
+    })));
+    this.curActions.hidden = !this.curActions.childElementCount;
+  }
+
+  // ------------------------------------------------------------------ Visitors
+  _buildVisitors(root) {
+    // reputation: value, and where this week's satisfaction pulls it
+    this.repBig = el('div', { class: 'vis-rep-val' });
+    this.repBar = bar({ className: 'vis-rep-bar' });
+    this.repNote = el('div', { class: 'hint' });
+    root.append(section(t('panel.station.reputation'), [this.repBig, this.repBar.root, this.repNote]));
+
+    // attendance: this week, best week, expected (demand of the week) and what drives it
+    this.kVis = kv(t('panel.station.visitorsToday'), { className: 'strong' });
+    this.kExpected = kv(t('panel.vis.expected'));
+    this.kGuests = kv(t('panel.vis.guests'));
+    this.kBest = kv(t('panel.station.bestDay'));
+    this.fRep = kv(t('panel.vis.f.reputation'), { className: 'sub' });
+    this.fCal = kv(t('panel.vis.f.calendar'), { className: 'sub' });
+    this.fWeather = kv(t('panel.vis.f.weather'), { className: 'sub' });
+    this.fSnow = kv(t('panel.vis.f.snow'), { className: 'sub' });
+    this.fPrice = kv(t('panel.vis.f.price'), { className: 'sub' });
+    this.factorsTitle = el('div', { class: 'kv-group', text: t('panel.vis.factors') });
+    root.append(section(t('panel.vis.attendance'), [
+      el('div', { class: 'kvs' }, [this.kVis.root, this.kExpected.root, this.kGuests.root, this.kBest.root,
+        this.factorsTitle, this.fRep.root, this.fCal.root, this.fWeather.root, this.fSnow.root, this.fPrice.root]),
+      el('div', { class: 'hint', text: t('panel.vis.factorsHint') }),
+    ]));
+
+    // satisfaction + queues (lift model KPIs: waits, turned away, missed returns, comfortable capacity)
+    this.kMood = kv(t('panel.station.mood'), { className: 'strong' });
+    this.kAvgWait = kv(t('panel.station.avgWait'));
+    this.kQShare = kv(t('panel.station.queueShare'));
+    this.kBalks = kv(t('panel.station.balks'));
+    this.kMissed = kv(t('panel.station.missed'));
+    this.kCap = kv(t('panel.station.capacity'));
+    root.append(section(t('panel.vis.experience'), el('div', { class: 'kvs' }, [this.kMood.root, this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
+
+    // what skiers say
+    this.fbBox = el('div', { class: 'fb-cols' });
+    root.append(section(t('panel.station.feedback'), this.fbBox));
+  }
+
+  _renderFeedback(bad, good) {
+    clear(this.fbBox);
+    const col = (title, list, tone, empty) => el('div', { class: `fbox ${tone}` }, [
+      el('div', { class: 'sec-title', text: title }),
+      ...(list.length ? list.map((e) => el('div', { class: 'frow' }, [el('span', { text: e.text }), el('b', { class: 'count', text: `×${e.count}` })])) : [el('div', { class: 'dim', text: empty })]),
+    ]);
+    this.fbBox.append(col(t('panel.report.complaints'), bad, 'bad', t('panel.report.noComplaints')), col(t('panel.report.compliments'), good, 'good', t('panel.report.noCompliments')));
+  }
+
+  _upVisitors() {
+    const g = this.game, s = g.state, td = s.stats.today;
+    // reputation: R moves towards this week's average satisfaction every night (REPUTATION.LERP)
+    const R = s.reputation || 0;
+    this.repBig.textContent = `${Math.round(R)} %`;
+    this.repBar.set(R / 100, R >= 60 ? OK_COL : R >= 35 ? '#f0a63a' : '#e0605e');
+    const mood = td.moodCount > 0 ? td.moodSum / td.moodCount : null;
+    let note;
+    if (mood == null) note = t('panel.vis.repNoData');
+    else {
+      const next = R + (mood - R) * REPUTATION.LERP;
+      note = t(Math.abs(next - R) < 0.5 ? 'panel.vis.repStable' : next > R ? 'panel.vis.repUp' : 'panel.vis.repDown', { mood: Math.round(mood), next: Math.round(next) });
+    }
+    if (this.repNote.textContent !== note) this.repNote.textContent = note;
+
+    // attendance
+    this.kVis.set(fmtNumber(td.visitors));
+    this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, td.visitors)));
+    const d = g.simulation?.demand;
+    const mult = (v) => (typeof v === 'number' && isFinite(v) ? `×${v.toFixed(2).replace('.', ',')}` : '—');
+    const tone = (row, v) => { row.val.style.color = typeof v === 'number' ? (v > 1.04 ? 'var(--good)' : v < 0.96 ? 'var(--bad)' : '') : ''; };
+    for (const r of [this.kExpected, this.kGuests, this.factorsTitle, this.fCal, this.fWeather, this.fSnow, this.fPrice]) (r.root || r).hidden = !d;
+    // reputation factor of the demand (0.3 + 0.7 R/100), shown relative to an average (50 %) reputation
+    const repF = (DEMAND.REP_BASE + DEMAND.REP_WEIGHT * R / 100) / (DEMAND.REP_BASE + DEMAND.REP_WEIGHT * 0.5);
+    this.fRep.set(mult(repF)); tone(this.fRep, repF);
+    if (d) {
+      this.kExpected.set(fmtNumber(d.visitors || 0));
+      this.kGuests.set(fmtNumber(d.lodgingGuests || 0));
+      this.fCal.set(mult(d.calendar)); tone(this.fCal, d.calendar);
+      this.fWeather.set(mult(d.weatherFactor)); tone(this.fWeather, d.weatherFactor);
+      this.fSnow.set(mult(d.snowFactor)); tone(this.fSnow, d.snowFactor);
+      this.fPrice.set(mult(d.priceFactor)); tone(this.fPrice, d.priceFactor);
+    }
+
+    // satisfaction + queues (stats.today.lift may be missing -> 0)
+    this.kMood.set(mood != null ? fmtPct(mood / 100) : '—');
+    const tl = td.lift || {};
+    this.kAvgWait.set(tl.rides > 0 ? fmtWait(tl.waitSum / tl.rides) : '—');
+    this.kQShare.set(tl.presenceSum > 0 ? fmtPct(Math.min(1, (tl.waitSum || 0) / tl.presenceSum)) : '—');
+    this.kBalks.set(fmtNumber(tl.balks || 0));
+    this.kMissed.set(fmtNumber(tl.missedReturns || 0));
+    const cap = typeof g.lifts?.comfortCapacity === 'function' ? Math.round(g.lifts.comfortCapacity() || 0) : 0;
+    this.kCap.root.hidden = !(cap > 0);
+    if (cap > 0) {
+      this.kCap.set(t('panel.station.capacityVal', { visitors: fmtNumber(td.visitors), cap: fmtNumber(cap) }));
+      this.kCap.val.style.color = td.visitors > cap ? 'var(--bad)' : '';
+    }
+
+    // what skiers say (more lines than the feed)
+    const bad = topFeedback(g, 'complaint', td.complaints, 8);
+    const good = topFeedback(g, 'compliment', td.compliments, 6);
+    const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
+    if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
+  }
+
+  // ------------------------------------------------------------------ refresh
+  update(dt) {
+    this._acc += dt;
+    if (this._acc < REFRESH) return;
+    this._acc = 0;
+    if (this._tab === 'domain') this.domain.refresh();
+    else if (this._tab === 'objectives') this._upObjectives();
+    else if (this._tab === 'visitors') this._upVisitors();
+    else this._upOverview();
   }
 
   dispose() {}

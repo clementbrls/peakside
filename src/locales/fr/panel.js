@@ -108,7 +108,8 @@ export default {
   'panel.fin.today': 'Cette semaine en direct', 'panel.fin.history': '20 dernières semaines',
   'panel.fin.upkeep': 'Charges par semaine', 'panel.fin.upkeepHint': 'Estimation : la neige de culture ne tourne que s’il fait assez froid.',
   'panel.fin.up.lifts': 'Remontées', 'panel.fin.up.buildings': 'Bâtiments', 'panel.fin.up.grooming': 'Damage',
-  'panel.fin.up.snowmaking': 'Neige de culture (max)', 'panel.fin.up.loans': 'Mensualités de prêts', 'panel.fin.up.total': 'Total',
+  'panel.fin.up.snowmaking': 'Neige de culture (max)', 'panel.fin.up.loans': 'Mensualités de prêts',
+  'panel.fin.up.heli': 'Hélicoptère de secours (cette semaine)', 'panel.fin.up.heliVal': '{n} × · {cost}', 'panel.fin.up.total': 'Total',
 
   // banque
   'panel.bank.active': 'Prêts en cours', 'panel.bank.repay': 'À rembourser : {total}',
@@ -123,6 +124,16 @@ export default {
   'panel.station.nextStar': 'Prochaine étoile', 'panel.station.maxStars': 'Cinq étoiles : votre station est une légende des Alpes !',
   'panel.station.req.rep': 'Réputation', 'panel.station.req.km': 'Pistes reliées', 'panel.station.req.visitors': 'Semaine record',
   'panel.station.stats': 'La station en chiffres',
+  'panel.station.currentMission': 'Objectif en cours', 'panel.station.nextMissions': 'Objectifs suivants', 'panel.station.allMissionsDone': 'Tous les objectifs sont atteints !',
+  'panel.vis.attendance': 'Fréquentation', 'panel.vis.expected': 'Attendus cette semaine', 'panel.vis.guests': 'Dont clients hébergés',
+  'panel.vis.factors': 'Ce qui fait venir les skieurs', 'panel.vis.f.reputation': 'Réputation', 'panel.vis.f.calendar': 'Période de la saison',
+  'panel.vis.f.weather': 'Météo', 'panel.vis.f.snow': 'Neige', 'panel.vis.f.price': 'Prix du forfait',
+  'panel.vis.factorsHint': 'Multiplicateurs de la fréquentation de la semaine : au-dessus de ×1 plus de skieurs, en dessous moins.',
+  'panel.vis.experience': 'Satisfaction et files d’attente',
+  'panel.vis.repNoData': 'La réputation suit la satisfaction des skieurs, semaine après semaine.',
+  'panel.vis.repUp': 'Satisfaction cette semaine {mood} % : la réputation devrait monter vers {next} % ce soir.',
+  'panel.vis.repDown': 'Satisfaction cette semaine {mood} % : la réputation devrait descendre vers {next} % ce soir.',
+  'panel.vis.repStable': 'Satisfaction cette semaine {mood} % : la réputation devrait rester stable.',
   'panel.station.kmTotal': 'Pistes reliées', 'panel.station.pistes': 'Pistes', 'panel.station.lifts': 'Remontées',
   'panel.station.throughput': 'Débit total', 'panel.station.perHour': '{n} skieurs/h', 'panel.station.buildings': 'Bâtiments',
   'panel.station.lodging': 'Hébergements', 'panel.station.lodgingVal': '{n} lits (investisseurs)',
@@ -151,7 +162,7 @@ export default {
   'panel.credits.osm': 'Routes des Stations réelles : © les contributeurs d’OpenStreetMap, données sous licence ODbL (openstreetmap.org/copyright).',
 
   // réglages
-  'panel.settings.title': 'Paramètres', 'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique',
+  'panel.settings.title': 'Paramètres', 'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique', 'panel.settings.uiScale': 'Taille de l’interface', 'panel.settings.uiScaleReset': 'Rétablir',
   'panel.settings.qualityNote': 'Le changement s’appliquera au prochain démarrage de partie.',
   'panel.settings.volumes': 'Volumes', 'panel.settings.mute': 'Couper tous les sons',
   'panel.settings.vol.master': 'Général', 'panel.settings.vol.music': 'Musique', 'panel.settings.vol.sfx': 'Effets', 'panel.settings.vol.ambience': 'Ambiance',

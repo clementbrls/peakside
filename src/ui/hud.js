@@ -5,7 +5,7 @@ import { t, onLangChange } from '../core/i18n.js';
 import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
-import { fmtWeekDates } from './kit.js';
+import { uiPx } from './uiScale.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
@@ -51,7 +51,7 @@ export class Hud {
       x = Math.max(8, Math.min(window.innerWidth - tr.width - 8, x));
       let y = r.top - tr.height - 8;
       if (y < 8) y = r.bottom + 8;
-      tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+      tip.style.left = `${uiPx(x)}px`; tip.style.top = `${uiPx(y)}px`;   // screen px -> #ui px (GUI scale)
     };
     this._tipOver = (e) => {
       if (e.pointerType === 'touch') return;
@@ -76,11 +76,16 @@ export class Hud {
     this.moneyVal = el('span', { class: 'val' });
     this.moneyDelta = el('span', { class: 'delta' });
     this.money.append(el('span', { class: 'stack' }, [this.moneyVal, this.moneyDelta]));
+    // the cash chip opens the bank (loans, debt)
+    this._clickable(this.money, { panel: 'bank' });
 
+    // time block: big clock | week + dates over season / holiday period | speed segment; day progress along the bottom
     this.date = el('div', { class: 'chip chip-date' });
-    this.dateMain = el('span', { class: 'val' });
-    this.datePeriod = el('span', { class: 'period' });
-    this.date.append(el('span', { class: 'stack' }, [this.dateMain, this.datePeriod]));
+    this.timeEl = el('span', { class: 'clock-time' });
+    this.dateMain = el('span', { class: 'clock-week' });
+    this.datePeriod = el('span', { class: 'clock-sub' });
+    this.dayFill = el('i');
+    this.date.append(this.timeEl, el('span', { class: 'stack clock-date' }, [this.dateMain, this.datePeriod]), el('span', { class: 'clock-day' }, this.dayFill));
 
     this.visitors = mk('chip-visitors', 'users');
     this.visVal = el('span', { class: 'val' });
@@ -96,24 +101,42 @@ export class Hud {
     this.weatherVal = el('span', { class: 'val' });
     this.weather.append(this.weatherIco, this.weatherVal);
 
-    this.speedWrap = el('div', { class: 'chip speed' });
+    // speed controls live in the date chip (one "time" block)
+    this.speedWrap = el('div', { class: 'speed speed-inline' });
     this.speedBtns = TIME.SPEEDS.map((s, i) => {
       const b = el('button', { class: 'speed-btn', 'data-i': i, onclick: () => this.game.clock.setSpeed(i), html: icon(SPEED_ICONS[i], 18) });
       this.speedWrap.append(b);
       return b;
     });
 
+    this.date.classList.add('chip-clock');
+    this.date.append(this.speedWrap);
+
+    // the skiers chip opens the resort's Visitors tab, the stars chip its Objectives tab
+    this._clickable(this.visitors, { panel: 'station', tab: 'visitors' });
+    this._clickable(this.rep, { panel: 'station', tab: 'objectives' });
+
     this.root = el('div', { class: 'hud' }, [
       el('div', { class: 'hud-group' }, [this.money, this.date]),
-      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather, this.speedWrap]),
+      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
     ]);
     parent.append(this.root);
   }
 
+  /** a HUD chip that opens a panel (`ui:open` payload) on click / Enter / Space */
+  _clickable(chip, open) {
+    chip.classList.add('chip-btn');
+    chip.setAttribute('role', 'button');
+    chip.tabIndex = 0;
+    const go = () => { this.game.events.emit('ui:open', open); this.game.events.emit('sfx', { name: 'click' }); };
+    chip.addEventListener('click', go);
+    chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
+
   _refreshStatic() {
-    this.money.title = t('ui.hud.money');
-    this.visitors.title = t('ui.hud.visitors');
-    this.rep.title = t('ui.hud.reputation');
+    this.money.title = t('ui.hud.moneyBank');
+    this.visitors.title = t('ui.hud.visitorsOpen');
+    this.rep.title = t('ui.hud.reputationOpen');
     this.speedBtns.forEach((b, i) => {
       b.title = `${t(['ui.speed.pause', 'ui.speed.x1', 'ui.speed.x2', 'ui.speed.x4'][i])} [${i + 1}]`;
     });
@@ -181,10 +204,15 @@ export class Hud {
     let timeStr = c.formatTime();
     if (tm.phase === 'night') timeStr = t('ui.night');
     else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
-    this._set('date', this.dateMain, t('ui.date', { season: tm.season, week: tm.day, day: tm.day, dates: fmtWeekDates(tm.day), time: timeStr }));
+    this._set('time', this.timeEl, timeStr);
+    this.timeEl.classList.toggle('off', tm.phase !== 'day');
+    this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day }));
     const p = c.period();
-    this._set('period', this.datePeriod, p ? t(`ui.period.${p}`) : '');
-    this.datePeriod.style.display = p ? '' : 'none';
+    this._set('period', this.datePeriod, p ? `${t('ui.dateSeason', { season: tm.season })} · ${t(`ui.period.${p}`)}` : t('ui.dateSeason', { season: tm.season }));
+    this.datePeriod.classList.toggle('holiday', !!p);
+    const f = tm.phase === 'day' ? (tm.minutes - TIME.DAY_START_MIN) / (TIME.DAY_END_MIN - TIME.DAY_START_MIN) : tm.phase === 'night' ? 1 : 0;
+    const dayW = `${Math.round(Math.min(1, Math.max(0, f)) * 1000) / 10}%`;
+    if (this.dayFill.style.width !== dayW) this.dayFill.style.width = dayW;
 
     const present = g.skiers?.presentCount?.() ?? 0;
     this._set('vis', this.visVal, `${fmtNumber(present)} / ${fmtNumber(s.stats.today.visitors)}`);

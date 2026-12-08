@@ -124,6 +124,5 @@ export default {
   'patrol.cas.heli': 'Helicopter ~{min} min',
   'patrol.heli.toast': 'Rescue helicopter called on {name}: {cost}',
   'patrol.report.heli': '{n} skiers stuck on the mountain at the end of the day, evacuated by helicopter: {cost}.',
-  'patrol.station.heli': 'Helicopter', 'patrol.station.heliVal': '{n} flights · {cost}',
   'panel.advice.heliRescue': '{n} skiers were still stuck on the mountain at the end of the day and had to be evacuated by helicopter ({cost}), mostly around {name}. Bring the ski patrol closer.',
 };

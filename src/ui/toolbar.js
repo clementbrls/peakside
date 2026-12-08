@@ -8,6 +8,7 @@ import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL } fro
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
+import { uiPx } from './uiScale.js';
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
@@ -312,12 +313,12 @@ export class Toolbar {
     if (window.matchMedia('(max-width: 760px)').matches) { menu.style.left = ''; return; } // CSS: full-width sheet
     const br = this._menuBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
-    const w = menu.offsetWidth;
+    const w = menu.getBoundingClientRect().width;   // screen px (GUI scale); converted back with uiPx
     let left = rr.left + rr.width / 2 - w / 2;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-    menu.style.left = `${left - rr.left}px`;
+    menu.style.left = `${uiPx(left - rr.left)}px`;
     const cx = br.left + br.width / 2 - left; // notch under the category button
-    menu.style.setProperty('--notch', `${Math.max(22, Math.min(w - 22, cx))}px`);
+    menu.style.setProperty('--notch', `${uiPx(Math.max(22, Math.min(w - 22, cx)))}px`);
   }
 
   _setActive(toolId) {
@@ -370,8 +371,8 @@ export class Toolbar {
       chip.textContent = txt;
       chip.style.display = '';
       const pr = this.root.parentElement.getBoundingClientRect();
-      chip.style.left = `${ev.clientX - pr.left + 14}px`;
-      chip.style.top = `${ev.clientY - pr.top + 14}px`;
+      chip.style.left = `${uiPx(ev.clientX - pr.left) + 14}px`;
+      chip.style.top = `${uiPx(ev.clientY - pr.top) + 14}px`;
       if (this._altLive) this._altLive.textContent = txt;
     };
     this._altMove = (e) => { ev = e; if (!raf) raf = requestAnimationFrame(run); };

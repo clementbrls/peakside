@@ -19,6 +19,7 @@ import { t, onLangChange } from '../core/i18n.js';
 import { fmtWait } from '../ui/kit.js';
 import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
 import { dispM } from '../world/altitude.js';
+import { uiPx } from '../ui/uiScale.js';
 
 const COL_LIFT = '#4a86e8';
 const COL_HOME = '#4fae7b';
@@ -869,7 +870,7 @@ export class QueueLabels {
         if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) show = false;
         else {
           const px = (v.x * 0.5 + 0.5) * W, py = (-v.y * 0.5 + 0.5) * H;
-          it.el.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px) translate(-50%, -100%)`;
+          it.el.style.transform = `translate(${Math.round(uiPx(px))}px, ${Math.round(uiPx(py))}px) translate(-50%, -100%)`;   // #ui px (GUI scale)
         }
       }
       const disp = show ? '' : 'none';

@@ -12,6 +12,7 @@ import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
 import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
 import { dispM } from '../../world/altitude.js';
+import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
 const STEP = Math.PI / 12; // 15 deg
 const TAU = Math.PI * 2;
@@ -244,12 +245,12 @@ export class BuildTool {
     const av = this._altRow?.lastElementChild;
     if (av && this.game.terrain) av.textContent = fmtAlt(pv.h ?? this.game.terrain.heightAt(c.x, c.z));
     tip.style.display = '';
-    const w = tip.offsetWidth || 200, h = tip.offsetHeight || 100;
+    const z = uiZoom(), w = (tip.offsetWidth || 200) * z, h = (tip.offsetHeight || 100) * z;   // screen px (GUI scale)
     let x = this._client.x + 20, y = this._client.y + 20;
     if (x + w > window.innerWidth - 8) x = this._client.x - w - 16;
     if (y + h > window.innerHeight - 8) y = this._client.y - h - 16;
-    tip.style.left = `${Math.max(8, x)}px`;
-    tip.style.top = `${Math.max(8, y)}px`;
+    tip.style.left = `${uiPx(Math.max(8, x))}px`;
+    tip.style.top = `${uiPx(Math.max(8, y))}px`;
   }
 
   // ------------------------------------------------------------------ placement logic
