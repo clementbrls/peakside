@@ -130,6 +130,8 @@ export class ZonesTool {
       if (!inf.owned) rows.push(row(t('zones.row.price'), fmtMoney(inf.price), inf.reason === 'money'));
       rows.push(row(t('zones.row.vert'), `${dispM(inf.vert)} m`));
       rows.push(row(t('zones.row.alt'), `${alt(inf.minH)} – ${alt(inf.maxH)} m`));
+      const sk = inf.snow >= 0.85 ? 'good' : inf.snow >= 0.55 ? 'fair' : inf.snow >= 0.2 ? 'poor' : 'none';
+      rows.push(row(t('zones.row.snow'), t(`zones.snow.${sk}`), sk === 'poor' || sk === 'none'));
       if (!inf.owned && inf.stars > 0) rows.push(row(t('zones.row.stars'), `${inf.stars}★`, inf.stars > (s.stars | 0)));
       if (!inf.owned) {
         if (inf.ok) rows.push(el('div', { class: 'zn-hint', text: t('zones.click') }));

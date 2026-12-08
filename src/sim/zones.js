@@ -4,11 +4,13 @@
 //
 // State: `state.zones = { grid, owned: [tileIndex, ...] }` (tile index = row * grid + col, row 0 = north).
 // No `state.zones` (other maps, sandbox, saves made before zones) = everything owned, no zone UI.
-// Prices: basePrice x (1 + growth x tiles already bought) x interest(vertical drop of the tile), rounded to 1 k€;
+// Prices: basePrice x (1 + growth x tiles already bought) x interest(vertical drop of the tile) x snow factor (mean snow
+// reliability of the tile: altitude + exposure; land that never gets snow is almost free), rounded to 1 k€;
 // tiles far from the start area need stars (starGate by ring distance). Numbers: map.zones in src/config/maps.js.
 // Pure rules (startTiles, tilePrice, ringDistance...) live in src/sim/zoneRules.js (Node-compatible).
 import { t } from '../core/i18n.js';
-import { startTiles, ringDistance, tileStars, tilePrice, skiableVert } from './zoneRules.js';
+import { startTiles, ringDistance, tileStars, tilePrice, skiableVert, snowReliability } from './zoneRules.js';
+import { aspectShift, startDepthAt } from './snow.js';
 
 export { initialZones } from './zoneRules.js';
 
@@ -164,6 +166,28 @@ export class ZoneSystem {
       v[i * 2] = lo; v[i * 2 + 1] = hi;
     }
     this._vert = v;
+    // snow reliability per tile: start-of-season depth at each sample's altitude + exposure (mid-season sun), mean
+    const snow = new Float32Array(g * g), ss = T / 12, d = 12;
+    for (let i = 0; i < g * g; i++) {
+      const c = i % g, r = (i / g) | 0;
+      let sum = 0, n = 0;
+      for (let z = r * T + ss / 2; z < (r + 1) * T; z += ss) {
+        for (let x = c * T + ss / 2; x < (c + 1) * T; x += ss) {
+          const h = terr.heightAt(x, z);
+          const gx = (terr.heightAt(x + d, z) - terr.heightAt(x - d, z)) / (2 * d);
+          const gz = (terr.heightAt(x, z + d) - terr.heightAt(x, z - d)) / (2 * d);
+          sum += snowReliability(startDepthAt(h + aspectShift(gx, gz, 0.5))); n++;
+        }
+      }
+      snow[i] = n ? sum / n : 1;
+    }
+    this._snow = snow;
+  }
+
+  /** mean snow reliability 0..1 of a tile (altitude + exposure; prices: low / sunny land is cheap) */
+  tileSnow(i) {
+    if (!this._vert) this._computeVert();
+    return this._snow[i];
   }
 
   ring(i) { return this._ring ? this._ring[i] : 0; }
@@ -172,7 +196,7 @@ export class ZoneSystem {
   price(i) {
     if (!this.Z) return 0;
     const [lo, hi] = this.tileHeights(i);
-    return tilePrice(this.Z, this.boughtCount(), skiableVert(this.game.map, lo, hi));
+    return tilePrice(this.Z, this.boughtCount(), skiableVert(this.game.map, lo, hi), this.tileSnow(i));
   }
 
   /**
@@ -199,7 +223,7 @@ export class ZoneSystem {
     const cb = this.canBuy(i);
     return {
       i, name: this.tileName(i), owned: this.isOwned(i), adjacent: this.isAdjacent(i), ring: this.ring(i),
-      minH: lo, maxH: hi, vert: skiableVert(this.game.map, lo, hi), price: cb.price, stars: cb.stars, ok: cb.ok, reason: cb.reason, ...this.tileRect(i),
+      minH: lo, maxH: hi, vert: skiableVert(this.game.map, lo, hi), snow: this.tileSnow(i), price: cb.price, stars: cb.stars, ok: cb.ok, reason: cb.reason, ...this.tileRect(i),
     };
   }
 

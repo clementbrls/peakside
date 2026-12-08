@@ -41,19 +41,37 @@ export function skiableVert(map, lo, hi) {
   return Math.max(0, hi - Math.max(lo, floor));
 }
 
+const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+/**
+ * Snow reliability 0..1 of a patch of ground from its start-of-season natural depth (cm, exposure included): ~0
+ * where it almost never snows (~1000 m, low south faces), ~0.85 at 1500 m, 1 from ~1650 m (real-terrain climate).
+ */
+export function snowReliability(depthCm) {
+  return smooth(10, 60, depthCm);
+}
+
+/** price factor of a tile from its mean snow reliability: land that never gets snow is almost free */
+export function snowPriceFactor(Z, rel) {
+  const min = Z.snowPriceMin ?? 0.08;
+  return min + (1 - min) * Math.pow(Math.min(1, Math.max(0, rel)), 1.3);
+}
+
 /** interest factor of a tile from its vertical drop (m) */
 export function tileInterest(Z, vert) {
   return Math.min(Z.interestMax ?? 1.9, Math.max(Z.interestMin ?? 0.6, (Z.interestMin ?? 0.6) + vert / (Z.vertRef || 260)));
 }
 
 /**
- * Price of a tile (euros, rounded to 1 k).
+ * Price of a tile (euros, rounded to 1 k, at least 1 k).
  * @param {object} Z map.zones
  * @param {number} bought tiles already bought (owned minus start tiles)
  * @param {number} vert vertical drop available in the tile (m)
+ * @param {number} [snow] mean snow reliability of the tile 0..1 (1 = reliable snow: full price)
  */
-export function tilePrice(Z, bought, vert) {
-  return Math.round((Z.basePrice * (1 + Z.growth * Math.max(0, bought)) * tileInterest(Z, vert)) / 1000) * 1000;
+export function tilePrice(Z, bought, vert, snow = 1) {
+  const p = Z.basePrice * (1 + Z.growth * Math.max(0, bought)) * tileInterest(Z, vert) * snowPriceFactor(Z, snow);
+  return Math.max(1000, Math.round(p / 1000) * 1000);
 }
 
 /** initial `state.zones` for a new game (null when the map has no zones or in sandbox: all land owned) */

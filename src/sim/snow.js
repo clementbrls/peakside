@@ -65,7 +65,7 @@ export function bandCount(maxH) {
  * snow like a higher slope), - on sunny south faces (+z = south: the sun crosses east -> south -> west). 0 when flat.
  * Snow on a slope = profile at (y + aspectShift): no extra state, and every view (terrain, pistes, trees) agrees.
  */
-export function aspectShift(gx, gz) {
+export function aspectShift(gx, gz, seasonT = ASPECT_T) {
   const s = Math.sqrt(gx * gx + gz * gz);
   if (!(s > 1e-4)) return 0;
   const steep = smooth(0.04, WEATHER.ASPECT_FULL_SLOPE, s);
@@ -75,7 +75,7 @@ export function aspectShift(gx, gz) {
     // real-terrain maps: real Alpine contrasts (real m, back to terrain m), the sunny side worse in spring
     const R = WEATHER.REAL;
     nM = R.ASPECT_NORTH_M / REAL.scale;
-    sM = (R.ASPECT_SOUTH_M + R.ASPECT_SOUTH_SPRING_M * smooth(0.4, 1, ASPECT_T)) / REAL.scale;
+    sM = (R.ASPECT_SOUTH_M + R.ASPECT_SOUTH_SPRING_M * smooth(0.4, 1, seasonT)) / REAL.scale;
   }
   return steep * (south > 0 ? -sM * south : nM * -south); // terrain m
 }
