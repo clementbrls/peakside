@@ -7,7 +7,9 @@ import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './dem
 import { pisteAreaEstimate } from './weather.js';
 import { Investors } from './investors.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, buildingUpkeep } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep } = balance;
+/** operating revenue: what the visitors spend on the day on screen, x TIME.WEEK_MONEY for the whole week */
+const WEEK_REVENUE = new Set(['ticket', 'food', 'rental', 'school', 'lodging']);
 
 /** Revenue categories (GameState.stats.today.revenue). */
 export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
@@ -103,6 +105,7 @@ export class EconomySystem {
     if (!(amount > 0)) return;
     const s = this.game.state, today = s.stats.today;
     if (category !== 'grant') amount *= this.eventMult(category); // F4 daily events (e.g. festival: food x1.3)
+    if (WEEK_REVENUE.has(category)) amount *= TIME.WEEK_MONEY;
     if (category === 'refund') today.expenses.build = (today.expenses.build || 0) - amount;
     else if (category in today.revenue) today.revenue[category] += amount;
     s.money += amount;

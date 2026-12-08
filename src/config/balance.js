@@ -17,6 +17,11 @@ export const TIME = {
   SPEEDS: [0, 1, 2, 4],        // pause, x1, x2, x4
   SEASON_WEEKS: 20,            // early December -> late April
   SEASON_START: { month: 11, day: 6 }, // week 1 starts on 6 December (month 0-based; labels only)
+  // A week brings more than the one day on screen: the operating revenue of a round (tickets, food, rental, school,
+  // tourist tax) is what the visitors spend on that day x WEEK_MONEY (economy.earn), and the running costs below
+  // (upkeep, grooming, snowmaking, patrol) are given per week on the same scale. Construction prices do not change, so a
+  // season of 20 weeks earns what the old 30-day season did.
+  WEEK_MONEY: 1.5,
 };
 // game minutes per real second at x1 = (DAY_END_MIN - DAY_START_MIN) / DAY_SECONDS = 2.625
 
@@ -54,8 +59,8 @@ export const PISTE = {
   COST_PER_M2: 0.5,
   COST_PER_TREE: 30,
   SNOWMAKING_COST_PER_M: 40,     // one-time install
-  GROOM_COST_PER_M2: 0.015,      // per night, if grooming is enabled
-  SNOWMAKING_RUN_COST_PER_M2: 0.012, // per night when it runs
+  GROOM_COST_PER_M2: 0.0225,     // per week, if grooming is enabled
+  SNOWMAKING_RUN_COST_PER_M2: 0.018, // per week when it runs
   SNOWMAKING_CM_PER_NIGHT: 9,    // machine snow added per week (uniform layer: it lifts the piste BOTTOM first)
   SNOWMAKING_MAX_TEMP: -3,       // runs only when the night temperature at the piste bottom is <= this
   SNOWMAKING_TARGET_CM: 80,      // stops when the depth at the piste bottom reaches this
@@ -85,12 +90,12 @@ export const TRAVEL = {
 // Lift types. interval = seconds between carriers, seats per carrier.
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
 export const LIFTS = {
-  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 40,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
-  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 200,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
-  chair2:   { cost: 45000,  costPerM: 130, upkeep: 450,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
-  chair4:   { cost: 150000, costPerM: 260, upkeep: 1100, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  chair6:   { cost: 280000, costPerM: 380, upkeep: 1900, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  gondola:  { cost: 380000, costPerM: 450, upkeep: 2400, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
+  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
+  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 300,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
+  chair2:   { cost: 45000,  costPerM: 130, upkeep: 675,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
+  chair4:   { cost: 150000, costPerM: 260, upkeep: 1650, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  chair6:   { cost: 280000, costPerM: 380, upkeep: 2850, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  gondola:  { cost: 380000, costPerM: 450, upkeep: 3600, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
 };
 // download: skiers may ride it DOWN (top -> bottom) on the way home (valley access, closed valley runs): every
 // cable lift with seats (chairs, gondola), never a surface lift. See QUEUE.DOWN_* and docs/ARCHITECTURE.md.
@@ -102,20 +107,20 @@ export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost 
 export const BUILDINGS = {
   // the welcome centre is also a basic medical centre (ski patrol, see PATROL): few beds, slow care
   home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true, careBeds: 2, healMin: 120 },
-  cafe:       { cost: 10000,  upkeep: 100,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
-  restaurant: { cost: 40000,  upkeep: 350,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
-  summitRestaurant: { cost: 110000, upkeep: 800, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
-  rental:     { cost: 20000,  upkeep: 200,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
-  school:     { cost: 35000,  upkeep: 450,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
+  cafe:       { cost: 10000,  upkeep: 150,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
+  restaurant: { cost: 40000,  upkeep: 525,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
+  summitRestaurant: { cost: 110000, upkeep: 1200, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
+  rental:     { cost: 20000,  upkeep: 300,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
+  school:     { cost: 35000,  upkeep: 675,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
   // Arrival base (procedural map, near the road only: `road` = max distance in m from the road centre line). `base`:
   // a home node for the sim like a village (arrivals, ways home); `arrivals` = arrival weight vs a village (1);
   // `spaces` = parking bays (shown in the info).
-  parking:    { cost: 25000,  upkeep: 150,  w: 24, d: 16, stars: 0, base: true, arrivals: 0.8, spaces: 120, road: 45 },
+  parking:    { cost: 25000,  upkeep: 225,  w: 24, d: 16, stars: 0, base: true, arrivals: 0.8, spaces: 120, road: 45 },
   // Ski patrol (see PATROL): posts send patrollers along the pistes to injured skiers; the main station heals them.
   // Posts unlock at PATROL.UNLOCK_STARS (skiers only get injured from then on: src/sim/skiers.js patrolUnlocked); the
   // main station one star later (the welcome center heals until then). PATROL.CENTER_FROM_STARS must stay above it.
-  patrolPost:   { cost: 25000, upkeep: 250, w: 8,  d: 8,  stars: 2, patrollers: 2 },
-  patrolCenter: { cost: 60000, upkeep: 600, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
+  patrolPost:   { cost: 25000, upkeep: 375, w: 8,  d: 8,  stars: 2, patrollers: 2 },
+  patrolCenter: { cost: 60000, upkeep: 900, w: 14, d: 12, stars: 3, patrollers: 2, careBeds: 6, healMin: 60 },   // also a base for its own patrollers
   // Lodging is built by INVESTORS (see INVESTORS below): free for the player, no upkeep, not demolishable.
   // `stars` = stars the resort needs before investors consider this type.
   chalet:     { cost: 0, upkeep: 0, w: 10, d: 10, stars: 1, beds: 24,  investor: true },
@@ -136,7 +141,7 @@ export const PATROL = {
   CROWD_R: 15,
   NETS_FACTOR: 0.5,         // safety nets on a piste: injury rate x this
   NETS_COST_PER_M: 25,      // one-time install (per metre of piste)
-  NETS_UPKEEP_PER_M: 0.15,  // per night (booked with grooming: piste maintenance)
+  NETS_UPKEEP_PER_M: 0.225, // per week (booked with grooming: piste maintenance)
   NETS_MIN_SLOPE: 0.3,      // nets are drawn where the piste is at least this steep (else on its steepest third)
   SPEED_DOWN: 14,           // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
   SPEED_UP: 6,              // ... going up it (snowmobile)
@@ -149,7 +154,7 @@ export const PATROL = {
   LOST_WAIT: 60,                            // s waiting before walking back alone (complaint)
   MOOD_LOST: -10, MOOD_FOUND: 14,           // getting lost / found and driven back by the patrol (net positive)
   STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
-  UPKEEP_PER_PATROLLER: 100,     // per day, for each patroller above or below the building's default team
+  UPKEEP_PER_PATROLLER: 150,     // per week, for each patroller above or below the building's default team
   LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
   FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
   HANDOVER: 2,              // s at the door of the care building
@@ -335,7 +340,7 @@ export const LOANS = {
   AMOUNTS: [50000, 150000, 400000, 1000000],
   MAX_DEBT_BASE: 100000, MAX_DEBT_PER_STAR: 180000,
   FLAT_INTEREST: 0.10,       // total repaid = principal * 1.10
-  DURATION_DAYS: 45,         // weeks
+  DURATION_DAYS: 30,         // weeks (1.5 season)
   OVERDRAFT_DAILY_RATE: 0.02, // per week, on a negative balance at night
 };
 
