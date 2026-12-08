@@ -30,6 +30,7 @@ export class Sfx {
     this.windTarget = 0.25;
     this.crowdTarget = 0;
     this.lastPlay = {};
+    this.rotor = null;   // rescue helicopter loop (setRotor)
   }
 
   // ---------- helpers ----------
@@ -220,6 +221,56 @@ export class Sfx {
     [a.ws, a.wlfo, a.wlfo2, a.cs, ...a.lfos].forEach(n => { try { n.stop(stopAt); } catch (e) { /* ignore */ } });
     this.ambient = null;
   }
+  /**
+   * Rescue helicopter rotor loop on the sfx channel: noise + low thump chopped at the blade rate, plus a faint tail
+   * rotor whine. Started on the first level > 0, stopped (after a fade) at 0.
+   * @param {number} level 0..1 (loudness, from the distance to the camera)
+   * @param {number} [near] 0..1: 1 = close (brighter, more whine), 0 = far (muffled)
+   */
+  setRotor(level, near = level) {
+    const ctx = this.ctx, t = ctx.currentTime;
+    level = Math.max(0, Math.min(1, +level || 0));
+    let r = this.rotor;
+    if (level <= 0.001) {
+      if (r && !r.stopping) {
+        r.stopping = true;
+        r.g.gain.cancelScheduledValues(t); r.g.gain.setTargetAtTime(0, t, 0.35);
+        const stopAt = t + 2;
+        for (const n of r.srcs) { try { n.stop(stopAt); } catch (e) { /* ignore */ } }
+        setTimeout(() => { if (this.rotor === r) this.rotor = null; }, 2100);
+      }
+      return;
+    }
+    if (!r || r.stopping) {
+      if (r) { for (const n of r.srcs) { try { n.stop(); } catch (e) { /* ignore */ } } }
+      const g = ctx.createGain(); g.gain.value = 0; g.connect(this.sfxOut);
+      // blade chop: a square LFO (~11 Hz) opens a gain between 0.1 and 1
+      const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 11;
+      const chop = ctx.createGain(); chop.gain.value = 0.55;
+      const depth = ctx.createGain(); depth.gain.value = 0.45;
+      lfo.connect(depth); depth.connect(chop.gain);
+      const ns = ctx.createBufferSource(); ns.buffer = this.white; ns.loop = true;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 0.7;
+      ns.connect(lp); lp.connect(chop);
+      const thump = ctx.createOscillator(); thump.type = 'sine'; thump.frequency.value = 52;
+      const tg = ctx.createGain(); tg.gain.value = 0.9;
+      thump.connect(tg); tg.connect(chop);
+      chop.connect(g);
+      // tail rotor whine
+      const wh = ctx.createOscillator(); wh.type = 'sawtooth'; wh.frequency.value = 420;
+      const whf = ctx.createBiquadFilter(); whf.type = 'bandpass'; whf.frequency.value = 900; whf.Q.value = 3;
+      const whg = ctx.createGain(); whg.gain.value = 0;
+      wh.connect(whf); whf.connect(whg); whg.connect(g);
+      ns.start(t, Math.random()); lfo.start(t); thump.start(t); wh.start(t);
+      r = this.rotor = { g, lp, whg, srcs: [ns, lfo, thump, wh], stopping: false };
+    }
+    near = Math.max(0, Math.min(1, +near || 0));
+    r.g.gain.setTargetAtTime(level * 0.35, t, 0.25);
+    r.lp.frequency.setTargetAtTime(280 + near * 900, t, 0.25);
+    r.whg.gain.setTargetAtTime(near * near * 0.05, t, 0.25);
+  }
+  stopRotor() { this.setRotor(0); }
+
   /** weather: 'sunny' | 'cloudy' | 'snow' | 'storm' | 'blizzard' ... */
   setWeather(w) {
     const s = String(w || 'sunny').toLowerCase();

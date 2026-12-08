@@ -41,6 +41,9 @@ export class HelicopterSystem {
   /** true while the helicopter is out (the night waits for it) */
   busy() { return !!this.flight; }
 
+  /** world position of the helicopter (rotor sound, audio/audio.js), or null when none is out */
+  position() { return this.flight ? this.flight.obj.position : null; }
+
   /**
    * Adds skier `a` (lying at a.x, a.z) to the helicopter's round, sending it out if needed. Pays at once.
    * @param {string} [pisteName] for the toast
@@ -120,7 +123,7 @@ export class HelicopterSystem {
     } else if (f.phase === PH_DOWN) {
       const hy = terrain.heightAt(a.x, a.z) + P.HELI_HOVER;
       f.y = approach(f.y, hy, cl);
-      if (Math.abs(f.y - hy) < 0.05) { f.phase = PH_WINCH; f.winchT = 0; a.heliUp = true; this.game.events.emit('sfx', { name: 'heli' }); }
+      if (Math.abs(f.y - hy) < 0.05) { f.phase = PH_WINCH; f.winchT = 0; a.heliUp = true; }
     } else if (f.phase === PH_WINCH) {
       f.winchT += simDt;
       const k = Math.min(1, f.winchT / P.HELI_WINCH);
