@@ -18,6 +18,8 @@ export default {
   'ui.hud.moneyBank': 'Cash: click to open the bank',
   'ui.hud.visitors': 'Skiers in resort / visitors this week',
   'ui.hud.reputation': 'Stars and reputation',
+  'ui.hud.visitorsOpen': 'Skiers in resort / visitors this week: click for the visitors',
+  'ui.hud.reputationOpen': 'Stars and reputation: click for the objectives',
   'ui.tool.select': 'Select', 'ui.tool.piste': 'Pistes', 'ui.tool.lift': 'Lifts', 'ui.tool.building': 'Buildings',
   'ui.tool.lodging': 'Lodging', 'ui.tool.decoration': 'Decor', 'ui.tool.demolish': 'Demolish',
   'ui.overlay.slope': 'Slope', 'ui.overlay.snow': 'Snow',

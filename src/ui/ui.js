@@ -51,7 +51,7 @@ export class UISystem {
     this.registerPanel('menu', () => this._pauseMenu());
     this._offAuto = attachAutosave(game);
     this._offs = [
-      game.events.on('ui:open', ({ panel: p }) => this.open(p)),
+      game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
       game.events.on('autosaved', () => game.events.emit('toast', { text: 'panel.autosaved', kind: 'info' })),
       onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
     ];
@@ -109,6 +109,17 @@ export class UISystem {
   toggleDock(id) {
     if (this.dock?.id === id) this.closeDock();
     else this.openDock(id);
+  }
+
+  /**
+   * Opens a dock panel on one of its tabs (StationPanel.setTab); closes it when it already shows that tab.
+   * @param {string} id e.g. 'station'
+   * @param {string} tab e.g. 'objectives' | 'visitors'
+   */
+  openDockTab(id, tab) {
+    if (this.dock?.id === id && this.dock.view?.tab === tab) { this.closeDock(); return; }
+    if (this.dock?.id !== id) this.openDock(id);
+    this.dock?.view?.setTab?.(tab);
   }
 
   openDock(id) {

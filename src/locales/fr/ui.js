@@ -18,6 +18,8 @@ export default {
   'ui.hud.moneyBank': 'Trésorerie : cliquez pour ouvrir la banque',
   'ui.hud.visitors': 'Skieurs présents / visiteurs de la semaine',
   'ui.hud.reputation': 'Étoiles et réputation',
+  'ui.hud.visitorsOpen': 'Skieurs présents / visiteurs de la semaine : cliquez pour les visiteurs',
+  'ui.hud.reputationOpen': 'Étoiles et réputation : cliquez pour les objectifs',
   'ui.tool.select': 'Sélection', 'ui.tool.piste': 'Pistes', 'ui.tool.lift': 'Remontées', 'ui.tool.building': 'Bâtiments',
   'ui.tool.lodging': 'Hébergements', 'ui.tool.decoration': 'Décor', 'ui.tool.demolish': 'Démolir',
   'ui.overlay.slope': 'Pente', 'ui.overlay.snow': 'Neige',

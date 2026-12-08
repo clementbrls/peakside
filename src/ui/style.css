@@ -97,6 +97,8 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 @keyframes flashUp { 0% { background: rgba(120, 220, 160, .9); } 100% { background: var(--bg); } }
 @keyframes flashDown { 0% { background: rgba(240, 130, 130, .85); } 100% { background: var(--bg); } }
 .speed { padding: 4px; gap: 2px; }
+.chip-clock { padding-right: 5px; gap: 10px; }
+.speed-inline { display: flex; align-items: center; padding: 0 0 0 8px; border-left: 1px solid var(--border); align-self: stretch; }
 .speed-btn { appearance: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 34px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; transition: background .12s, color .12s; }
 .speed-btn:hover { background: var(--accent-soft); }
 .speed-btn.active { background: var(--accent); color: #fff; }
@@ -754,6 +756,9 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .obj-tip { margin-top: 7px; font-size: 13px; font-weight: 700; color: #4a5a8a; background: var(--accent-soft); border-radius: 10px; padding: 6px 9px; line-height: 1.35; }
 .obj-tip[hidden], .obj-actions .btn[hidden], .obj-welcome[hidden], .obj-star[hidden], .obj-gauges[hidden] { display: none; }
 .obj-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.obj-actions[hidden] { display: none; }
+.obj-more { display: block; margin: 8px 0 0 auto; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 800; color: var(--accent); cursor: pointer; border-radius: 6px; }
+.obj-more:hover, .obj-more:focus-visible { text-decoration: underline; background: var(--accent-soft); outline: none; }
 .obj-actions .btn { padding: 6px 11px; font-size: 13.5px; }
 .obj-show { animation: objNudge 2.6s ease-in-out 1.5s 3; }
 .obj-hide { color: var(--muted); }
