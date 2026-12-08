@@ -43,7 +43,10 @@ export class Simulation {
     const g = this.game, t = g.state.time;
     this._auto = -1; this._replaySeason = false;
     this._times = new Float32Array(0); this._lodge = new Int32Array(0); this._ptr = 0;
-    if (t.phase === 'day') { this.dailyEvents.onDayStart(); this._beginDay(emit, true, t.minutes >= TIME.ARRIVAL_START_MIN); }
+    if (t.phase === 'day') {
+      if (!this._guest()) this.dailyEvents.onDayStart();
+      this._beginDay(emit, true, this._guest() || t.minutes >= TIME.ARRIVAL_START_MIN);
+    }
     else if (t.phase === 'night' && t.day >= TIME.SEASON_WEEKS) {
       // the autosave (night:report) of the last day is written before _startNight switches to 'offseason': there is
       // no next day to carry on to, so finish the season (the season modal then calls startNextSeason())
@@ -57,7 +60,8 @@ export class Simulation {
   _beginDay(emit, resumed, lock, late = false) {
     this._locked = !!lock;
     const g = this.game, st = g.state, rng = g.rng;
-    const d = g.economy.computeDayDemand();
+    // multiplayer guest: the host computes the demand (src/net/sync.js); the arrivals are drawn here (approximate skiers)
+    const d = this._guest() && g.net.demand ? g.net.demand : g.economy.computeDayDemand();
     this.demand = d;
     g.skiers.beginDay();
     const total = Math.max(0, Math.round(d.visitors || 0));
@@ -99,8 +103,19 @@ export class Simulation {
     if (emit) g.events.emit('day:start', { season: st.time.season, day: st.time.day });
   }
 
+  /** multiplayer guest: the host runs the demand, the nights, the events and the season end */
+  _guest() { const n = this.game.net; return !!(n && n.isGuest); }
+
   update(dt) {
     const g = this.game, t = g.state.time;
+    if (this._guest()) {
+      if (t.phase === 'day' && (!g.clock.paused || this._ptr < this._times.length)) {
+        const m = t.minutes, times = this._times;
+        let guard = 0;
+        while (this._ptr < times.length && times[this._ptr] <= m && guard++ < 400) { g.skiers.arrive(this._lodge[this._ptr]); this._ptr++; }
+      }
+      return;
+    }
     if (t.phase === 'day') {
       if (!this._locked && t.minutes >= TIME.ARRIVAL_START_MIN) this._beginDay(false, true, true); // final demand at 08:00
       else if (this._locked && this._scheduled === 0 && t.minutes >= this._lateAt && t.minutes < TIME.ARRIVAL_END_MIN - 40) {
@@ -129,6 +144,7 @@ export class Simulation {
   }
 
   _startNight() {
+    if (this._guest()) return; // the host's night comes over the network (src/net/sync.js)
     const g = this.game, st = g.state, t = st.time;
     const ev = this.dailyEvents;
     ev.beforeEndDay();
@@ -185,6 +201,7 @@ export class Simulation {
     const g = this.game, t = g.state.time;
     if (t.phase !== 'night') return false;
     if (t.day >= TIME.SEASON_WEEKS) return false; // the season modal must call startNextSeason()
+    if (this._guest()) return false;              // the host continues for everybody
     this._auto = -1;
     t.day += 1;
     g.clock.beginDay();
@@ -196,6 +213,7 @@ export class Simulation {
   startNextSeason() {
     const g = this.game, t = g.state.time;
     if (t.phase !== 'offseason') return false;
+    if (this._guest()) return false;
     this._replaySeason = false;
     t.season += 1;
     t.day = 1;

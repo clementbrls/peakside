@@ -992,3 +992,31 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .bt-good { color: #2f8f5b; font-weight: 800; }
 .cas-lost, .cas-lostComing { background: rgba(74, 134, 232, .12); }
 .cas-lost .cas-dot { background: #4a86e8; }
+
+/* ---------------------------------------------------------------- multiplayer (src/net, src/ui/netPanel.js) */
+.net-layer { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; }
+.net-name { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 9px; color: #fff; font-weight: 800; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.25); text-shadow: 0 1px 1px rgba(0,0,0,.25); will-change: transform; }
+.net-ping { position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 17px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 4px rgba(255,255,255,.7), 0 3px 8px rgba(0,0,0,.3); animation: pop .3s ease-out; }
+.net-chip { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); font: inherit; font-weight: 800; cursor: pointer; }
+.net-chip[hidden] { display: none; }
+.net-dots { display: flex; gap: 3px; }
+.net-dots i, .net-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
+.net-chip-code { letter-spacing: 2px; font-variant-numeric: tabular-nums; }
+.net-form { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; }
+.net-row { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.net-row > span:first-child { min-width: 80px; }
+.net-name-input { width: 200px; }
+.net-code-input { width: 130px; text-transform: uppercase; letter-spacing: 3px; font-weight: 800; text-align: center; }
+.net-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.net-swatch { width: 28px; height: 28px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
+.net-swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.net-box { border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
+.net-box h3 { margin: 0 0 4px; font-size: 17px; }
+.net-box p { margin: 0 0 8px; }
+.net-code-box { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 12px; }
+.net-code { font-size: 38px; font-weight: 900; letter-spacing: 8px; font-variant-numeric: tabular-nums; }
+.net-players { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.net-player { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.net-tag { font-size: 12px; padding: 1px 7px; border-radius: 8px; background: rgba(108,140,255,.15); color: var(--accent); }
+.net-tag.me { background: rgba(92,184,92,.15); color: #3c8c3c; }
+.net-tips { font-size: 13px; }

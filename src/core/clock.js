@@ -27,6 +27,8 @@ export class Clock {
 
   /** @param {number} i index into TIME.SPEEDS (0 pause, 1 x1, 2 x2, 3 x4) */
   setSpeed(i) {
+    const net = this.game.net;
+    if (net && net.isGuest && !net.applying) { net.speedRefused?.(); return; } // multiplayer: the host decides
     i = Math.max(0, Math.min(TIME.SPEEDS.length - 1, i | 0));
     if (this.time.speed > 0) this._prevSpeed = this.time.speed;
     this.time.speed = i;
@@ -34,6 +36,8 @@ export class Clock {
   }
 
   togglePause() {
+    const net = this.game.net;
+    if (net && net.isGuest && !net.applying) { net.speedRefused?.(); return; }
     if (this.time.speed === 0) this.setSpeed(this._prevSpeed || 1);
     else this.setSpeed(0);
   }
@@ -97,6 +101,7 @@ export class Clock {
     }
     if (prev < TIME.LAST_RIDE_MIN && t.minutes >= TIME.LAST_RIDE_MIN) ev.emit('lifts:closing');
     // the night waits for every skier to be home or stuck, and for the rescue helicopter (skiers.nightReady)
+    if (this.game.net?.isGuest) return; // multiplayer guest: the night starts when the host says so
     if (t.minutes >= TIME.DAY_END_MIN && (this.game.skiers?.nightReady?.() ?? true)) {
       t.phase = 'night';
       ev.emit('day:end');

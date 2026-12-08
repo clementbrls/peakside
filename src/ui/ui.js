@@ -20,6 +20,7 @@ import { buildSlotList, pickSaveFile } from './menu.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { getMap } from '../config/maps.js';
 import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '../core/save.js';
+import { NetChip, openNetPanel } from './netPanel.js';
 
 const DOCKS = { station: StationPanel, finances: FinancePanel, bank: BankPanel };
 
@@ -49,6 +50,8 @@ export class UISystem {
     this.eventCard = new EventCard(game, this.root); // F4 daily events (cleans itself up with the root)
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
     this.registerPanel('menu', () => this._pauseMenu());
+    this.netChip = new NetChip(game, this.root); // multiplayer room chip (hidden in solo)
+    this.registerPanel('net', () => { if (!this._netOpen) { this._netOpen = openNetPanel(game, this.root); const c = this._netOpen.close; this._netOpen.close = () => { this._netOpen = null; c(); }; } });
     this._offAuto = attachAutosave(game);
     this._offs = [
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
@@ -180,6 +183,7 @@ export class UISystem {
         btn('panel.menu.load', () => this._slotsModal('load')),
         btn('panel.menu.export', () => { exportToFile(game); game.events.emit('toast', { text: 'panel.exported', kind: 'good' }); }),
         btn('panel.menu.import', () => this._import()),
+        btn('net.menu.title', () => { m.close(); this.open('net'); }),
         btn('panel.settings.title', () => openSettings(this.root, { game })),
         btn('ui.menu.backToMenu', () => confirmModal(this.root, {
           title: t('ui.menu.backToMenu'), text: t('panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: true, game,
@@ -196,7 +200,7 @@ export class UISystem {
     m.body.append(holder);
     const refresh = () => {
       holder.replaceChildren(buildSlotList({
-        slots: mode === 'save' ? ['1', '2', '3'] : ['auto', '1', '2', '3'], mode, parent: this.root, game, onChange: refresh,
+        slots: mode === 'save' ? ['1', '2', '3'] : ['auto', 'mp', '1', '2', '3'], mode, parent: this.root, game, onChange: refresh,
         onPick: (slot, info) => {
           if (mode === 'save') {
             const doSave = () => {
@@ -241,6 +245,7 @@ export class UISystem {
 
   dispose() {
     window.removeEventListener('keydown', this._onKey, true);
+    this.netChip?.dispose();
     this._unmountDev();
     this._offAuto?.();
     for (const off of this._offs || []) off();

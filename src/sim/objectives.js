@@ -208,6 +208,7 @@ export class ObjectivesSystem {
    */
   check() {
     const g = this.game, s = g.state;
+    if (g.net && g.net.isGuest) return; // multiplayer: the host awards stars and missions (snapshots)
     const c = this._gather();
     this._updateStars(c);
     const scale = g.map.rewardScale || 1;
@@ -224,6 +225,30 @@ export class ObjectivesSystem {
       g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good' });
       g.events.emit('sfx', { name: 'cash' });
     }
+  }
+
+  /**
+   * Multiplayer guest: the host completed missions / earned stars (src/net/sync.js applied its snapshot). Same toasts
+   * and events as check(), without paying anything (the reward is already in the host's money).
+   * @param {string[]} ids newly done mission ids @param {number} starsBefore
+   */
+  remoteProgress(ids, starsBefore) {
+    const g = this.game, s = g.state, scale = g.map.rewardScale || 1;
+    for (const id of ids) {
+      const m = MISSIONS.find((x) => x.id === id);
+      if (!m) continue;
+      const reward = Math.round(m.reward * scale);
+      const name = t(`mission.${m.id}`, this._labelParams(m.id));
+      this._done.push(m.id);
+      g.events.emit('mission:done', { id: m.id, reward });
+      g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good' });
+    }
+    if (s.stars > starsBefore) {
+      if (!s.sandbox) saveBestStars(s.mapId, s.stars);
+      g.events.emit('stars:changed', { stars: s.stars });
+      g.events.emit('toast', { text: t('mission.starUp', { stars: s.stars }), kind: 'good' });
+      g.events.emit('sfx', { name: 'cash' });
+    } else if (ids.length) g.events.emit('sfx', { name: 'cash' });
   }
 
   _updateStars(c) {
