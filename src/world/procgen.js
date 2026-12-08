@@ -715,14 +715,87 @@ export function resolveMap(map, sel = {}) {
 export function generateProceduralHeights(map) {
   const src = map.demSrc || demSource(map, { seed: map.seed, site: map.site });
   const P = procTerrain(map, src);
-  const out = Float32Array.from(P.heights);
-  const road = buildRoads(out, P.n, P.cell, map);
-  const glacier = Float32Array.from(P.glacier), moraine = Float32Array.from(P.moraine);
+  const k = Math.max(1, Math.round(map.meshDetail || 1)); // the mesh is k x finer than the DEM samples
+  let out, rock, glacier, moraine, n = P.n, cell = P.cell;
+  if (k === 1) {
+    out = Float32Array.from(P.heights); rock = Float32Array.from(P.rock);
+    glacier = Float32Array.from(P.glacier); moraine = Float32Array.from(P.moraine);
+  } else {
+    out = upsampleCubic(P.heights, P.n + 1, k);
+    rock = upsampleLinear(P.rock, P.n + 1, k);
+    glacier = upsampleLinear(P.glacier, P.n + 1, k);
+    moraine = upsampleLinear(P.moraine, P.n + 1, k);
+    n = P.n * k; cell = P.cell / k;
+    microRelief(out, n + 1, cell, k, map.homes || []);
+  }
+  const road = buildRoads(out, n, cell, map);
   if (road) for (let i = 0; i < glacier.length; i++) if (road.mask[i]) { glacier[i] = 0; moraine[i] = 0; }
   let maxH = 0;
   for (let i = 0; i < out.length; i++) if (out[i] > maxH) maxH = out[i];
   if (road) road.deadEnd = !!(map.proc && map.proc.deadEnd);
-  return { heights: out, n: P.n, cell: P.cell, maxHeight: maxH, rock: Float32Array.from(P.rock), road, glacier, moraine };
+  return { heights: out, n, cell, maxHeight: maxH, rock, road, glacier, moraine };
+}
+
+/** Catmull-Rom through p1 (t = 0) and p2 (t = 1) */
+function catmull(p0, p1, p2, p3, t) {
+  return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+}
+
+/** Vc x Vc grid -> ((Vc - 1) * k + 1)^2, bicubic (Catmull-Rom, border-clamped): passes exactly through the samples */
+function upsampleCubic(S, Vc, k) {
+  const Vf = (Vc - 1) * k + 1, c = (i) => (i < 0 ? 0 : i > Vc - 1 ? Vc - 1 : i);
+  const tmp = new Float32Array(Vf * Vc), out = new Float32Array(Vf * Vf);
+  for (let iz = 0; iz < Vc; iz++) {
+    const r = iz * Vc;
+    for (let fx = 0; fx < Vf; fx++) {
+      const i = Math.floor(fx / k), t = (fx - i * k) / k;
+      tmp[iz * Vf + fx] = t === 0 ? S[r + i] : catmull(S[r + c(i - 1)], S[r + i], S[r + c(i + 1)], S[r + c(i + 2)], t);
+    }
+  }
+  for (let fz = 0; fz < Vf; fz++) {
+    const j = Math.floor(fz / k), t = (fz - j * k) / k;
+    for (let fx = 0; fx < Vf; fx++) {
+      out[fz * Vf + fx] = t === 0 ? tmp[j * Vf + fx]
+        : catmull(tmp[c(j - 1) * Vf + fx], tmp[j * Vf + fx], tmp[c(j + 1) * Vf + fx], tmp[c(j + 2) * Vf + fx], t);
+    }
+  }
+  return out;
+}
+
+/** same grid change, bilinear (masks) */
+function upsampleLinear(S, Vc, k) {
+  const Vf = (Vc - 1) * k + 1, out = new Float32Array(Vf * Vf);
+  for (let fz = 0; fz < Vf; fz++) {
+    const j = Math.min(Vc - 2, Math.floor(fz / k)), tz = fz / k - j;
+    for (let fx = 0; fx < Vf; fx++) {
+      const i = Math.min(Vc - 2, Math.floor(fx / k)), tx = fx / k - i, o = j * Vc + i;
+      out[fz * Vf + fx] = (S[o] * (1 - tx) + S[o + 1] * tx) * (1 - tz) + (S[o + Vc] * (1 - tx) + S[o + Vc + 1] * tx) * tz;
+    }
+  }
+  return out;
+}
+
+const MICRO_AMP = 0.04;                // facet relief added to the new vertices, x the fine cell size (m)
+const MICRO_HOME_R0 = 60, MICRO_HOME_R1 = 140; // none within R0 of a base area, full from R1
+
+/**
+ * Small deterministic bumps on the NEW vertices only (the DEM samples are untouched), so the finer mesh reads as
+ * low-poly facets like the hand-made maps. Scaled by the slope (flat ground stays flat) and faded around the bases.
+ */
+function microRelief(H, V, cell, k, homes) {
+  const sl = slopes(H, V, cell);
+  const hash = (x, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  for (let iz = 0; iz < V; iz++) {
+    for (let ix = 0; ix < V; ix++) {
+      if (ix % k === 0 && iz % k === 0) continue;
+      const i = iz * V + ix;
+      let a = sm(0.08, 0.3, sl[i]);
+      if (a <= 0) continue;
+      const x = ix * cell, z = iz * cell;
+      for (const h of homes) a = Math.min(a, sm(MICRO_HOME_R0, MICRO_HOME_R1, dhypot(x - h.x, z - h.z)));
+      H[i] += MICRO_AMP * cell * a * (2 * hash(ix, iz) - 1);
+    }
+  }
 }
 
 export { DEM_GRID };

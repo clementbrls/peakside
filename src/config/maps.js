@@ -259,7 +259,8 @@ export const MAPS = [
     difficulty: 2,
     procedural: true,              // the seed (state.mapSeed) picks the zone + orientation: resolveMap(map, {seed})
     dem: 'zones',                  // real terrain: one of DEM_ZONES
-    size: 7200, cell: 18,          // 401^2 = 161k vertices: one per 24 m sample of the 9.6 km window (3/4 scale)
+    size: 7200, cell: 18,          // cell = DEM sample spacing (24 m real, 3/4 scale): the whole placement runs on this grid
+    meshDetail: 4,                 // the mesh is 4x finer than the DEM samples (any integer): 1601^2 vertices, 4.5 m triangles
     displayScale: MODEL_DISPLAY,   // real metres per game metre (displayed units; resolveMap sets it from the window)
     terrainVersion: 8,             // bump when the generator changes: an old seed would give another terrain
                                    // 2: massif with several valleys / bases, gentle low valley side, road, glaciers
@@ -317,6 +318,7 @@ export const MAPS = [
     dem: 'resorts',                // real terrain: one of DEM_RESORTS, picked by state.mapSite
     site: 'tignes',                // default resort (dev tools); every game stores its own in state.mapSite
     size: 7200, cell: 18,          // 9.6 km of real terrain at 3/4 scale (see procedural)
+    meshDetail: 4,                 // 4x finer mesh than the DEM samples: 1601^2 vertices, 4.5 m triangles
     displayScale: MODEL_DISPLAY,
     terrainVersion: 4,             // bump whenever tools/dem/build.mjs or roads.mjs changes a resort (2: 9.6 km windows, 3: OSM roads, 4: 3/4 scale)
     seed: 1,                       // replaced per resort by resolveMap

@@ -17,7 +17,8 @@ const TREE_RADIUS = 1.5;   // collision margin used by removal tests
 // 2: treeline relative to the relief (dense low, none on summits / crests).
 // 3: dense forest cores low on the mountain (extra candidates inside the forest masses).
 // 4: real-terrain maps: forest by REAL altitude (map.treeAlt), denser, cores in most of the low forest.
-const TREE_GEN = 4;
+// 5: real-terrain maps on a finer mesh (map.meshDetail).
+const TREE_GEN = 5;
 const DENSE_SPACING = 5;   // target spacing (m) of the firs inside a low forest core
 const DENSE_EXTRA = 6;     // max extra candidates per grid cell in a core (big maps have a coarse grid)
 const DENSE_FILL = 0.85;   // acceptance of an extra candidate (x forest density x core strength)

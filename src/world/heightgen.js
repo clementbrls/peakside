@@ -36,7 +36,8 @@ export const ROCK_HOME_CLEAR = 270;
 
 /** number of cells per side and actual cell size for a map */
 export function gridFor(map) {
-  const n = Math.max(8, Math.round(map.size / map.cell));
+  // real-terrain maps: map.meshDetail x finer than the DEM samples (map.cell), see procgen.generateProceduralHeights
+  const n = Math.max(8, Math.round(map.size / map.cell)) * (map.meshDetail || 1);
   return { n, cell: map.size / n };
 }
 
