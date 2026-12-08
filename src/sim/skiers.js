@@ -169,6 +169,7 @@ export class SkierSystem {
     this.injuryMul = 1;      // dev panel multiplier
     this._risk = new Map();  // pisteId -> risk factor (snow, grooming, nets, storm, crowding), refreshed every RISK_PERIOD
     this._riskT = 0;
+    this._duskT = 0; this._duskScan = 0; this._duskLeft = -1;   // end of day wait (nightReady)
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -454,6 +455,12 @@ export class SkierSystem {
 
   // ------------------------------------------------------------------ per-frame
   update(dt, simDt) {
+    // dusk: the night waits for everybody to be home or stuck (nightReady, core/clock.js)
+    const tm = this.game.state.time;
+    if (tm.phase === 'day' && tm.minutes >= TIME.DAY_END_MIN) {
+      this._duskT += simDt; this._duskScan -= simDt;
+      if (this._duskScan <= 0 || this._duskLeft < 0) { this._duskScan = 0.5; this._duskSweep(); }
+    } else if (this._duskLeft !== -1) { this._duskT = 0; this._duskScan = 0; this._duskLeft = -1; }
     if (simDt > 0 && this.active > 0) {
       const sdt = Math.min(simDt, MAX_STEP);
       this.simClock += simDt;
@@ -1733,7 +1740,6 @@ export class SkierSystem {
     if (a.state === ST_INJURED) this._unlistInjured(a);
     if (a.rescuer >= 0) g.patrol?.onCasualtyGone?.(a);
     a.rescuer = -1;
-    if (this._liftsClosed() && this._callHeli(a)) return;   // end of the day: the evening helicopter takes him instead
     a.state = ST_LIMPING; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
     a.pitch = 0.15; a.roll = 0;
     const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
@@ -1748,29 +1754,50 @@ export class SkierSystem {
     g.events.emit('patrol:limp', { id: a.id, pisteId: a.injPiste });
   }
 
-  /** after the last ride (LAST_RIDE_MIN) and before the night: casualties nobody picked up go by helicopter */
-  _liftsClosed() {
-    const tm = this.game.state.time;
-    return tm.phase === 'day' && tm.minutes >= TIME.LAST_RIDE_MIN;
+  /**
+   * End of the day (core/clock.js asks before the night, the clock stays at TIME.DAY_END_MIN): the night waits until
+   * every skier has reached the village (or a care bed). The ones stuck on the mountain (injured nobody is coming for,
+   * limping down, lost off-piste) are collected by the evening rescue helicopter (src/sim/helicopter.js). After
+   * PATROL.DUSK_MAX_WAIT s-sim the night comes anyway (the last skiers are cleared, as before).
+   * @returns {boolean} true when the night can start
+   */
+  nightReady() {
+    if (this.game.helicopter?.busy?.()) return false;
+    return this._duskLeft === 0 || this._duskT >= PATROL.DUSK_MAX_WAIT;
+  }
+
+  /** dusk (clock at DAY_END_MIN): stuck skiers -> helicopter; counts the ones still on their way home */
+  _duskSweep() {
+    let left = 0;
+    for (const a of this.agents) {
+      if (!a.active || a.state === ST_CARE || a.state === ST_HELI) continue;
+      const stuck = a.state === ST_LIMPING || (a.state === ST_INJURED && a.rescuer < 0) ||
+        (a.state === ST_STUCK && a.stuckMode === 4 && a.rescuer < 0);
+      if (stuck && this._callHeli(a)) continue;
+      left++;
+    }
+    this._duskLeft = left;
   }
 
   /**
-   * End of the day: a casualty nobody picked up is evacuated by the evening rescue helicopter (src/sim/helicopter.js
-   * pays PATROL.HELI_COST and the reputation, one helicopter collects every casualty in turn). He keeps lying where he
-   * is until it winches him up, then leaves the game.
-   * @returns {boolean} false when no helicopter can come (he limps down instead)
+   * End of the day: a skier stuck on the mountain is evacuated by the evening rescue helicopter (src/sim/helicopter.js
+   * pays PATROL.HELI_COST and the reputation, one helicopter collects every casualty in turn). He waits where he is
+   * until it winches him up, then leaves the game.
+   * @returns {boolean} false when no helicopter can come
    */
   _callHeli(a) {
     const g = this.game;
     if (!g.helicopter || !g.helicopter.call(a, this._pisteName(a.injPiste))) return false;
+    const limping = a.state === ST_LIMPING, lost = a.state === ST_STUCK;
+    if (a.state === ST_INJURED) this._unlistInjured(a);
     a.state = ST_HELI; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
-    a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25;   // lying (also when dropped from a sled)
+    if (!limping && !lost) { a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25; }   // lying
     a.heliUp = false;   // true once the winch has started (no hurt icon any more)
-    a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);
+    if (!limping) a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);   // limping skiers already lost it
     const st = dayPatrolStats(g.state);
     st.heli = (st.heli || 0) + 1;
     st.heliCost = (st.heliCost || 0) + PATROL.HELI_COST;
-    st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
+    if (!limping) st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
     this._think(a, 'heliRescue', false, { name: this._pisteName(a.injPiste) });
     this._note(a, 'complaints', 'injuryWait:' + a.injPiste);
     this._bystanders(a);
