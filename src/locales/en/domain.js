@@ -1,6 +1,6 @@
 // Station panel "Ski area" tab (src/ui/domainStats.js)
 export default {
-  'dom.tab.overview': 'Resort', 'dom.tab.domain': 'Ski area',
+  'dom.tab.overview': 'Resort', 'dom.tab.objectives': 'Objectives', 'dom.tab.visitors': 'Visitors', 'dom.tab.domain': 'Ski area',
   'dom.empty': 'Draw some runs to see the ski area statistics.',
   'dom.pistes': 'Runs · {km} ({n})',
   'dom.aspect': 'Run exposure',

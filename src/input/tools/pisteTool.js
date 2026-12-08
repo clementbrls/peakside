@@ -17,6 +17,7 @@ import { DIFF_COLORS } from '../../entities/pistes.js';
 import { ensureUndo } from '../../core/undo.js';
 import { linkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
 import { dispM } from '../../world/altitude.js';
+import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
 const MAX_ROWS = 1400;      // preview ribbon capacity (rows of 2 m)
 const MAX_DOTS = 128;
@@ -753,9 +754,9 @@ export class PisteTool {
     this.tipRev.style.display = links && links.rev ? '' : 'none';
     this.tipWarn.textContent = warn;
     this.tipWarn.style.display = warn ? '' : 'none';
-    const flip = ev.clientX > window.innerWidth - 260;
-    this.tip.style.left = `${ev.clientX + (flip ? -18 : 18)}px`;
-    this.tip.style.top = `${ev.clientY + 18}px`;
+    const flip = ev.clientX > window.innerWidth - 260 * uiZoom();
+    this.tip.style.left = `${uiPx(ev.clientX + (flip ? -18 : 18))}px`;   // #ui px (GUI scale)
+    this.tip.style.top = `${uiPx(ev.clientY + 18)}px`;
     this.tip.style.transform = flip ? 'translateX(-100%)' : 'none';
     this.tip.style.display = 'block';
   }

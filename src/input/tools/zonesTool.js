@@ -8,6 +8,7 @@ import { realAlt, dispM } from '../../world/altitude.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney, fmtMoneyShort } from '../../ui/dom.js';
 import { confirmModal, modalCount } from '../../ui/kit.js';
+import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
 const _v = new THREE.Vector3();
 
@@ -141,12 +142,12 @@ export class ZonesTool {
       tip.classList.toggle('zn-ok', inf.ok);
     }
     tip.style.display = '';
-    const w = tip.offsetWidth || 200, h = tip.offsetHeight || 100;
+    const uz = uiZoom(), w = (tip.offsetWidth || 200) * uz, h = (tip.offsetHeight || 100) * uz;   // screen px (GUI scale)
     let x = this._client.x + 20, y = this._client.y + 20;
     if (x + w > window.innerWidth - 8) x = this._client.x - w - 16;
     if (y + h > window.innerHeight - 8) y = this._client.y - h - 16;
-    tip.style.left = `${Math.max(8, x)}px`;
-    tip.style.top = `${Math.max(8, y)}px`;
+    tip.style.left = `${uiPx(Math.max(8, x))}px`;
+    tip.style.top = `${uiPx(Math.max(8, y))}px`;
   }
 
   _setTile(i) {

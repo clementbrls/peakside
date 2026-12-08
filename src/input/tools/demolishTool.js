@@ -1,6 +1,7 @@
 // Demolish tool: click an entity -> small confirmation popup -> system.remove(id).
 import { el } from '../../ui/dom.js';
 import { t } from '../../core/i18n.js';
+import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
 const SYSTEM_OF = { piste: 'pistes', lift: 'lifts', building: 'buildings', decoration: 'decorations' };
 const LIST_OF = { piste: 'pistes', lift: 'lifts', building: 'buildings', decoration: 'decorations' };
@@ -62,9 +63,9 @@ export class DemolishTool {
     ]);
     const root = document.getElementById('ui') || document.body;
     root.append(pop);
-    const w = 230, h = 96;
-    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2))}px`;
-    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, cy - h - 12))}px`;
+    const z = uiZoom(), w = 230 * z, h = 96 * z;   // screen px (GUI scale)
+    pop.style.left = `${uiPx(Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2)))}px`;
+    pop.style.top = `${uiPx(Math.max(8, Math.min(window.innerHeight - h - 8, cy - h - 12)))}px`;
     this.popup = pop;
     g.events.emit('sfx', { name: 'click' });
   }
