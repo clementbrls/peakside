@@ -36,8 +36,7 @@ function hash3(a, b, c) {
   h = Math.imul(h ^ (c + 0x165667b1), 0xc2b2ae35) >>> 0;
   return (h ^ (h >>> 16)) >>> 0;
 }
-const absDay = (season, day) => (season - 1) * TIME.SEASON_DAYS + day;
-const weekday = (day) => (((TIME.FIRST_WEEKDAY + (day | 0) - 1) % 7) + 7) % 7;
+const absDay = (season, day) => (season - 1) * TIME.SEASON_WEEKS + day;
 const minDayOk = (c, min) => c.season > 1 || c.day >= (min || 0);
 const lowerFirst = (str) => (str ? str.charAt(0).toLowerCase() + str.slice(1) : str);
 const fmtTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
@@ -156,9 +155,9 @@ export const EVENT_DEFS = {
     },
   },
 
-  // ------------------------------------------------------------------ weekend festival at the village
+  // ------------------------------------------------------------------ festival at the village
   festival: {
-    eligible: (c) => T.festival.weekdays.includes(c.weekday) && (c.services.food + c.services.cafe) > 0 && c.expected > 0,
+    eligible: (c) => (c.services.food + c.services.cafe) > 0 && c.expected > 0,
     create(c) {
       const E = T.festival;
       return {
@@ -572,7 +571,7 @@ export class DailyEvents {
     const lifts = [];
     for (const l of s.lifts) if (l.open !== false) lifts.push({ id: l.id, name: l.name || '', type: l.type, connected: this.connected('lift', l.id) });
     return {
-      season, day, weekday: weekday(day), weather: s.weather.today,
+      season, day, weather: s.weather.today,
       R: Math.max(EVENTS.REF_MIN, n ? rev / n : 0), expected: n ? vis / n : 0, lastMood: nm ? mood / nm : 0,
       conn, services, pistes, lifts, avgDepth: pistes.length ? depthSum / pistes.length : s.weather.villageDepthCm,
       stars: s.stars || 0, money: s.money,
@@ -595,7 +594,7 @@ export class DailyEvents {
     const s = this.game.state, d = this.data;
     d.next = null;
     const season = s.time.season, day = s.time.day + 1;
-    if (day > TIME.SEASON_DAYS) return null;
+    if (day > TIME.SEASON_WEEKS) return null;
     if (season === 1 && day <= EVENTS.GRACE_DAYS) return null;
     const rng = this._rng(season, day);
     if (rng() >= EVENTS.CHANCE) return null;

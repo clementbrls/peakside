@@ -50,7 +50,7 @@ export default {
   'lift.built': '"{name}" built',
   'lift.queue': 'Queue',
   'lift.wait': 'Average wait',
-  'lift.rides': 'Rides today',
+  'lift.rides': 'Rides this week',
   'lift.open': 'Open',
   'lift.closed': 'Closed',
   'lift.windClosed': 'Closed (wind)',

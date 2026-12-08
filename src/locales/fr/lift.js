@@ -55,7 +55,7 @@ export default {
   // panneaux / états
   'lift.queue': 'File d’attente',
   'lift.wait': 'Attente moyenne',
-  'lift.rides': 'Montées du jour',
+  'lift.rides': 'Montées de la semaine',
   'lift.open': 'Ouverte',
   'lift.closed': 'Fermée',
   'lift.windClosed': 'Fermée (vent)',

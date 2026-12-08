@@ -22,7 +22,7 @@ export default {
   'feed.expensiveFood': 'Repas trop chers',
   'feed.stuck': 'Skieurs coincés : piste sans issue',
   'feed.badSnow': 'Neige dure sur les pistes',
-  'feed.storm': 'La tempête gâche la journée',
+  'feed.storm': 'La tempête gâche la semaine',
   'feed.tbarHard': 'Le téléski est dur pour les débutants',
   'feed.fullHouse': 'Restaurants et cafés pleins à craquer',
   'feed.nothingForMe': 'Rien à leur niveau : ils partent',

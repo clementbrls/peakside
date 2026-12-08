@@ -176,7 +176,7 @@ export class ObjectivesSystem {
       case 'visitors1': return Math.min(1, c.bestDay / map.missionVisitors[0]);
       case 'school': return one(c.school);
       case 'chairlift': return one(c.chair);
-      case 'profitableSeason': return (s.stats.seasonNet || 0) > 0 ? Math.min(1, c.seasonDays / TIME.SEASON_DAYS) : 0;
+      case 'profitableSeason': return (s.stats.seasonNet || 0) > 0 ? Math.min(1, c.seasonDays / TIME.SEASON_WEEKS) : 0;
       case 'happyDay': return Math.min(1, c.bestMood / HAPPY_MOOD);
       case 'snowmaking': return one(c.snowmaking);
       case 'firstInvestor': return one(c.lodging);

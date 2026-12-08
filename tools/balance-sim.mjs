@@ -19,7 +19,7 @@ const argv = process.argv.slice(2);
 const flag = (n) => argv.includes('--' + n);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : d; };
 const VERBOSE = flag('verbose');
-const SEASONS = +opt('seasons', 6);
+const SEASONS = +opt('seasons', 9); // 9 seasons of 20 weeks = the 180 played rounds of the old 6 x 30 days
 const RUNS = +opt('runs', 5);
 const ONLY = opt('map', null);
 const EV_MODE = (() => { const i = argv.indexOf('--events'); if (i < 0) return null; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : 'compare'; })();
@@ -234,7 +234,7 @@ function addBld(S, t) { S.blds[t] = (S.blds[t] || 0) + 1; }
 function bedsOf(S) { return S.inv.chalet * B.BUILDINGS.chalet.beds + S.inv.hotel * B.BUILDINGS.hotel.beds + S.inv.palace * B.BUILDINGS.palace.beds; }
 // Investors (same rules as src/sim/investors.js): one new lodging at most every MIN_GAP_DAYS, weighted by type, free for the player.
 function investorsNight(S) {
-  const I = B.INVESTORS, abs = (S.season - 1) * B.TIME.SEASON_DAYS + S.day;
+  const I = B.INVESTORS, abs = (S.season - 1) * B.TIME.SEASON_WEEKS + S.day;
   if (abs <= I.GRACE_DAYS || abs - S.lastInvDay < I.MIN_GAP_DAYS) return;
   const total = S.inv.chalet + S.inv.hotel + S.inv.palace;
   const types = Object.keys(I.TYPES).filter((ty) => {
@@ -361,7 +361,7 @@ function evEligible(id, S, conn, sv, temp) {
     case 'beginnerClub': return conn[0] >= T.minGreen && expected > 0;
     case 'journalist': return S.moodHist.length > 0 && dayOk(T.minDay);
     case 'slalom': return S.stars >= T.stars && expected > 0 && S.pistes.length >= 2 && conn[2] + conn[3] > 0;
-    case 'festival': return T.weekdays.includes((B.TIME.FIRST_WEEKDAY + S.day - 1) % 7) && hot && expected > 0;
+    case 'festival': return hot && expected > 0;
     case 'coldSnap': return S.wx !== 'storm' && S.day <= T.maxDay;
     case 'thaw': return dayOk(T.minDay) && S.day <= T.maxDay && (S.wx === 'sunny' || S.wx === 'cloudy') && S.pistes.length > 0 && S.snowBottom < T.maxDepth;
     case 'breakdown': return dayOk(T.minDay) && S.lifts.length >= T.minLifts;
@@ -375,7 +375,7 @@ function eventRoll(S, conn, sv, temp) {
   if (S.season === 1 && S.day <= EVT.GRACE_DAYS) return null;
   const r = S.evRng;
   if (r() >= EVT.CHANCE) return null;
-  const abs = (S.season - 1) * B.TIME.SEASON_DAYS + S.day;
+  const abs = (S.season - 1) * B.TIME.SEASON_WEEKS + S.day;
   const ids = Object.keys(EVT.TYPES).filter((id) => !S.evRecent.some((x) => x.id === id && abs - x.abs < EVT.NO_REPEAT_DAYS) && evEligible(id, S, conn, sv, temp));
   if (!ids.length) return null;
   let tot = 0; for (const id of ids) tot += EVT.TYPES[id].weight;
@@ -489,7 +489,7 @@ function simDay(S, plan, st) {
   let r = rng(), nx = 0, acc = 0;
   for (nx = 0; nx < row.length; nx++) { acc += row[nx]; if (r < acc) break; }
   const prev = S.wx; S.wx = B.WEATHER.STATES[Math.min(nx, 3)];
-  const rt = rollTemp(S.day, B.TIME.SEASON_DAYS, S.wx, S.tAnom, rng);
+  const rt = rollTemp(S.day, B.TIME.SEASON_WEEKS, S.wx, S.tAnom, rng);
   S.tAnom = rt.anom;
   let temp = rt.temp;
   let fresh = 0;
@@ -625,7 +625,7 @@ function simDay(S, plan, st) {
   st.wait += wait; st.rho += rho; st.rhoPeak += rhoPeak; st.waitPeak += waitPeak; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
   st.maxDay = Math.max(st.maxDay, visitors); st.minMoney = Math.min(st.minMoney, S.money);
   st.closedAll += closed && S.pistes.length ? 1 : 0; st.closedPart += snow.open > 0 && snow.open < 1 ? 1 : 0; st.poor += snow.poor > 0 ? 1 : 0; st.smNights += S.smRan ? 1 : 0;
-  st.low += S.snowLow; st.high += S.snowHigh; if (S.day === B.TIME.SEASON_DAYS) { st.lowEnd = S.snowLow; st.highEnd = S.snowHigh; }
+  st.low += S.snowLow; st.high += S.snowHigh; if (S.day === B.TIME.SEASON_WEEKS) { st.lowEnd = S.snowLow; st.highEnd = S.snowHigh; }
   if (VERBOSE) console.log(`  d${String(S.day).padStart(2)} ${S.wx.padEnd(6)} snow${S.snowLow.toFixed(0).padStart(4)}/${S.snowHigh.toFixed(0).padStart(3)}+${S.extraSM.toFixed(0)}|${S.extraPk.toFixed(0)} ${temp.toFixed(0).padStart(3)}°C open${(snow.open * 100).toFixed(0).padStart(3)}% vis${String(visitors).padStart(5)} rho${rho.toFixed(2)} wait${wait.toFixed(0).padStart(4)} peak${rhoPeak.toFixed(2)}/${waitPeak.toFixed(0).padStart(3)} mood${mood == null ? ' - ' : mood.toFixed(0)} rep${S.rep.toFixed(0)} price${S.price}/${pref.toFixed(0)} rev${rev.toFixed(0)} money${S.money.toFixed(0)}`);
 }
 
@@ -653,7 +653,7 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
     }
     const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     if (VERBOSE) console.log(`${map.id} season ${s}`);
-    for (let day = 1; day <= B.TIME.SEASON_DAYS; day++) { S.day = day; simDay(S, plan, st); if (day % 3 === 0 || day === 30) buyPhase(S, plan); }
+    for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) { S.day = day; simDay(S, plan, st); if (day % 3 === 0 || day === B.TIME.SEASON_WEEKS) buyPhase(S, plan); }
     seasons.push({ s, moneyStart, moneyEnd: S.money, st, rep: S.rep, stars: S.stars, built: S.built.slice(builtBefore), invest: (S.buildSpend || 0) - spendBefore, net: S.seasonNet, loans: S.loans.length, loanTaken: S.loanTaken, snapshot: { lifts: S.lifts.slice(), blds: { ...S.blds }, pistes: S.pistes.length, km: connected(S).reduce((a, b) => a + b, 0) / 1000 } });
   }
   return { seasons, S };
@@ -711,7 +711,7 @@ function paybackTable(map, runs) {
   const typicalLen = { carpet: 80, tbar: 0.35 * map.terrain.relief * 2.2, chair2: 0.35 * map.terrain.relief * 2.6, chair4: 0.35 * map.terrain.relief * 2.8, chair6: 0.35 * map.terrain.relief * 3.1, gondola: 0.35 * map.terrain.relief * 3.6 };
   console.log(`\n--- payback @ ${map.id} (usage of season ${ref.s}: ${visDay.toFixed(0)} visitors/day, ${ticket.toFixed(0)} € ticket + ${extrasPerVisitor.toFixed(0)} € extras per visitor) ---`);
   console.log('type'.padEnd(18) + 'cost'.padStart(9) + '  net/day'.padStart(10) + '  payback(days)'.padStart(15) + '  (seasons)');
-  const row = (name, cost, net) => console.log(name.padEnd(18) + fmt(cost).padStart(9) + fmt(net).padStart(10) + (net > 0 ? (cost / net).toFixed(0) : 'never').padStart(15) + (net > 0 ? ('  ' + (cost / net / 30).toFixed(1)) : ''));
+  const row = (name, cost, net) => console.log(name.padEnd(18) + fmt(cost).padStart(9) + fmt(net).padStart(10) + (net > 0 ? (cost / net).toFixed(0) : 'never').padStart(15) + (net > 0 ? ('  ' + (cost / net / B.TIME.SEASON_WEEKS).toFixed(1)) : ''));
   for (const t of B.LIFT_ORDER) {
     const len = Math.max(B.LIFTS[t].minLen, Math.min(B.LIFTS[t].maxLen, typicalLen[t]));
     const cost = liftCost(map, t, len);
@@ -744,21 +744,21 @@ function targetsCheck(allRuns) {
     const st = []; for (let i = 0; i < RUNS; i++) st.push(runMap(pb, 500 + i, 4, 1).seasons[0]);
     const vis = avg(st.map((x) => x.st.visitors / x.st.days)), inv = avg(st.map((x) => x.invest)), net = avg(st.map((x) => x.net));
     console.log(`${ok(inv >= 60e3 && inv <= 100e3)} Petit Bois S1 invested ~80k: ${fmt(inv)}`);
-    console.log(`${ok(vis >= 60 && vis <= 115)} Petit Bois S1 visitors/day 60-110: ${vis.toFixed(0)}`);
-    console.log(`${ok(net >= 35e3 && net <= 90e3)} Petit Bois S1 season profit 40-80k (starter build only): ${fmt(net)}`);
+    console.log(`${ok(vis >= 60 && vis <= 115)} Petit Bois S1 visitors/week 60-110: ${vis.toFixed(0)}`);
+    console.log(`${ok(net >= 23e3 && net <= 60e3)} Petit Bois S1 season profit 27-53k (starter build only): ${fmt(net)}`);
     const full = allRuns.petitbois;
     if (full) {
-      const reach2 = full.filter((r) => r.seasons[1].stars >= 2).length / full.length;
-      console.log(`${ok(reach2 >= 0.75)} Petit Bois ★2 reached by end of season 2 in ${(reach2 * 100).toFixed(0)}% of runs`);
+      const reach2 = full.filter((r) => r.seasons[2].stars >= 2).length / full.length;
+      console.log(`${ok(reach2 >= 0.75)} Petit Bois ★2 reached by end of season 3 in ${(reach2 * 100).toFixed(0)}% of runs`);
     }
   }
   if (allRuns.valmeleze) {
     const rs = allRuns.valmeleze;
-    const m = (f) => avg(rs.flatMap((r) => [2, 3].map((i) => f(r.seasons[i]))));
+    const m = (f) => avg(rs.flatMap((r) => [3, 4, 5].map((i) => f(r.seasons[i]))));
     const vis = m((x) => x.st.visitors / x.st.days), rev = m((x) => (x.st.ticket + x.st.food + x.st.rental + x.st.school + x.st.lodging) / x.st.days), cost = m((x) => (x.st.upLift + x.st.upB + x.st.groom + x.st.interest) / x.st.days);
-    console.log(`${ok(vis >= 400 && vis <= 600)} Val Meleze S3-4 visitors/day ~500: ${vis.toFixed(0)}`);
-    console.log(`${ok(rev >= 20e3 && rev <= 32e3)} Val Meleze S3-4 revenue/day ~25k: ${fmt(rev)}`);
-    console.log(`${ok(cost >= 7e3 && cost <= 13e3)} Val Meleze S3-4 costs/day ~10k: ${fmt(cost)}`);
+    console.log(`${ok(vis >= 400 && vis <= 600)} Val Meleze S4-6 visitors/week ~500: ${vis.toFixed(0)}`);
+    console.log(`${ok(rev >= 20e3 && rev <= 32e3)} Val Meleze S4-6 revenue/week ~25k: ${fmt(rev)}`);
+    console.log(`${ok(cost >= 7e3 && cost <= 13e3)} Val Meleze S4-6 costs/week ~10k: ${fmt(cost)}`);
   }
   for (const id in allRuns) {
     const rs = allRuns[id];
@@ -790,7 +790,7 @@ function eventsReport() {
       CUR_EV_MODE = null;
       const nets = []; for (let s = 0; s < nS; s++) nets.push(fmt(avg(runs.map((r) => r.seasons[s].net))).padStart(7));
       const last = runs.map((r) => r.seasons[nS - 1]);
-      const evd = avg(runs.map((r) => r.S.evDays)) / (nS * B.TIME.SEASON_DAYS);
+      const evd = avg(runs.map((r) => r.S.evDays)) / (nS * B.TIME.SEASON_WEEKS);
       console.log(`${mode.padEnd(8)} | ${nets.join(' ')} | ${fmt(avg(runs.map((r) => r.S.money))).padStart(9)} | ${avg(last.map((x) => x.rep)).toFixed(0).padStart(3)} | ${avg(last.map((x) => x.stars)).toFixed(1)} | ${(evd * 100).toFixed(0)} %`);
       per[mode] = runs;
     }

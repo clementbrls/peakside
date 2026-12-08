@@ -170,7 +170,7 @@ export class FinancePanel {
   }
 
   _chart(force) {
-    const hist = this.game.state.stats.history.slice(-30);
+    const hist = this.game.state.stats.history.slice(-balance.TIME.SEASON_WEEKS);
     if (!force && hist.length === this._histLen) return;
     this._histLen = hist.length;
     const labels = hist.map((h) => t('panel.dayShort', { day: h.day }));

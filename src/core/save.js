@@ -6,7 +6,7 @@
 import { getMap } from '../config/maps.js';
 import { emptyDayStats, dayLiftStats } from './state.js';
 import { getLang, setLang, LANGS } from './i18n.js';
-import { WEATHER } from '../config/balance.js';
+import { WEATHER, TIME } from '../config/balance.js';
 import { bandsFromVillage } from '../sim/snow.js';
 
 const PREFIX = 'peakside.save.';
@@ -74,6 +74,7 @@ export function migrateState(state) {
   if (!s.events || typeof s.events !== 'object') s.events = { seed: 0, next: null, active: null, recent: [] };
   else if (!Array.isArray(s.events.recent)) s.events.recent = [];
   if (s.stats.today.events != null && !Array.isArray(s.stats.today.events)) delete s.stats.today.events;
+  migrateWeeks(s);
   migrateSnow(s);
   s.stars = s.stars | 0;
   if (typeof s.reputation !== 'number') s.reputation = 40;
@@ -84,6 +85,19 @@ export function migrateState(state) {
   }
   s.version = v;
   return s;
+}
+
+/**
+ * Weekly cycle: saves made before it counted 30 DAYS per season; a round is now a week (TIME.SEASON_WEEKS per season).
+ * Map the day onto the same point of the season, and forget the absolute-day counters (event repeats, investor gap).
+ */
+function migrateWeeks(s) {
+  const t = s.time;
+  if (t.weeks) return;
+  t.weeks = true;
+  t.day = Math.max(1, Math.min(TIME.SEASON_WEEKS, Math.ceil(((t.day | 0) || 1) * TIME.SEASON_WEEKS / 30)));
+  if (s.events) { s.events.recent = []; s.events.next = null; }
+  if (s.investors && typeof s.investors === 'object') s.investors.lastDay = -999;
 }
 
 /**

@@ -3,26 +3,37 @@
 // Units: distances in meters, time in SIM SECONDS at speed x1 unless stated, money in €.
 
 export const TIME = {
-  DAY_SECONDS: 240,          // real seconds for one full day at x1 (07:30 -> 18:00)
+  // One played round (the 07:30 -> 18:00 clock, then the night and its report) is ONE WEEK of the season: the day on
+  // screen is the typical day of that week. state.time.day is the week number (1..SEASON_WEEKS; the field kept its old
+  // name for the saves). Every "per day / per night / *_DAYS" amount in this file is per round = per week.
+  DAY_SECONDS: 240,          // real seconds for one round at x1 (07:30 -> 18:00)
   DAY_START_MIN: 7 * 60 + 30, // clock minutes at day start
   DAY_END_MIN: 18 * 60,       // clock minutes at day end -> night
   LIFTS_OPEN_MIN: 8 * 60 + 30,
   LAST_RIDE_MIN: 16 * 60 + 30, // lifts stop boarding
   ARRIVAL_START_MIN: 8 * 60,
   ARRIVAL_END_MIN: 13 * 60,    // arrivals spread, ~70% before 11:00
-  NIGHT_SECONDS: 4,            // short night animation before the day report
+  NIGHT_SECONDS: 4,            // short night animation before the week report
   SPEEDS: [0, 1, 2, 4],        // pause, x1, x2, x4
-  SEASON_DAYS: 30,
-  FIRST_WEEKDAY: 5,            // day 1 is Saturday (0 = Monday)
+  SEASON_WEEKS: 20,            // early December -> late April
+  SEASON_START: { month: 11, day: 6 }, // week 1 starts on 6 December (month 0-based; labels only)
 };
 // game minutes per real second at x1 = (DAY_END_MIN - DAY_START_MIN) / DAY_SECONDS = 2.625
 
+// Attendance along the season, one factor per week (mean ~1.2, as the old weekday x holiday calendar): quiet opening,
+// Christmas / New Year rush, quiet January, February holidays (the French zones overlap: 4 busy weeks), a fine March,
+// Easter holidays, last week. `periods` only name the holidays for the HUD and the report.
 export const CALENDAR = {
-  weekdayFactor: [0.85, 0.8, 0.95, 0.85, 0.95, 1.3, 1.25], // Mon..Sun
+  weekFactor: [
+    0.85, 1.0, 1.65, 1.75, 0.95, 0.9, 0.9, 0.95, 1.05, // 6 Dec .. 6 Feb
+    1.55, 1.85, 1.85, 1.55, 1.15, 1.05, 1.0, 0.95,     // 7 Feb .. 3 Apr
+    1.25, 1.15, 0.75,                                  // 4 Apr .. 24 Apr
+  ],
   periods: [
-    { id: 'christmas', from: 6, to: 11, factor: 1.5 },
-    { id: 'winterBreak', from: 18, to: 24, factor: 1.6 },
-    { id: 'lateSeason', from: 27, to: 30, factor: 0.8 },
+    { id: 'christmas', from: 3, to: 4 },
+    { id: 'winterBreak', from: 10, to: 13 },
+    { id: 'easter', from: 18, to: 19 },
+    { id: 'lateSeason', from: 20, to: 20 },
   ],
 };
 
@@ -45,13 +56,13 @@ export const PISTE = {
   SNOWMAKING_COST_PER_M: 40,     // one-time install
   GROOM_COST_PER_M2: 0.015,      // per night, if grooming is enabled
   SNOWMAKING_RUN_COST_PER_M2: 0.012, // per night when it runs
-  SNOWMAKING_CM_PER_NIGHT: 6,    // machine snow added per night (uniform layer: it lifts the piste BOTTOM first)
+  SNOWMAKING_CM_PER_NIGHT: 9,    // machine snow added per week (uniform layer: it lifts the piste BOTTOM first)
   SNOWMAKING_MAX_TEMP: -3,       // runs only when the night temperature at the piste bottom is <= this
   SNOWMAKING_TARGET_CM: 80,      // stops when the depth at the piste bottom reaches this
   PACKED_MELT_SAVE: 0.25,        // groomed (packed) piste snow melts this much slower than the snow around it
   MAX_EXTRA_CM: 150,             // cap of the resort-made layer (machine snow + packing) on a piste
   QUALITY_LOSS_PER_PASS: 0.002,  // scaled by 20 / width
-  QUALITY_LOSS_UNGROOMED_NIGHT: 0.1,
+  QUALITY_LOSS_UNGROOMED_NIGHT: 0.15, // per week
   FRESH_SNOW_RESET_CM: 10,       // >= this much fresh snow resets quality to 1
   CLOSE_BELOW_CM: 15,            // piste auto-closes
   POOR_BELOW_CM: 35,             // quality capped at 0.5
@@ -293,8 +304,8 @@ export const LODGING = {
 // External investors build lodging on their own when the resort is attractive (src/sim/investors.js).
 // Evaluated every night; the player pays nothing and cannot demolish those buildings.
 export const INVESTORS = {
-  GRACE_DAYS: 5,           // never during the first days of the very first season
-  MIN_GAP_DAYS: 3,         // at most one new building per this many days
+  GRACE_DAYS: 5,           // never during the first weeks of the very first season
+  MIN_GAP_DAYS: 3,         // at most one new building per this many weeks
   CHANCE: 0.2,             // per night when eligible and demand is high (or no lodging yet)
   CHANCE_LOW: 0.06,        // per night when eligible but the existing beds are not full
   OCC_HIGH: 0.4,           // last occupancy considered "high demand"
@@ -316,7 +327,7 @@ export const PRICES = {
 
 export const REPUTATION = {
   START: 40,
-  LERP: 0.12,                // R += (avgMood - R) * LERP each day
+  LERP: 0.12,                // R += (avgMood - R) * LERP each week
   STARS_FROM_MISSIONS: true, // stars require map thresholds (see maps.js)
 };
 
@@ -324,13 +335,13 @@ export const LOANS = {
   AMOUNTS: [50000, 150000, 400000, 1000000],
   MAX_DEBT_BASE: 100000, MAX_DEBT_PER_STAR: 180000,
   FLAT_INTEREST: 0.10,       // total repaid = principal * 1.10
-  DURATION_DAYS: 45,
-  OVERDRAFT_DAILY_RATE: 0.02, // on negative balance at night
+  DURATION_DAYS: 45,         // weeks
+  OVERDRAFT_DAILY_RATE: 0.02, // per week, on a negative balance at night
 };
 
 export const WEATHER = {
   STATES: ['sunny', 'cloudy', 'snow', 'storm'],
-  // Markov transition matrix rows = today, cols = tomorrow
+  // Markov transition matrix rows = this week, cols = next week
   TRANSITIONS: [
     [0.55, 0.3, 0.12, 0.03],
     [0.3, 0.35, 0.28, 0.07],
@@ -338,23 +349,24 @@ export const WEATHER = {
     [0.3, 0.3, 0.35, 0.05],
   ],
   // Snow by altitude (src/sim/snow.js): natural snow is a profile of depths every SNOW_BAND_M meters (band 0 = village).
-  SNOWFALL_CM: { snow: [12, 28], storm: [28, 50] }, // fresh snow at the village (y = 0), announced as "powder"...
+  // Snow amounts are per week (the season was 30 days of 1x these, it is now 20 weeks of 1.5x: same season totals)
+  SNOWFALL_CM: { snow: [18, 42], storm: [42, 75] }, // fresh snow of the week at the village (y = 0), announced as "powder"...
   OROGRAPHIC_PER_100M: 0.15,   // ... x (1 + this * y / 100) up high (orographic effect)
   FRESH_PACK_RATIO: 0.55,      // fresh powder settles: share of the fallen depth that stays in the snowpack
-  START_DEPTH_CM: 40,          // natural snow at the village on day 1 of a season...
+  START_DEPTH_CM: 40,          // natural snow at the village in week 1 of a season...
   START_DEPTH_PER_100M: 22,    // ... + this per 100 m of altitude (thin at the village, deep up high)
   // base temperature (°C at village altitude) along season progress t in [0,1]: mild start, cold heart of winter,
-  // spring thaw over the last week (the village area goes thin or bare, the summits stay white)
+  // spring thaw over the last weeks (the village area goes thin or bare, the summits stay white)
   tempBase: (t) => -1 - 6 * Math.sin(Math.PI * t) + 9 * t * t,
-  TEMP_NOISE: 3.4,             // daily random part (± °C), added to a persistent anomaly...
-  TEMP_PERSIST: 0.6,           // ... that keeps this share of yesterday's: multi-day warm / cold spells
-  TEMP_WEATHER: { sunny: 1, cloudy: 0, snow: -1.5, storm: -3 }, // offset of the day's temperature by weather
+  TEMP_NOISE: 3.4,             // weekly random part (± °C), added to a persistent anomaly...
+  TEMP_PERSIST: 0.45,          // ... that keeps this share of last week's: warm / cold spells of a week or two
+  TEMP_WEATHER: { sunny: 1, cloudy: 0, snow: -1.5, storm: -3 }, // offset of the week's temperature by weather
   LAPSE_PER_100M: -0.8,        // (a bit stronger than real air: the snowline must show even on small maps)
-  MELT_CM_PER_DEGREE: 2,       // per day and °C above 0 at the altitude...
+  MELT_CM_PER_DEGREE: 3,       // per week and °C above 0 at the altitude...
   MELT_WEATHER: { sunny: 1.3, cloudy: 1, snow: 0.6, storm: 0.5 }, // ... x this (spring sun melts faster)
   RAIN_FROM_C: 0.5, RAIN_FULL_C: 2.5, // precipitation turns from snow to rain between these temperatures
-  RAIN_MELT_CM: 3,             // rain on snow: extra melt (cm) on a full rain day
-  SETTLE_ABOVE_CM: 40, SETTLE_PER_DAY: 0.05, // deep snowpack settles (share of the depth above SETTLE_ABOVE_CM)
+  RAIN_MELT_CM: 4.5,           // rain on snow: extra melt (cm) in a full rain week
+  SETTLE_ABOVE_CM: 40, SETTLE_PER_DAY: 0.075, // per week: deep snowpack settles (share of the depth above SETTLE_ABOVE_CM)
   MAX_DEPTH_CM: 300,
   SNOW_BAND_M: 25,             // altitude step of the snow profile (m)
   // Exposure (src/sim/snow.js aspectShift): a shady north face keeps its snow like a slope ASPECT_NORTH_M higher, a sunny
@@ -381,7 +393,7 @@ export const WEATHER = {
     PYRENEES_OFFSET_M: -120,   // Pyrenees: a bit warmer / drier at equal altitude (climate altitude = real - 120 m)
   },
   MACHINE_MELT_FACTOR: 0.6,    // machine snow (denser) melts slower once the natural snow under it is gone
-  FORECAST_DAYS: 3,
+  FORECAST_DAYS: 3,            // weeks
   VILLAGE_ALTITUDE: 1200,  // displayed altitude of terrain y=0 on the hand-made maps (real-terrain maps: map.altBase; src/world/altitude.js)
 };
 
@@ -420,8 +432,8 @@ export const QUALITY_PRESETS = {
   high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
 };
 
-// F4 — daily events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per day, rolled at night for the
-// next day and announced right away (night report + event card). Money amounts are SHARES of the reference day revenue
+// F4 — weekly events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per week, rolled at night for the
+// next week and announced right away (night report + event card). Money amounts are SHARES of the reference day revenue
 // R = mean revenue (grants excluded) of the last REF_DAYS days, so the same numbers work on every map.
 // `rep` values are reputation points (0..100 scale; the nightly reputation update keeps ~88 % of them).
 // Ignoring an event (no answer) always costs little: unanswered choices are declined at their deadline.
@@ -441,12 +453,12 @@ export const EVENTS = {
     journalist: { weight: 1.0, minDay: 4, goalAbove: 3, goalMin: 55, goalMax: 75, repWin: 3, repLose: -1.5 },
     // choice: close a red/black piste for the day -> spectators + sponsor + rep
     slalom: { weight: 0.9, stars: 1, minDiff: 2, extraShare: 0.1, extraMin: 3, extraMax: 80, reward: 0.06, rep: 2 },
-    // weekend only. choice: pay the stage (cost) -> big effect; otherwise a small village party
-    festival: { weight: 1.0, weekdays: [5, 6], cost: 0.06, accept: { share: 0.15, food: 1.3 }, decline: { share: 0.02, food: 1.05 } },
+    // choice: pay the stage (cost) -> big effect; otherwise a small village party
+    festival: { weight: 0.8, cost: 0.06, accept: { share: 0.15, food: 1.3 }, decline: { share: 0.02, food: 1.05 } },
     // very cold day: fewer visitors, hot drinks sell more, no melt (snowmaking runs)
-    coldSnap: { weight: 0.8, maxDay: 26, temp: -13, demand: 0.88, food: 1.3 },
+    coldSnap: { weight: 0.8, maxDay: 17, temp: -13, demand: 0.88, food: 1.3 },
     // warm day (melts at night). choice: protective grooming (cost) saves protectCm on every piste
-    thaw: { weight: 0.7, minDay: 6, maxDay: 26, maxDepth: 110, temp: 4, demand: 0.95, cost: 0.05, protectCm: 6, decideBy: 16 * 60 + 30 },
+    thaw: { weight: 0.7, minDay: 4, maxDay: 17, maxDepth: 110, temp: 4, demand: 0.95, cost: 0.05, protectCm: 6, decideBy: 16 * 60 + 30 },
     // a lift breaks down. choice: repair (cost = upkeep x days, clamped) or leave it closed for the day
     breakdown: { weight: 0.8, minDay: 3, minLifts: 2, repairUpkeepDays: 3, repairMax: 0.12, repairMin: 250, decideBy: 16 * 60 + 30 },
     // mini-goal: have an open, connected piste colour / lift type during the day -> reward + rep (missing = harder, more)

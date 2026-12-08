@@ -353,7 +353,7 @@ function timeSection(c) {
     node,
     tick() {
       const tm = s.time;
-      info.set(`S${tm.season} J${tm.day} · ${tm.phase === 'day' ? fmtHM(tm.minutes) : tm.phase} · ${t('ui.dow.' + game.clock.dayOfWeek())}`);
+      info.set(`S${tm.season} ${t('panel.dayShort', { day: tm.day })} · ${tm.phase === 'day' ? fmtHM(tm.minutes) : tm.phase}`);
       speedSeg.setValue(String(tools.effectiveSpeed()));
       if (!hour.dragging && tm.phase === 'day') hour.set(Math.round(tm.minutes / 5) * 5);
       const tb = tools.turbo;

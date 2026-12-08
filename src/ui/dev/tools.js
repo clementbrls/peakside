@@ -184,7 +184,7 @@ export class DevTools {
   /** runs to the end of the season; closes the season report and starts the next season */
   nextSeason() {
     const g = this.game, sim = g.simulation;
-    this.skipDays(TIME.SEASON_DAYS + 2);
+    this.skipDays(TIME.SEASON_WEEKS + 2);
     if (this.s.time.phase !== 'offseason') return false;
     try { g.ui?.report?.current?.close?.(); } catch (e) { /* the modal may already be gone */ }
     return !!sim.startNextSeason();
@@ -612,7 +612,7 @@ export class DevTools {
       if (!spot) continue;
       const id = g.buildings.create(ty, spot.x, spot.z, spot.rot, { investor: true });
       if (id == null) continue;
-      (this.s.investors || (this.s.investors = { lastDay: -999 })).lastDay = (this.s.time.season - 1) * TIME.SEASON_DAYS + this.s.time.day;
+      (this.s.investors || (this.s.investors = { lastDay: -999 })).lastDay = (this.s.time.season - 1) * TIME.SEASON_WEEKS + this.s.time.day;
       return inv._announce(id, ty, counts, g.economy._demand);
     }
     return { error: 'noSpot' };
@@ -712,7 +712,7 @@ export class DevTools {
     try { const c = g.dailyEvents?.current?.(); ev = c ? { id: c.id, day: c.day, active: g.dailyEvents.data.active === c } : null; } catch (e) { ev = null; }
     const out = {
       v: 1, map: s.mapId, seed: s.mapSeed ?? null, site: s.mapSite ?? null, sandbox: !!s.sandbox,
-      time: { season: tm.season, day: tm.day, minutes: Math.round(tm.minutes), phase: tm.phase, dow: g.clock.dayOfWeek(), period: g.clock.period() },
+      time: { season: tm.season, day: tm.day, minutes: Math.round(tm.minutes), phase: tm.phase, period: g.clock.period() },
       money: Math.round(s.money), stars: s.stars, reputation: r1(s.reputation), prices: s.prices,
       visitors: { today: today.visitors, present: g.skiers.presentCount(), best: s.stats.bestDayVisitors, agents: g.skiers.active },
       mood,

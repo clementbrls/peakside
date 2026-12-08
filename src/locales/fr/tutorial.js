@@ -10,7 +10,7 @@ export default {
   'tutorial.card.maxStars': 'Station 5 étoiles : légendaire !',
   'tutorial.gauge.rep': 'Réputation',
   'tutorial.gauge.km': 'Km de pistes',
-  'tutorial.gauge.visitors': 'Meilleure journée',
+  'tutorial.gauge.visitors': 'Meilleure semaine',
 
   'tutorial.showMe': 'Montre-moi',
   'tutorial.hide': 'Masquer',
@@ -33,7 +33,7 @@ export default {
 
   'tutorial.tip.paused': 'Le temps est en pause : appuyez sur ▶ en haut de l\'écran.',
   'tutorial.tip.noNetwork': 'Aucune piste ne fonctionne encore : il faut une piste reliée au village.',
-  'tutorial.tip.afternoon': 'Les skieurs arrivent le matin : ils viendront demain dès 8 h.',
+  'tutorial.tip.afternoon': 'Les skieurs arrivent le matin : ils viendront la semaine prochaine dès 8 h.',
   'tutorial.tip.waiting': 'Les premiers skieurs arrivent : regardez le village !',
   'tutorial.tip.locked': 'Débloqué à {n} ★ : remplissez les jauges de la prochaine étoile ci-dessous.',
   'tutorial.tip.noSpot': 'Pas d\'emplacement évident ici : essayez l\'outil vous-même.',

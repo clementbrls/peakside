@@ -9,7 +9,7 @@ const ORDER = ['chalet', 'hotel', 'palace'];
 const NAME_COUNT = 4;                       // investor.name.<type>.0..3 in the locales
 const ACCESS = BUILDING_ACCESS_RADIUS - 3;  // a lodging must be near a graph node to be connected
 
-function absDay(time) { return ((time.season || 1) - 1) * TIME.SEASON_DAYS + (time.day || 1); }
+function absDay(time) { return ((time.season || 1) - 1) * TIME.SEASON_WEEKS + (time.day || 1); }
 
 export class Investors {
   /** @param {object} game shared runtime context */

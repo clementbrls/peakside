@@ -1,5 +1,8 @@
-// Game clock: time of day, speed, day/night phases. Drives state.time.
-import { TIME, CALENDAR } from '../config/balance.js';
+// Game clock: time of day, speed, day/night phases. Drives state.time (state.time.day = week of the season).
+import * as balance from '../config/balance.js';
+import { periodAt, calendarFactor, weekDates } from '../sim/demand.js';
+
+const { TIME } = balance;
 
 export const MINUTES_PER_SECOND = (TIME.DAY_END_MIN - TIME.DAY_START_MIN) / TIME.DAY_SECONDS; // 2.625
 
@@ -40,25 +43,14 @@ export class Clock {
     return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   }
 
-  /** 0 = Monday ... 6 = Sunday */
-  dayOfWeek() {
-    return (TIME.FIRST_WEEKDAY + this.time.day - 1) % 7;
-  }
+  /** calendar period id of the current week, or null */
+  period() { return periodAt(this.time.day, balance); }
 
-  /** calendar period id for the current day, or null */
-  period() {
-    const d = this.time.day;
-    for (const p of CALENDAR.periods) if (d >= p.from && d <= p.to) return p.id;
-    return null;
-  }
+  /** attendance factor of the current week (holidays...) */
+  calendarFactor() { return calendarFactor(this.time.day, balance); }
 
-  /** combined weekday x holiday attendance factor */
-  calendarFactor() {
-    const d = this.time.day;
-    let f = CALENDAR.weekdayFactor[this.dayOfWeek()];
-    for (const p of CALENDAR.periods) if (d >= p.from && d <= p.to) f *= p.factor;
-    return f;
-  }
+  /** dates of the current week {d1, m1, d2, m2} (months 0-based) */
+  weekDates() { return weekDates(this.time.day, balance); }
 
   liftsOpen() {
     const t = this.time;

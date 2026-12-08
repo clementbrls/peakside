@@ -1,14 +1,14 @@
-// Daily events (F4) — src/sim/events.js, src/ui/eventCard.js
+// Weekly events (F4) — src/sim/events.js, src/ui/eventCard.js
 export default {
-  'event.tag.tomorrow': 'Tomorrow',
-  'event.tag.today': 'Today',
+  'event.tag.tomorrow': 'Next week',
+  'event.tag.today': 'This week',
   'event.decideBy': 'Answer before {time}',
   'event.minimize': 'Minimise',
   'event.expand': 'Show the event',
   'event.btn.decline': 'No thanks',
   'event.status.declined': 'Offer declined',
-  'event.toast.announce': 'Tomorrow: {title}',
-  'event.toast.start': 'Today: {title}',
+  'event.toast.announce': 'Next week: {title}',
+  'event.toast.start': 'This week: {title}',
   'event.toast.autoDecline': '{title}: no answer, offer declined',
   'event.goal.mood': 'Average mood: {cur} / {target}',
   'event.goal.clubMood': 'Club mood: {cur} / {target}',
@@ -17,8 +17,8 @@ export default {
   'event.goal.yes': 'yes ✓',
   'event.goal.no': 'not yet',
   'event.goal.waiting': 'Waiting for the first skiers…',
-  'event.report.title': 'Event of the day',
-  'event.report.next': 'Tomorrow',
+  'event.report.title': 'Event of the week',
+  'event.report.next': 'Next week',
   'event.color.1': 'blue', 'event.color.2': 'red', 'event.color.3': 'black',
 
   // --- beginners' club
@@ -39,7 +39,7 @@ export default {
 
   // --- slalom
   'event.slalom.title': 'Slalom race',
-  'event.slalom.text': 'The local club wants a race on a red or black piste, closed to the public for the day: {n} spectators, a sponsor ({reward}) and +{rep} reputation.',
+  'event.slalom.text': 'The local club wants a race on a red or black piste, closed to the public for the week: {n} spectators, a sponsor ({reward}) and +{rep} reputation.',
   'event.slalom.btn': 'On “{name}”',
   'event.slalom.status': 'Race on “{name}” (closed to the public)',
   'event.slalom.win': 'Great slalom race on “{name}”: {money} from the sponsor and +{rep} reputation!',
@@ -48,7 +48,7 @@ export default {
 
   // --- festival
   'event.festival.title': 'Village festival',
-  'event.festival.text': 'A music festival livens up the village this weekend. Main stage ({cost}): +{nA} visitors and food +{foodA} %. Otherwise, a small party: +{nD} visitors.',
+  'event.festival.text': 'A music festival livens up the village this week. Main stage ({cost}): +{nA} visitors and food +{foodA} %. Otherwise, a small party: +{nD} visitors.',
   'event.festival.btnYes': 'Fund the stage ({cost})',
   'event.festival.btnNo': 'Small party',
   'event.festival.statusYes': 'Main stage: +{nA} visitors, food +{foodA} %',
@@ -67,32 +67,32 @@ export default {
 
   // --- thaw
   'event.thaw.title': 'Thaw',
-  'event.thaw.text': 'Mild weather ahead ({temp} °C): the snow will melt tonight (≈ {melt} cm in the village). Protective grooming ({cost}) saves {cm} cm on every piste.',
+  'event.thaw.text': 'Mild weather ahead ({temp} °C): the snow will melt this week (≈ {melt} cm in the village). Protective grooming ({cost}) saves {cm} cm on every piste.',
   'event.thaw.hint': 'Snowmaking also helps the low pistes.',
   'event.thaw.btnYes': 'Protect the snow ({cost})',
   'event.thaw.btnNo': 'Never mind',
-  'event.thaw.statusYes': 'Protective grooming planned tonight (+{cm} cm)',
+  'event.thaw.statusYes': 'Protective grooming planned this week (+{cm} cm)',
   'event.thaw.statusNo': 'No protection: the snow will melt',
   'event.thaw.resYes': 'Thaw: protective grooming saved {cm} cm of snow on every piste.',
-  'event.thaw.resNo': 'Thaw: the snow melted tonight.',
+  'event.thaw.resNo': 'Thaw: the snow melted this week.',
 
   // --- breakdown
   'event.breakdown.title': 'Lift breakdown',
-  'event.breakdown.text': 'The mechanic spotted a worn part on “{name}”. Repair it ({cost}) or leave it closed for the day?',
+  'event.breakdown.text': 'The mechanic spotted a worn part on “{name}”. Repair it ({cost}) or leave it closed for the week?',
   'event.breakdown.hint': 'Reopening the lift by hand counts as repairing it.',
   'event.breakdown.btnYes': 'Repair ({cost})',
   'event.breakdown.btnNo': 'Leave it closed',
   'event.breakdown.statusOk': '“{name}” is repaired',
-  'event.breakdown.statusClosed': '“{name}” is closed for the day',
+  'event.breakdown.statusClosed': '“{name}” is closed for the week',
   'event.breakdown.toastRepaired': '“{name}” is repaired and reopens!',
-  'event.breakdown.resOk': 'Breakdown avoided: “{name}” ran all day.',
-  'event.breakdown.resClosed': '“{name}” was repaired during the day and reopens tomorrow.',
+  'event.breakdown.resOk': 'Breakdown avoided: “{name}” ran all week.',
+  'event.breakdown.resClosed': '“{name}” was repaired and reopens next week.',
   'event.breakdown.resNone': 'False alarm for “{name}”.',
 
   // --- celebrity
   'event.celebrity.title': 'Celebrity visit',
   'event.celebrity.text': '{who} is coming to ski and dreams of {what}. Reward: {reward} and +{rep} reputation.',
-  'event.celebrity.hint': 'It must be open and connected to the village during the day.',
+  'event.celebrity.hint': 'It must be open and connected to the village during the week.',
   'event.celebrity.whatPiste': 'an open {color} piste',
   'event.celebrity.whatLift': 'riding a {type}',
   'event.celebrity.who.0': 'Champion Lea Montblanc',
