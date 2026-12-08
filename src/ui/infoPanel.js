@@ -289,11 +289,11 @@ function pisteView(g, id) {
         const txt = st ? st.text : '';
         if (node.textContent !== txt) node.textContent = txt;
         node.className = `pc-line pc-${st ? st.level : 'ok'}`;
-        node.hidden = !st;
+        node.hidden = !st || st.level === 'ok';   // only the problems are listed
       };
       setLine(connStart, c.start); setLine(connEnd, c.end);
-      connState.hidden = !c.ok;
-      if (c.ok && connState.textContent !== t('panel.piste.linked')) connState.textContent = t('panel.piste.linked');
+      connState.hidden = true;   // "Linked ✓" is implied when nothing is listed
+      conn.hidden = connStart.hidden && connEnd.hidden;
       let key = 'open', cls = 'good';
       if (p.autoClosed) { key = 'autoClosed'; cls = 'bad'; }
       else if (p.open === false) { key = 'closed'; cls = 'warn'; }

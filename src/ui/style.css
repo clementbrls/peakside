@@ -629,6 +629,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .pc-tag.pc-warn { background: #e08a1e; }
 .pc-tag.pc-bad { background: #d94c4a; }
 .pc-links { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
+.pc-links[hidden], .pc-links > [hidden] { display: none; }
 .pc-links .pc-line.pc-ok { color: var(--good); }
 .pc-links .pc-line.pc-warn { color: #c07514; }
 .pc-links .pc-line.pc-bad { color: var(--bad); }
