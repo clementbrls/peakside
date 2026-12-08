@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
@@ -688,7 +688,7 @@ function buildingView(g, id) {
         const occ = g.economy?._demand?.occupancy;
         kBeds.set(String(def.beds));
         kNight.set(typeof occ === 'number' ? fmtPct(occ) : '—');
-        const tax = LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (g.state.stars || 0));
+        const tax = LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (g.state.stars || 0)) * TIME.WEEK_MONEY;
         kNightRev.set(typeof occ === 'number' ? fmtMoney(Math.round(def.beds * occ * tax)) : '—');
       }
       const connected = g.graph?.isConnected?.('building', id);

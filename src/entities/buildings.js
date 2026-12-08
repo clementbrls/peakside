@@ -2,7 +2,7 @@
 // services summary for demand, per-day stats. Contract: docs/ARCHITECTURE.md "Buildings".
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
-import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL } from '../config/balance.js';
+import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL, TIME } from '../config/balance.js';
 import { realAlt } from '../world/altitude.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
@@ -202,6 +202,7 @@ export class BuildingSystem {
   /** stats helper for the skier agent (it calls economy.earn itself) */
   recordSale(id, amount) {
     const r = this._recs.get(id);
+    amount *= TIME.WEEK_MONEY; // booked like economy.earn (the week's sales)
     if (r) {
       r.revenueToday += amount;
       // F2 juice: floating "+12 €" above the building (aggregated by ui/fx.js)

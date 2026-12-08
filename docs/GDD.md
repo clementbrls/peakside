@@ -9,7 +9,7 @@ Tous les chiffres sont dans `src/config/balance.js` et `src/config/maps.js` (ne 
 
 1. **Construire** (à tout moment, même en pause, construction instantanée) : pistes, remontées, bâtiments, hébergements, décorations.
 2. **Semaine** — un tour de jeu = une semaine de la saison ; on regarde sa **journée type** (~4 min à x1, 07:30 → 18:00) : les skieurs arrivent à l'Accueil (8:00–13:00), achètent leur forfait, louent du matériel, prennent un cours, enchaînent remontées et pistes selon leur niveau, mangent/boivent, puis repartent fatigués. Remontées ouvertes 8:30, dernier départ 16:30.
-3. **Nuit** (court fondu, fin de la semaine) : damage, neige de culture, météo de la semaine écoulée, entretien payé, mensualités de prêt, réputation mise à jour, **rapport de la semaine** (recettes/dépenses détaillées, satisfaction, top plaintes et compliments, météo des 3 prochaines semaines), sauvegarde auto. Tous les montants « par jour / par nuit » du code sont par tour, donc par semaine.
+3. **Nuit** (court fondu, fin de la semaine) : damage, neige de culture, météo de la semaine écoulée, entretien payé, mensualités de prêt, réputation mise à jour, **rapport de la semaine** (recettes/dépenses détaillées, satisfaction, top plaintes et compliments, météo des 3 prochaines semaines), sauvegarde auto. Tous les montants « par jour / par nuit » du code sont par tour, donc par semaine. **Argent de la semaine** : les recettes d'exploitation (forfaits, restauration, location, cours, taxe de séjour) = ce que dépensent les skieurs de la journée affichée × `TIME.WEEK_MONEY` (1,5) ; l'entretien, le damage, la neige de culture et les pisteurs sont donnés par semaine à la même échelle ; les prix de construction ne changent pas. Une saison de 20 semaines rapporte donc ce que rapportait l'ancienne saison de 30 jours.
 4. **Saison** = 20 semaines, du 6 décembre au 24 avril (dates affichées dans le HUD). Affluence par semaine (`CALENDAR.weekFactor`, moyenne ≈ 1,2) : ouverture calme, « Vacances de Noël » (sem. 3–4, ×1,65–1,75), janvier creux (×0,9), « Vacances d'hiver » de février (sem. 10–13, zones qui se chevauchent, jusqu'à ×1,85), mars correct, « Vacances de printemps » (Pâques, sem. 18–19, ×1,2), « Fin de saison » (sem. 20, ×0,75, plus chaud). Neige : chutes, fonte et neige de culture sont par semaine (×1,5 par rapport à l'ancien jour : mêmes totaux sur la saison). Fin de saison → bilan de saison → intersaison (jeu en pause, construction libre) → bouton « Lancer la saison N+1 » (neige réinitialisée).
 
 Vitesses : pause, x1, x2, x4. Pas de game over : si l'argent passe sous 0, découvert à 2 %/semaine et construction bloquée.
@@ -137,14 +137,14 @@ Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacit�
 **Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,12 chaque nuit.
 **Étoiles** (0–5) : seuils par carte combinant réputation, km de pistes reliées et record de visiteurs. Elles débloquent remontées/bâtiments.
 
-**Banque** : prêts 50 k / 150 k / 400 k / 1 M, plafond d'endettement 100 k + 150 k par étoile, 10 % d'intérêts fixes, remboursés en 45 jours (prélèvement nocturne), remboursement anticipé possible.
+**Banque** : prêts 50 k / 150 k / 400 k / 1 M, plafond d'endettement 100 k + 150 k par étoile, 10 % d'intérêts fixes, remboursés en 30 semaines, soit 1,5 saison (prélèvement chaque semaine), remboursement anticipé possible.
 
 **Objectifs** (missions avec primes, ×1 / ×1,5 / ×2,5 selon la carte) : première piste, première remontée, premier jour, premier café/resto, 3 couleurs, location, X visiteurs, école, télésiège, saison bénéficiaire, journée à 75 % de satisfaction, neige de culture, premier investisseur attiré, Y visiteurs, rembourser un prêt, ★2–★5. Ils servent de tutoriel doux.
 
 ### Repères d'équilibrage (à vérifier avec `tools/balance-sim.mjs`)
-- Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 60–110 visiteurs/semaine, bénéfice ≈ 27–53 k€ sur la saison (20 semaines). ★2 atteignable en saison 3.
-- Station moyenne (Val Mélèze, saisons 4–6) : ~500 visiteurs/semaine, ~25 k€ de recettes/semaine, ~10 k€ de charges/semaine.
-- Le passage jours → semaines garde le rythme par minute de jeu : une semaine rapporte ce que rapportait un jour, la saison est juste plus courte (20 tours au lieu de 30) ; `tools/balance-sim.mjs` simule 9 saisons (= les 180 tours des anciennes 6 saisons).
+- Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 60–110 visiteurs/semaine, bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
+- Station moyenne (Val Mélèze, saison 3–4) : ~500 visiteurs/semaine, ~37 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
+- Le passage jours → semaines garde la progression par saison (une semaine rapporte 1,5 ancien jour, 20 semaines ≈ 30 jours) ; à la minute de jeu, on progresse donc 1,5× plus vite qu'avant.
 - Hébergements d'investisseurs : revenus liés (taxe + forfaits/repas des clients logés) ≤ ~25 % des recettes à ★4 ; un bonus agréable, pas la source principale.
 - Un investissement « normal » doit être amorti en **1 à 3 saisons** ; (l'hôtel est offert par les investisseurs). Jamais d'argent infini trop tôt : la saison 5+ doit toujours proposer un gros objectif (TSD6, télécabine).
 

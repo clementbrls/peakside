@@ -19,7 +19,7 @@ const argv = process.argv.slice(2);
 const flag = (n) => argv.includes('--' + n);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : d; };
 const VERBOSE = flag('verbose');
-const SEASONS = +opt('seasons', 9); // 9 seasons of 20 weeks = the 180 played rounds of the old 6 x 30 days
+const SEASONS = +opt('seasons', 6);
 const RUNS = +opt('runs', 5);
 const ONLY = opt('map', null);
 const EV_MODE = (() => { const i = argv.indexOf('--events'); if (i < 0) return null; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : 'compare'; })();
@@ -559,14 +559,16 @@ function simDay(S, plan, st) {
   const budget = visitors * B.SKIER.BUDGET_MEAN * (1 + 0.1 * S.stars) * 0.9;
   const extras = food + rental + school;
   const scale = extras > budget && extras > 0 ? budget / extras : 1;
-  food *= scale; rental *= scale; school *= scale;
+  // a round is a week: operating revenue = the day's spending x WEEK_MONEY (economy.earn)
+  const WM = B.TIME.WEEK_MONEY;
+  food *= scale * WM; rental *= scale * WM; school *= scale * WM;
   const foodBase = food;
   if (E) food *= E.food;
-  const ticket = visitors * S.price;
+  const ticket = visitors * S.price * WM;
   // lodging income for the resort = tourist tax; the guests' own tickets/extras are already inside `visitors`
   const guests = closed ? 0 : d.lodgingGuests;
-  const lodging = guests * B.LODGING.TOURIST_TAX * (1 + B.LODGING.TAX_PER_STAR * S.stars);
-  const guestRev = lodging + (visitors > 0 ? guests * (S.price + (food + rental + school) / visitors) : 0);
+  const lodging = guests * B.LODGING.TOURIST_TAX * (1 + B.LODGING.TAX_PER_STAR * S.stars) * WM;
+  const guestRev = lodging + (visitors > 0 ? guests * (S.price * WM + (food + rental + school) / visitors) : 0);
   S.lastOcc = d.occupancy;
 
   // --- mood & reputation
@@ -709,8 +711,8 @@ function paybackTable(map, runs) {
   const revPerVisitor = ticket + extrasPerVisitor;
   const planGain = travelGain((PLANS[map.id] || []).filter((it) => it.k === 'lift'));
   const typicalLen = { carpet: 80, tbar: 0.35 * map.terrain.relief * 2.2, chair2: 0.35 * map.terrain.relief * 2.6, chair4: 0.35 * map.terrain.relief * 2.8, chair6: 0.35 * map.terrain.relief * 3.1, gondola: 0.35 * map.terrain.relief * 3.6 };
-  console.log(`\n--- payback @ ${map.id} (usage of season ${ref.s}: ${visDay.toFixed(0)} visitors/day, ${ticket.toFixed(0)} € ticket + ${extrasPerVisitor.toFixed(0)} € extras per visitor) ---`);
-  console.log('type'.padEnd(18) + 'cost'.padStart(9) + '  net/day'.padStart(10) + '  payback(days)'.padStart(15) + '  (seasons)');
+  console.log(`\n--- payback @ ${map.id} (usage of season ${ref.s}: ${visDay.toFixed(0)} visitors/week, ${ticket.toFixed(0)} € ticket + ${extrasPerVisitor.toFixed(0)} € extras per visitor, x WEEK_MONEY) ---`);
+  console.log('type'.padEnd(18) + 'cost'.padStart(9) + '  net/week'.padStart(10) + '  payback(weeks)'.padStart(15) + '  (seasons)');
   const row = (name, cost, net) => console.log(name.padEnd(18) + fmt(cost).padStart(9) + fmt(net).padStart(10) + (net > 0 ? (cost / net).toFixed(0) : 'never').padStart(15) + (net > 0 ? ('  ' + (cost / net / B.TIME.SEASON_WEEKS).toFixed(1)) : ''));
   for (const t of B.LIFT_ORDER) {
     const len = Math.max(B.LIFTS[t].minLen, Math.min(B.LIFTS[t].maxLen, typicalLen[t]));
@@ -745,20 +747,20 @@ function targetsCheck(allRuns) {
     const vis = avg(st.map((x) => x.st.visitors / x.st.days)), inv = avg(st.map((x) => x.invest)), net = avg(st.map((x) => x.net));
     console.log(`${ok(inv >= 60e3 && inv <= 100e3)} Petit Bois S1 invested ~80k: ${fmt(inv)}`);
     console.log(`${ok(vis >= 60 && vis <= 115)} Petit Bois S1 visitors/week 60-110: ${vis.toFixed(0)}`);
-    console.log(`${ok(net >= 23e3 && net <= 60e3)} Petit Bois S1 season profit 27-53k (starter build only): ${fmt(net)}`);
+    console.log(`${ok(net >= 35e3 && net <= 90e3)} Petit Bois S1 season profit 40-80k (starter build only): ${fmt(net)}`);
     const full = allRuns.petitbois;
     if (full) {
-      const reach2 = full.filter((r) => r.seasons[2].stars >= 2).length / full.length;
-      console.log(`${ok(reach2 >= 0.75)} Petit Bois ★2 reached by end of season 3 in ${(reach2 * 100).toFixed(0)}% of runs`);
+      const reach2 = full.filter((r) => r.seasons[1].stars >= 2).length / full.length;
+      console.log(`${ok(reach2 >= 0.75)} Petit Bois ★2 reached by end of season 2 in ${(reach2 * 100).toFixed(0)}% of runs`);
     }
   }
   if (allRuns.valmeleze) {
     const rs = allRuns.valmeleze;
-    const m = (f) => avg(rs.flatMap((r) => [3, 4, 5].map((i) => f(r.seasons[i]))));
+    const m = (f) => avg(rs.flatMap((r) => [2, 3].map((i) => f(r.seasons[i]))));
     const vis = m((x) => x.st.visitors / x.st.days), rev = m((x) => (x.st.ticket + x.st.food + x.st.rental + x.st.school + x.st.lodging) / x.st.days), cost = m((x) => (x.st.upLift + x.st.upB + x.st.groom + x.st.interest) / x.st.days);
-    console.log(`${ok(vis >= 400 && vis <= 600)} Val Meleze S4-6 visitors/week ~500: ${vis.toFixed(0)}`);
-    console.log(`${ok(rev >= 20e3 && rev <= 32e3)} Val Meleze S4-6 revenue/week ~25k: ${fmt(rev)}`);
-    console.log(`${ok(cost >= 7e3 && cost <= 13e3)} Val Meleze S4-6 costs/week ~10k: ${fmt(cost)}`);
+    console.log(`${ok(vis >= 400 && vis <= 600)} Val Meleze S3-4 visitors/week ~500: ${vis.toFixed(0)}`);
+    console.log(`${ok(rev >= 30e3 && rev <= 48e3)} Val Meleze S3-4 revenue/week ~37k: ${fmt(rev)}`);
+    console.log(`${ok(cost >= 10.5e3 && cost <= 19.5e3)} Val Meleze S3-4 costs/week ~15k: ${fmt(cost)}`);
   }
   for (const id in allRuns) {
     const rs = allRuns[id];
