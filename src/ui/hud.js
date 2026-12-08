@@ -80,10 +80,13 @@ export class Hud {
     // the cash chip opens the bank (loans, debt)
     this._clickable(this.money, { panel: 'bank' });
 
+    // time block: big clock | week + dates over season / holiday period | speed segment; day progress along the bottom
     this.date = el('div', { class: 'chip chip-date' });
-    this.dateMain = el('span', { class: 'val' });
-    this.datePeriod = el('span', { class: 'period' });
-    this.date.append(el('span', { class: 'stack' }, [this.dateMain, this.datePeriod]));
+    this.timeEl = el('span', { class: 'clock-time' });
+    this.dateMain = el('span', { class: 'clock-week' });
+    this.datePeriod = el('span', { class: 'clock-sub' });
+    this.dayFill = el('i');
+    this.date.append(this.timeEl, el('span', { class: 'stack clock-date' }, [this.dateMain, this.datePeriod]), el('span', { class: 'clock-day' }, this.dayFill));
 
     this.visitors = mk('chip-visitors', 'users');
     this.visVal = el('span', { class: 'val' });
@@ -202,10 +205,15 @@ export class Hud {
     let timeStr = c.formatTime();
     if (tm.phase === 'night') timeStr = t('ui.night');
     else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
-    this._set('date', this.dateMain, t('ui.date', { season: tm.season, week: tm.day, day: tm.day, dates: fmtWeekDates(tm.day), time: timeStr }));
+    this._set('time', this.timeEl, timeStr);
+    this.timeEl.classList.toggle('off', tm.phase !== 'day');
+    this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day, dates: fmtWeekDates(tm.day) }));
     const p = c.period();
-    this._set('period', this.datePeriod, p ? t(`ui.period.${p}`) : '');
-    this.datePeriod.style.display = p ? '' : 'none';
+    this._set('period', this.datePeriod, p ? `${t('ui.dateSeason', { season: tm.season })} · ${t(`ui.period.${p}`)}` : t('ui.dateSeason', { season: tm.season }));
+    this.datePeriod.classList.toggle('holiday', !!p);
+    const f = tm.phase === 'day' ? (tm.minutes - TIME.DAY_START_MIN) / (TIME.DAY_END_MIN - TIME.DAY_START_MIN) : tm.phase === 'night' ? 1 : 0;
+    const dayW = `${Math.round(Math.min(1, Math.max(0, f)) * 1000) / 10}%`;
+    if (this.dayFill.style.width !== dayW) this.dayFill.style.width = dayW;
 
     const present = g.skiers?.presentCount?.() ?? 0;
     this._set('vis', this.visVal, `${fmtNumber(present)} / ${fmtNumber(s.stats.today.visitors)}`);
