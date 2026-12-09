@@ -61,6 +61,26 @@ export function snowOverlayColor(depth, out) {
 }
 const SUN_DIR = new THREE.Vector3(0.28, 0.72, 0.64).normalize(); // baked "shade" light direction
 
+const OVERLAY_ID = { none: 0, slope: 1, snow: 2, alt: 3, patrol: 4 };
+const OVERLAY_GLSL = `varying vec3 vOvl;
+uniform float uOverlay;
+uniform vec4 uSlopeT, uDepthT;
+uniform vec3 uGreen, uBlue, uRed, uBlack, uRock, uDLow, uDMid, uDGood, uDDeep, uPaper;
+vec3 snowScale(float d) {
+  if (d < uDepthT.x) return uDLow;
+  if (d < uDepthT.y) return mix(uDLow, uDMid, (d - uDepthT.x) / (uDepthT.y - uDepthT.x));
+  if (d < uDepthT.z) return mix(uDMid, uDGood, (d - uDepthT.y) / (uDepthT.z - uDepthT.y));
+  return mix(uDGood, uDDeep, clamp((d - uDepthT.z) / (uDepthT.w - uDepthT.z), 0.0, 1.0));
+}`;
+const OVERLAY_FRAG = `
+  if (uOverlay > 0.5) {
+    if (uOverlay < 1.5) {
+      float s = vOvl.x * 2.0;
+      vec3 t = vOvl.z > 0.5 ? uRock : s <= uSlopeT.x ? uGreen : s <= uSlopeT.y ? uBlue : s <= uSlopeT.z ? uRed : s <= uSlopeT.w ? uBlack : uRock;
+      diffuseColor.rgb = mix(diffuseColor.rgb, t, 0.68);
+    } else if (uOverlay < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, snowScale(vOvl.y * 250.0), 0.6);
+    else diffuseColor.rgb = mix(diffuseColor.rgb, uPaper, uOverlay < 3.5 ? 0.3 : 0.5);
+  }`;
 const _c = new THREE.Color();
 const C_ALT_PAPER = new THREE.Color(0xf4f1ea); // the "alt" overlay lightens the ground toward map paper
 
@@ -109,7 +129,7 @@ export class Terrain {
 
   /** full recolour after a snow change (cost: see docs/ARCHITECTURE.md "Amendment: snow by altitude") */
   recolorSnow() {
-    if (this.mesh) this._recolor(0, this.n, 0, this.n);
+    if (this.mesh) this._recolor(0, this.n, 0, this.n, true);
   }
 
   /** recolour the world rectangle [x0, x1] x [z0, z1] (land-ownership tint changes, src/sim/zones.js) */
@@ -122,8 +142,8 @@ export class Terrain {
   /** Regenerate from seed and replay state.terrainEdits. */
   rebuildFromState() {
     this._generate();
-    this._recolor(0, this.n, 0, this.n);
     this._writePositions(0, this.n, 0, this.n);
+    this._recolor(0, this.n, 0, this.n);
     this._updateSkirtTop();
     this._placeBoulders();
     this.version++;
@@ -453,11 +473,21 @@ export class Terrain {
     const n = this.n, V = this.V;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * n * 18), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * n * 18), 3));
-    this.vcol = new Float32Array(V * V * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(new Uint8ClampedArray(n * n * 18), 3, true)); // normalized 8-bit (clamps and rounds on write): 4x less memory / upload
+    // per-face data for the GPU overlays (slope / snow depth / rock, flat per face; see _overlayShader)
+    geo.setAttribute('ovl', new THREE.BufferAttribute(new Uint8ClampedArray(n * n * 18), 3, true));
+    this.vcol = new Float32Array(V * V * 3);   // per-vertex colour (the 'none' look, land tint included)
+    this.vslope = new Float32Array(V * V);     // slope per vertex
+    this.vdepth = new Float32Array(V * V);     // natural snow depth per vertex (cm)
+    this.fAway = new Uint8Array(n * n * 2);    // per face: turned away from the baked sun 0..1 (x255; depends on heights only)
+    this.fHash = new Uint8Array(n * n * 2);    // per face: brightness noise 0..1 (x255; -0.5 applied when painting)
+    this._nzC = new Float32Array(V * V).fill(NaN);   // cached snow-patch noise (depends on the position only)
+    this._toneC = new Float32Array(V * V).fill(NaN); // cached grass-tone noise
+    this._dirty = new Uint8Array(V * V);       // vertices changed by a snow-only recolour (facets to redo)
     this.vcov = new Float32Array(V * V); // snow cover 0..1 per vertex (facet shading: cool tint on snow only)
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     addContours(mat); // 'alt' overlay: contour lines in the shader (src/world/contours.js)
+    this._overlayShader(mat); // 'slope' / 'snow' / 'alt' / 'patrol' ground tints in the shader (no CPU recolour on a switch)
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.name = 'terrain-mesh';
     this.mesh.receiveShadow = true;
@@ -485,10 +515,20 @@ export class Terrain {
     const pos = this.mesh.geometry.attributes.position;
     const a = pos.array, V = this.V, n = this.n, H = this.heights, cell = this.cell;
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
+    const away = this.fAway, fhash = this.fHash;
     for (let iz = qz0; iz <= qz1; iz++) {
       for (let ix = qx0; ix <= qx1; ix++) {
         const i00 = iz * V + ix;
         const i10 = i00 + 1, i01 = i00 + V, i11 = i01 + 1;
+        const f = (iz * n + ix) * 2;
+        if (((ix + iz) & 1) === 0) { // triangles (00 01 10) and (10 01 11)
+          away[f] = faceAway(H[i00], H[i01], H[i10], 0, 1, 1, 0, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(H[i10], H[i01], H[i11], -1, 1, 0, 1, cell) * 255 + 0.5;
+        } else {                      // (00 01 11) and (00 11 10)
+          away[f] = faceAway(H[i00], H[i01], H[i11], 0, 1, 1, 1, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(H[i00], H[i11], H[i10], 1, 1, 1, 0, cell) * 255 + 0.5;
+        }
+        fhash[f] = hash2(ix * 2, iz * 2 + 17) * 255 + 0.5; fhash[f + 1] = hash2(ix * 2 + 1, iz * 2 + 17) * 255 + 0.5;
         const x0 = ix * cell, x1 = x0 + cell, z0 = iz * cell, z1 = z0 + cell;
         let o = (iz * n + ix) * 18;
         const put = (x, h, z) => { a[o++] = x; a[o++] = h; a[o++] = z; };
@@ -504,51 +544,72 @@ export class Terrain {
     this._markRows(pos, qz0, qz1);
   }
 
-  /** Recompute colours for a vertex index rectangle (inclusive): per-vertex base colour, then per-facet colour. */
-  _recolor(ix0, ix1, iz0, iz1) {
-    this._recolorVertices(ix0, ix1, iz0, iz1);
-    const col = this.mesh.geometry.attributes.color;
-    const a = col.array, V = this.V, n = this.n, H = this.heights, cell = this.cell, vc = this.vcol, vv = this.vcov;
+  /**
+   * Recompute colours for a vertex index rectangle (inclusive): per-vertex colour (heavy pass), then per-facet colour
+   * and overlay data. snowOnly: only the snow changed (recolorSnow), so vertices whose snow cover cannot have changed
+   * (same depth, or deep snow / bare ground before and after) and the facets around them are skipped. The overlays themselves are drawn by the shader (setOverlay does not recolour).
+   */
+  _recolor(ix0, ix1, iz0, iz1, snowOnly = false) {
+    this._recolorVertices(ix0, ix1, iz0, iz1, snowOnly);
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
-    const noiseAmt = this.overlay === 'none' ? 1 : 0.35;
+    this._facets(qx0, qx1, qz0, qz1, snowOnly);
+  }
+
+  /** per-facet colour + overlay data of the quad rectangle (inclusive) from the vertex data and the cached face data */
+  _facets(qx0, qx1, qz0, qz1, dirtyOnly = false) {
+    const geo = this.mesh.geometry, col = geo.attributes.color, ov = geo.attributes.ovl;
+    const a = col.array, w = ov.array, V = this.V, n = this.n, vc = this.vcol, vv = this.vcov, away = this.fAway, fhash = this.fHash;
+    const vs = this.vslope, vd = this.vdepth, rk = this.rock, dirty = this._dirty;
+    let rz0 = qz1 + 1, rz1 = qz0 - 1;
+    const cs = C.coolShade, csr = cs.r, csg = cs.g, csb = cs.b, k3 = 1 / 3, kA = 0.4 / 255, kH = 0.1 / 255;
+    const kS = 255 / 2 / 3, kD = 255 / 250 / 3, kR = 255 / 3; // slope / 2, depth / 250 cm, rock: averaged over 3 corners
     for (let iz = qz0; iz <= qz1; iz++) {
       for (let ix = qx0; ix <= qx1; ix++) {
-        const i00 = iz * V + ix;
-        const i10 = i00 + 1, i01 = i00 + V, i11 = i01 + 1;
+        const i00 = iz * V + ix, i10 = i00 + 1, i01 = i00 + V, i11 = i01 + 1;
+        if (dirtyOnly) {
+          if (!(dirty[i00] | dirty[i10] | dirty[i01] | dirty[i11])) continue;
+          if (iz < rz0) rz0 = iz;
+          rz1 = iz;
+        }
+        const e00 = i00 * 3, e10 = i10 * 3, e01 = i01 * 3, e11 = i11 * 3;
+        const r00 = vc[e00], g00 = vc[e00 + 1], b00 = vc[e00 + 2], r10 = vc[e10], g10 = vc[e10 + 1], b10 = vc[e10 + 2];
+        const r01 = vc[e01], g01 = vc[e01 + 1], b01 = vc[e01 + 2], r11 = vc[e11], g11 = vc[e11 + 1], b11 = vc[e11 + 2];
         const even = ((ix + iz) & 1) === 0;
-        // triangle corner vertex ids (same winding as _writePositions)
-        const t0 = even ? [i00, i01, i10] : [i00, i01, i11];
-        const t1 = even ? [i10, i01, i11] : [i00, i11, i10];
-        let o = (iz * n + ix) * 18;
-        for (let k = 0; k < 2; k++) {
-          const tv = k === 0 ? t0 : t1;
-          // face normal from the three corner heights (cell-sized right triangle legs)
-          const ha = H[tv[0]], hb = H[tv[1]], hc = H[tv[2]];
-          const ax = ((tv[1] % V) - (tv[0] % V)) * cell, az = (((tv[1] / V) | 0) - ((tv[0] / V) | 0)) * cell, ay = hb - ha;
-          const bx = ((tv[2] % V) - (tv[0] % V)) * cell, bz = (((tv[2] / V) | 0) - ((tv[0] / V) | 0)) * cell, by = hc - ha;
-          let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-          if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-          const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-          const fl = (nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z) / nl;      // facing the baked sun (-1..1)
-          const away = 1 - smoothstep(0.25, 0.85, fl);                              // 0 lit .. 1 turned away
-          const fh = hash2(ix * 2 + k, iz * 2 + 17) - 0.5;
-          const r = (vc[tv[0] * 3] + vc[tv[1] * 3] + vc[tv[2] * 3]) / 3;
-          const g = (vc[tv[0] * 3 + 1] + vc[tv[1] * 3 + 1] + vc[tv[2] * 3 + 1]) / 3;
-          const b = (vc[tv[0] * 3 + 2] + vc[tv[1] * 3 + 2] + vc[tv[2] * 3 + 2]) / 3;
-          _c.setRGB(r, g, b);
-          if (this.overlay === 'none') {
-            // snow faces turned away get the cool blue tint; bare ground just darkens a little
-            const cov = vv ? (vv[tv[0]] + vv[tv[1]] + vv[tv[2]]) / 3 : 1;
-            _c.lerp(C.coolShade, away * 0.4 * cov);
-            if (cov < 1) _c.multiplyScalar(1 - away * 0.16 * (1 - cov));
-          }
-          const br = 1 + fh * 0.1 * noiseAmt;
-          _c.r *= br; _c.g *= br * (1 + fh * 0.01); _c.b *= br * (1 - fh * 0.02);
-          for (let v = 0; v < 3; v++) { a[o++] = _c.r; a[o++] = _c.g; a[o++] = _c.b; }
+        let o = (iz * n + ix) * 18, f = (iz * n + ix) * 2;
+        for (let k = 0; k < 2; k++, f++) {
+          // triangle corners (same winding as _writePositions): even (00 01 10) (10 01 11), odd (00 01 11) (00 11 10)
+          const u = k === 0 || !even ? i00 : i10;
+          const m = k === 0 || even ? i01 : i11;
+          const x = k === 0 ? (even ? i10 : i11) : even ? i11 : i10;
+          let r, g, b;
+          if (k === 0) {
+            if (even) { r = r00 + r01 + r10; g = g00 + g01 + g10; b = b00 + b01 + b10; }
+            else { r = r00 + r01 + r11; g = g00 + g01 + g11; b = b00 + b01 + b11; }
+          } else if (even) { r = r10 + r01 + r11; g = g10 + g01 + g11; b = b10 + b01 + b11; }
+          else { r = r00 + r11 + r10; g = g00 + g11 + g10; b = b00 + b11 + b10; }
+          r *= k3; g *= k3; b *= k3;
+          // snow faces turned away get the cool blue tint; bare ground just darkens a little
+          const cov = vv[u] + vv[m] + vv[x];
+          const covA = cov * k3, t = away[f] * kA * covA;
+          r += (csr - r) * t; g += (csg - g) * t; b += (csb - b) * t;
+          if (covA < 1) { const q = 1 - away[f] * (0.16 / 255) * (1 - covA); r *= q; g *= q; b *= q; }
+          const fh = fhash[f] / 255 - 0.5, br = 1 + fh * 0.1;
+          r *= br; g *= br * (1 + fh * 0.01); b *= br * (1 - fh * 0.02);
+          const R = r * 255, G = g * 255, B = b * 255; // Uint8ClampedArray clamps + rounds
+          a[o] = R; a[o + 1] = G; a[o + 2] = B; a[o + 3] = R; a[o + 4] = G; a[o + 5] = B; a[o + 6] = R; a[o + 7] = G; a[o + 8] = B;
+          const S = (vs[u] + vs[m] + vs[x]) * kS, D = (vd[u] + vd[m] + vd[x]) * kD, K = (rk[u] + rk[m] + rk[x]) * kR;
+          w[o] = S; w[o + 1] = D; w[o + 2] = K; w[o + 3] = S; w[o + 4] = D; w[o + 5] = K; w[o + 6] = S; w[o + 7] = D; w[o + 8] = K;
+          o += 9;
         }
       }
     }
+    if (dirtyOnly) {
+      dirty.fill(0, qz0 * V, (qz1 + 2) * V > dirty.length ? dirty.length : (qz1 + 2) * V);
+      if (rz1 < rz0) return;
+      qz0 = rz0; qz1 = rz1;
+    }
     this._markRows(col, qz0, qz1);
+    this._markRows(ov, qz0, qz1);
   }
 
   /**
@@ -556,11 +617,9 @@ export class Terrain {
    * exposure (sunny faces and steep banks lose their snow first), plus a two-scale noise so thin snow breaks into
    * patches instead of fading uniformly. Deep snow (>= ~SNOW_FULL_CM + exposure) is fully white everywhere.
    */
-  _snowCover(depth, px, pz, nl, s, jitter) {
+  _snowCover(depth, nz, nl, s, jitter) {
     if (depth >= SNOW_FULL_CM + 36) return 1;
     if (depth <= 0) return 0;
-    const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
-    const nz = N(px * 0.021, pz * 0.021) * 0.65 + N(px * 0.083 + 31, pz * 0.083 - 17) * 0.35;
     const sunny = smoothstep(0.62, 0.97, nl), steep = smoothstep(0.3, 0.85, s);
     const eff = depth - 12 * sunny - 10 * steep + nz * 14 + (jitter - 0.5) * 5;
     const k = smoothstep(SNOW_BARE_CM, SNOW_FULL_CM, eff);
@@ -568,11 +627,12 @@ export class Terrain {
   }
 
   /** per-vertex base colour (snow or bare ground by altitude / baked shade / plaza / rock / overlays) into this.vcol */
-  _recolorVertices(ix0, ix1, iz0, iz1) {
-    const a = this.vcol, V = this.V, H = this.heights, cell = this.cell, n = this.n;
+  _recolorVertices(ix0, ix1, iz0, iz1, snowOnly = false) {
+    const dirty = this._dirty, full = SNOW_FULL_CM + 36, nzC = this._nzC, toneC = this._toneC;
+    const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
+    const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.heights, cell = this.cell, n = this.n;
     const cov = this.vcov;
-    const mode = this.overlay;
-    const homes = getHomes(this.map);
+    const homes = getHomes(this.map), plazaR2 = (VILLAGE_FLAT + 6) * (VILLAGE_FLAT + 6);
     const wst = this.game.state?.weather;
     for (let iz = Math.max(0, iz0 - 1); iz <= Math.min(n, iz1 + 1); iz++) {
       for (let ix = Math.max(0, ix0 - 1); ix <= Math.min(n, ix1 + 1); ix++) {
@@ -582,20 +642,28 @@ export class Terrain {
         const gx = (H[xp] - H[xm]) / ((xp - xm || 1) * cell);
         const gz = (H[zp] - H[zm]) / (((zp - zm) / V || 1) * cell);
         const s = Math.sqrt(gx * gx + gz * gz);
+        const gl = this.glacier ? this.glacier[i] : 0;
+        const depth = glacierDepth(naturalDepthAt(wst, H[i] + aspectShift(gx, gz)), gl); // north faces keep their snow; glaciers never bare
+        if (snowOnly) {
+          const od = vd[i];
+          vd[i] = depth;
+          if (od === depth || (od >= full && depth >= full) || (od <= 0 && depth <= 0)) { if ((od * 1.02 | 0) !== (depth * 1.02 | 0)) dirty[i] = 1; continue; } // same cover (the depth byte of the snow overlay may still move)
+          dirty[i] = 1;
+        }
         // baked shading: lit sides are snow white, shaded sides get a cool blue tint
         const nl = clamp((-gx * SUN_DIR.x + SUN_DIR.y - gz * SUN_DIR.z) / Math.sqrt(1 + s * s), 0, 1);
         const jitter = hash2(ix, iz);
         _c.copy(C.shade).lerp(C.snow, smoothstep(0.45, 0.95, nl));
         const px = ix * cell, pz = iz * cell;
         // snow by altitude: thin snow breaks into patches, bare = alpine meadow / dry grass / brown earth
-        const gl = this.glacier ? this.glacier[i] : 0;
-        const depth = glacierDepth(naturalDepthAt(wst, H[i] + aspectShift(gx, gz)), gl); // north faces keep their snow; glaciers never bare
-        const sc = this._snowCover(depth, px, pz, nl, s, jitter);
+        let nz = nzC[i];
+        if (nz !== nz && depth > 0 && depth < full) nz = nzC[i] = N(px * 0.021, pz * 0.021) * 0.65 + N(px * 0.083 + 31, pz * 0.083 - 17) * 0.35; // cached: position only
+        const sc = this._snowCover(depth, nz, nl, s, jitter);
         if (cov) cov[i] = sc;
         if (sc < 1) {
           const g = _tmpG;
-          const N = this._snowNoise;
-          const tone = N ? N(px * 0.009 + 57, pz * 0.009 - 23) * 0.5 + 0.5 : 0.5; // soft patchwork of grass tones
+          let tone = toneC[i];
+          if (tone !== tone) tone = toneC[i] = N(px * 0.009 + 57, pz * 0.009 - 23) * 0.5 + 0.5; // soft patchwork of grass tones (cached)
           g.copy(C.meadow).lerp(C.straw, clamp(tone * 0.8 + nl * 0.3 - 0.2 + (jitter - 0.5) * 0.15, 0, 1));
           const dirt = clamp(smoothstep(0.32, 0.75, s) + (jitter - 0.5) * 0.3, 0, 1);
           if (dirt > 0) g.lerp(C.earth, dirt * 0.85);
@@ -609,9 +677,9 @@ export class Terrain {
         // as one mass even where the instances are sparse
         const fm = this.forest ? this.forest[i] : 0;
         if (fm > 0) _c.lerp(_tmpD.copy(C.forestFloor).lerp(C.forestSnow, sc), fm * 0.55);
-        let dh = Infinity;
-        for (const hm of homes) dh = Math.min(dh, Math.hypot(px - hm.x, pz - hm.z));
-        const plaza = (1 - smoothstep(VILLAGE_FLAT - 14, VILLAGE_FLAT + 6, dh)) * 0.45;
+        let dh2 = Infinity; // squared distance to the nearest base area (Math.hypot is slow in this hot loop)
+        for (let h = 0; h < homes.length; h++) { const dx = px - homes[h].x, dz = pz - homes[h].z, d2 = dx * dx + dz * dz; if (d2 < dh2) dh2 = d2; }
+        const plaza = dh2 >= plazaR2 ? 0 : (1 - smoothstep(VILLAGE_FLAT - 14, VILLAGE_FLAT + 6, Math.sqrt(dh2))) * 0.45;
         if (plaza > 0) _c.lerp(sc >= 1 ? C.plaza : _tmpD.copy(C.plazaBare).lerp(C.plaza, sc), plaza);
         // rock: the rock grid (bands / cliffs) is fully rock-coloured; very steep snow gets a light grey hint
         const rk = this.rock[i];
@@ -638,19 +706,10 @@ export class Terrain {
         // subtle per-vertex brightness variation (hand-painted feel)
         const v = 1 + (jitter - 0.5) * 0.03;
         _c.r *= v; _c.g *= v; _c.b *= v;
-        if (mode === 'slope') {
-          const t = rk > 0.5 ? C.rock : s <= PISTE.DIFFICULTY_THRESHOLDS[0] ? C.green : s <= PISTE.DIFFICULTY_THRESHOLDS[1] ? C.blue : s <= PISTE.DIFFICULTY_THRESHOLDS[2] ? C.red : s <= PISTE.MAX_SLOPE ? C.black : C.rock;
-          _c.lerp(t, 0.68);
-        } else if (mode === 'alt') {
-          _c.lerp(C_ALT_PAPER, 0.3); // lighter, map-like ground so the contour lines read
-        } else if (mode === 'patrol') {
-          _c.lerp(C_ALT_PAPER, 0.5); // ski patrol coverage: plain light ground, the pistes carry the colours
-        } else if (mode === 'snow') {
-          // the real band model: natural depth at this altitude (pistes show their own depth, machine snow included)
-          _c.lerp(snowOverlayColor(depth, _tmpD), 0.6);
-        }
         if (this.tint) this.tint(px, pz, _c); // optional hook: land ownership (src/sim/zones.js dims unowned land)
-        a[i * 3] = _c.r; a[i * 3 + 1] = _c.g; a[i * 3 + 2] = _c.b;
+        const o = i * 3;
+        a[o] = _c.r; a[o + 1] = _c.g; a[o + 2] = _c.b;
+        vs[i] = s; vd[i] = depth;
       }
     }
   }
@@ -661,8 +720,36 @@ export class Terrain {
     if (mode === this.overlay) return;
     this.overlay = mode;
     setContours(mode === 'alt');
-    this._recolor(0, this.n, 0, this.n);
+    if (this._ovlU) this._ovlU.uOverlay.value = OVERLAY_ID[mode]; // the shader tints the ground: nothing to recolour on the CPU
     this.game.events.emit('overlay:changed', { mode });
+  }
+
+  /**
+   * Terrain-only shader patch (on top of the contour patch): the overlay tints are drawn per face from the 'ovl'
+   * attribute (x = slope / 2, y = natural snow depth / 250 cm, z = rock), same formulas as the old CPU recolour.
+   */
+  _overlayShader(mat) {
+    const th = PISTE.DIFFICULTY_THRESHOLDS;
+    const U = this._ovlU = {
+      uOverlay: { value: OVERLAY_ID[this.overlay] || 0 },
+      uSlopeT: { value: new THREE.Vector4(th[0], th[1], th[2], PISTE.MAX_SLOPE) },
+      uDepthT: { value: new THREE.Vector4(PISTE.CLOSE_BELOW_CM, PISTE.POOR_BELOW_CM, 60, 100) },
+      uGreen: { value: C.green }, uBlue: { value: C.blue }, uRed: { value: C.red }, uBlack: { value: C.black }, uRock: { value: C.rock },
+      uDLow: { value: C.depthLow }, uDMid: { value: C.depthMid }, uDGood: { value: C.depthGood }, uDDeep: { value: C.depthDeep },
+      uPaper: { value: C_ALT_PAPER },
+    };
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      prev(sh, r);
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 ovl;\nvarying vec3 vOvl;')
+        .replace('#include <color_vertex>', '#include <color_vertex>\n  vOvl = ovl;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + OVERLAY_GLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + OVERLAY_FRAG);
+    };
+    mat.customProgramCacheKey = () => 'peakside-terrain-overlay-v1';
   }
 
   // ------------------------------------------------------------------ skirt (diorama edge)
@@ -740,6 +827,15 @@ const MAX_BOULDERS = 700;
 const _bm = new THREE.Matrix4(), _bp = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(), _be = new THREE.Euler();
 const _tmpD = new THREE.Color();
 const _tmpG = new THREE.Color();
+
+/** how much a triangle faces away from the baked sun, 0 lit .. 1 away; b, c given by index offsets (dx, dz) from a */
+function faceAway(ha, hb, hc, dbx, dbz, dcx, dcz, cell) {
+  const ax = dbx * cell, az = dbz * cell, ay = hb - ha, bx = dcx * cell, bz = dcz * cell, by = hc - ha;
+  let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+  if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  return 1 - smoothstep(0.25, 0.85, (nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z) / nl);
+}
 
 /** cheap deterministic 2D hash in [0,1) */
 function hash2(x, y) {
