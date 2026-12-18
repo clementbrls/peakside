@@ -1,11 +1,12 @@
 // Settings modal shared by the main menu (no game) and the in-game pause menu.
-// Language (live), quality (applied on the next game start), volumes, night report.
+// Language (live), quality (applied on the next game start), volumes, night report, wheel / trackpad, controls help.
 import { el, clear } from './dom.js';
 import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
 import { isDevEnabled, setDevEnabled } from './devMode.js';
 import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
+import { controlsHelp, wheelSetting } from './controlsHelp.js';
 
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
 const VOL_DEFAULTS = { master: 0.8, music: 0.5, sfx: 0.7, ambience: 0.4, muted: false };
@@ -53,6 +54,7 @@ export function openSettings(parent, opts = {}) {
   modal.body.append(body);
 
   function render() {
+    const helpOpen = !!body.querySelector('.kb-help')?.open; // a language switch re-renders: keep the help unfolded
     clear(body);
     modal.setTitle(t('panel.settings.title'));
     // language
@@ -112,6 +114,12 @@ export function openSettings(parent, opts = {}) {
       }, t('panel.settings.nightReport')),
     ]));
     body.append(el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }));
+
+    // wheel / trackpad (src/input/wheel.js) + the list of keys (folded)
+    body.append(...wheelSetting());
+    const help = controlsHelp();
+    help.open = helpOpen;
+    body.append(help);
 
     // developer mode (dev panel: F9 / Ctrl+Shift+D, or ?dev in the URL)
     body.append(el('div', { class: 'set-row' }, [

@@ -1,15 +1,18 @@
 // Bottom dock: category buttons (tools), info overlays, actions and panel buttons (emit `ui:open`).
 // Lifts / buildings / decorations open an "asset drawer" of item cards just above the dock.
-import { el, fmtMoneyShort } from './dom.js';
+import { el, fmtMoneyShort, isTyping } from './dom.js';
 import { icon, itemArt } from './icons.js';
 import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL } from '../config/balance.js';
 import * as THREE from 'three';
-import { fmtAlt, fmtAltRange } from './kit.js';
+import { fmtAlt, fmtAltRange, modalCount } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
 import { uiPx } from './uiScale.js';
 import { isCompact } from './layout.js';
+
+// keyboard hints in the tooltips only where there is a keyboard-ish pointer (not on phones / tablets)
+const KB = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
@@ -94,6 +97,19 @@ export class Toolbar {
     // Escape closes the drawer first (and is consumed, so the tool is not also reset to "select")
     this._esc = (e) => { if (e.key === 'Escape' && this.openMenu) { this._closeMenu(); e.stopImmediatePropagation(); e.preventDefault(); } };
     window.addEventListener('keydown', this._esc, true);
+    // number keys (physical: AZERTY works without Shift) = tool buttons in order, as Factorio's quickbar.
+    // The same key again closes a drawer; on an already active direct tool it does nothing (a trace is kept).
+    this._digit = (e) => {
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || modalCount() > 0) return;
+      const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      const def = m && TOOLS[+m[1] - 1];
+      const b = def && this.buttons[def.id];
+      if (!b || b.hidden) return;
+      e.preventDefault();
+      if (def.tool && this.game.tools?.active === def.tool) { this._closeMenu(); return; }
+      this._onTool(def, b);
+    };
+    window.addEventListener('keydown', this._digit);
     this._refreshLabels();
     this._syncPatrolOverlay();
     this._setActive(game.tools?.active || 'select');
@@ -208,12 +224,13 @@ export class Toolbar {
   }
 
   _refreshLabels() {
-    for (const def of TOOLS) {
+    TOOLS.forEach((def, i) => {
       const b = this.buttons[def.id];
       const label = this._toolLabel(def);
-      b.title = def.optional && hasKey(`ui.tool.${def.id}.hint`) ? `${label} \u2014 ${t(`ui.tool.${def.id}.hint`)}` : label;
+      const tip = def.optional && hasKey(`ui.tool.${def.id}.hint`) ? `${label} \u2014 ${t(`ui.tool.${def.id}.hint`)}` : label;
+      b.title = KB ? `${tip} [${i + 1}]` : tip;
       b.querySelector('.tb-label').textContent = label;
-    }
+    });
     for (const def of OVERLAYS) {
       const b = this.buttons[`ov:${def.id}`];
       b.title = t(`ui.overlay.${def.id}.tip`);
@@ -465,6 +482,7 @@ export class Toolbar {
     for (const off of this._offs) off();
     window.removeEventListener('pointerdown', this._outside);
     window.removeEventListener('keydown', this._esc, true);
+    window.removeEventListener('keydown', this._digit);
     clearInterval(this._undoTimer);
     this._ro?.disconnect();
     this.legendEl?.remove();

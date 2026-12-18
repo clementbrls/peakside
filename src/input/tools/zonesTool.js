@@ -209,6 +209,7 @@ export class ZonesTool {
   onKey(ev) {
     if (!this._active) return false;
     if (ev.key === 'Escape') { this.game.tools.activate('select'); return true; }
+    if (ev.key === 'Enter' && !ev.repeat && this._tile >= 0 && modalCount() === 0) { this._pendingTouch = -1; this._tryBuy(this._tile); return true; } // buy the hovered / tapped plot
     return false;
   }
 

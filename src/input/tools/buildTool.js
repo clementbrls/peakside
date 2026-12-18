@@ -5,6 +5,7 @@
 // select; the ghost starts on a suggested spot (src/sim/investors.js).
 import * as THREE from 'three';
 import { BUILDINGS, DECORATIONS, PATROL, INVESTORS } from '../../config/balance.js';
+import { WheelSteps } from '../wheel.js';
 import { resortName } from '../../core/resort.js';
 import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
@@ -70,6 +71,7 @@ export class BuildTool {
     this._pointer = false;    // the tip follows the cursor: hidden until the pointer moved (lodging starts on a spot)
     this._offs = [];
     this._wheel = (e) => this._onWheel(e);
+    this._wheelSteps = new WheelSteps(60);   // Shift+scroll: one step per ~60 px on a trackpad, per notch on a wheel
   }
 
   get _isDeco() { return this.kind === 'decoration'; }
@@ -365,6 +367,8 @@ export class BuildTool {
     if (!this._active) return false;
     if (ev.key === 'r' || ev.key === 'R') { this._rotate(ev.shiftKey ? -1 : 1); return true; }
     if (ev.key === 'Escape') { this.game.tools.activate('select'); return true; }
+    // Enter: place (the first tap's spot on touch, else the ghost)
+    if (ev.key === 'Enter' && !ev.repeat) { if (this.pending) this._place(this.pending.x, this.pending.z); else this._placeAtGhost(); return true; }
     return false;
   }
 
@@ -373,8 +377,8 @@ export class BuildTool {
     if (ev.target !== this.game.renderer.domElement) return;
     ev.preventDefault();
     ev.stopPropagation();
-    const d = ev.deltaY || ev.deltaX;
-    if (d) this._rotate(d > 0 ? 1 : -1);
+    const n = this._wheelSteps.push(ev);
+    if (n) this._rotate(n > 0 ? 1 : -1);
   }
 
   update(dt) {}

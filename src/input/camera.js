@@ -1,18 +1,43 @@
-// RTS camera: target point on the terrain, distance (zoom), yaw, pitch. Mouse, keyboard and touch.
-//   Desktop: WASD/arrows pan, Q/E rotate, wheel zoom (towards cursor), right-drag rotate/pitch,
-//            middle-drag / shift+left-drag / left-drag pan.
+// RTS camera: target point on the terrain, distance (zoom), yaw, pitch. Mouse, trackpad, keyboard and touch.
+//   Keyboard (Google Earth + RTS): arrows / WASD (ZQSD on AZERTY: physical keys, e.code) pan; Shift+arrows: left /
+//            right rotate, up / down tilt; Q/E (A/E on AZERTY) rotate; + / - / PageUp / PageDown zoom (held = smooth).
+//            N = north up, U = top-down view on / off, R = reset view (north + default tilt): public methods called
+//            by the ToolManager when the active tool did not use the key (the build tool's R = rotate wins).
+//   Mouse:   wheel zoom (towards cursor), Shift+wheel tilt, Alt+wheel rotate, right-drag rotate/pitch,
+//            Shift / Alt + left-drag rotate/pitch (Google Earth), middle-drag / left-drag pan.
+//   Trackpad (src/input/wheel.js tells it from a wheel): two-finger scroll pans (the ground follows the fingers,
+//            as in Figma / Maps), pinch zooms towards the fingers (wheel + ctrlKey, Safari gesture events, + twist
+//            rotates in Safari), Shift / Alt(Option) + two-finger scroll rotates (sideways) and tilts (up / down).
 //   Touch:   1 finger pan, 2 fingers pinch-zoom (towards the fingers) + twist-rotate (+ pan with the midpoint);
 //            2 fingers dragged up / down together = tilt (like map apps).
 import * as THREE from 'three';
 import { clamp } from '../core/rng.js';
+import { WheelClassifier, wheelPixels } from './wheel.js';
+import { modalCount } from '../ui/kit.js';
 
 const DRAG_THRESHOLD = 6; // px before a left-drag becomes a pan (below = click for tools)
 const MIN_PITCH = 0.22, MAX_PITCH = 1.42;
 const START_PITCH = 0.66, START_AHEAD = 0.2, START_DIST = 0.5; // initial elevation (rad), target offset and distance (x map size)
 
+const TAU = Math.PI * 2;
+const PAN_MAX = 160;         // px: biggest trackpad pan step per event (no jumps on a glitchy delta)
+
 function typing(ev) {
   const t = ev.target;
   return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}
+
+// held keys (physical, e.code) -> action; arrows are resolved at update time (Shift turns them into rotate / tilt)
+const KEY_ACTIONS = {
+  KeyW: 'fwd', KeyS: 'back', KeyA: 'left', KeyD: 'right', KeyQ: 'rotL', KeyE: 'rotR',
+  ArrowUp: 'aUp', ArrowDown: 'aDown', ArrowLeft: 'aLeft', ArrowRight: 'aRight',
+  Equal: 'zin', NumpadAdd: 'zin', PageUp: 'zin', Minus: 'zout', NumpadSubtract: 'zout', PageDown: 'zout',
+};
+function keyAction(e) {
+  const a = KEY_ACTIONS[e.code];
+  if (a) return a;
+  if (!/^Digit/.test(e.code)) { if (e.key === '+') return 'zin'; if (e.key === '-') return 'zout'; } // other layouts
+  return null;
 }
 
 export class CameraController {
@@ -33,6 +58,7 @@ export class CameraController {
     this.target = new THREE.Vector3(h0.x - Math.sin(this.yaw) * 70, 0, h0.z - Math.cos(this.yaw) * 70);
     this.distance = 330;
     this.pitch = Math.min(startPitch, 0.5);
+    this.defaultPitch = this.pitch; // R = reset view
     // desired values (inputs write these; update() eases the current ones toward them)
     this.tTarget = this.target.clone();
     this.tDistance = this.distance;
@@ -43,7 +69,10 @@ export class CameraController {
     this.margin = 14;
     this.enabled = true;
     this._follow = null;
-    this._keys = new Set();
+    this._keys = new Map(); // e.code -> action
+    this._shift = false;
+    this._wheelKind = new WheelClassifier();
+    this._gesture = null;   // Safari trackpad pinch {scale, rot, rotOn}
     this._pointers = new Map(); // id -> {x,y,sx,sy,button,pan,type}
     this._pinch = null;
     this._ray = new THREE.Raycaster();
@@ -81,6 +110,16 @@ export class CameraController {
   setYaw(a) { this.tYaw = a; }
   zoomBy(f) { this.tDistance = clamp(this.tDistance * f, this.minDistance, this.maxDistance); }
 
+  /** N (Google Earth): turn to face north the shortest way */
+  northUp() { this.tYaw = Math.round(this.tYaw / TAU) * TAU; }
+  /** U (Google Earth "reset tilt"): top-down view; again = back to the previous tilt */
+  toggleTopDown() {
+    if (this.tPitch < MAX_PITCH - 0.03) { this._pitchBefore = this.tPitch; this.tPitch = MAX_PITCH; }
+    else this.tPitch = clamp(this._pitchBefore ?? this.defaultPitch, MIN_PITCH, MAX_PITCH);
+  }
+  /** R (Google Earth "reset view"): north up + the default tilt (position and zoom kept) */
+  resetView() { this.northUp(); this.tPitch = this.defaultPitch; this._pitchBefore = null; }
+
   dispose() {
     for (const off of this._off) off();
     this._off.length = 0;
@@ -101,16 +140,20 @@ export class CameraController {
     this._on(window, 'pointerup', (e) => this._up(e));
     this._on(window, 'pointercancel', (e) => this._up(e));
     this._on(d, 'wheel', (e) => this._wheel(e), { passive: false });
+    // Safari (macOS) trackpad pinch / twist: non-standard gesture events (other browsers send wheel + ctrlKey)
+    this._on(d, 'gesturestart', (e) => { e.preventDefault(); this._gesture = { scale: 1, rot: 0, rotOn: false }; }, { passive: false });
+    this._on(d, 'gesturechange', (e) => this._gestureChange(e), { passive: false });
+    this._on(d, 'gestureend', (e) => { e.preventDefault(); this._gesture = null; }, { passive: false });
     this._on(window, 'keydown', (e) => {
-      if (typing(e) || e.ctrlKey || e.metaKey) return;
-      const k = e.key.toLowerCase();
-      if ('wasdqe'.includes(k) && k.length === 1 || k.startsWith('arrow')) {
-        this._keys.add(k);
-        if (k.startsWith('arrow')) e.preventDefault();
-      }
+      this._shift = e.shiftKey;
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || modalCount() > 0) return;
+      const a = keyAction(e);
+      if (!a) return;
+      this._keys.set(e.code, a);
+      if (a[0] === 'a' || e.code === 'PageUp' || e.code === 'PageDown') e.preventDefault(); // no page scroll
     });
-    this._on(window, 'keyup', (e) => this._keys.delete(e.key.toLowerCase()));
-    this._on(window, 'blur', () => { this._keys.clear(); this._pointers.clear(); this._pinch = null; });
+    this._on(window, 'keyup', (e) => { this._shift = e.shiftKey; this._keys.delete(e.code); });
+    this._on(window, 'blur', () => { this._keys.clear(); this._shift = false; this._pointers.clear(); this._pinch = null; this._gesture = null; });
   }
 
   _down(e) {
@@ -129,17 +172,18 @@ export class CameraController {
     if (p.button === 2) { // right-drag: rotate + pitch
       if (!p.pan && Math.hypot(p.x - p.sx, p.y - p.sy) < 3) return;
       p.pan = true;
-      this.tYaw -= dx * 0.0055;
-      this.tPitch = clamp(this.tPitch + dy * 0.004, MIN_PITCH, MAX_PITCH);
+      this._orbit(dx, dy);
       return;
     }
-    // left / middle / touch: pan (after the click threshold)
+    // left / middle / touch: pan (after the click threshold); Shift / Alt + left-drag (mouse, trackpad): orbit
+    const orbit = p.button === 0 && p.type !== 'touch' && (e.altKey || e.shiftKey);
     if (!p.pan) {
       if (Math.hypot(p.x - p.sx, p.y - p.sy) < DRAG_THRESHOLD) return;
       p.pan = true;
+      if (orbit) return this._orbit(p.x - p.sx, p.y - p.sy);
       return this._panPixels(p.x - p.sx, p.y - p.sy);
     }
-    if (p.button === 0 && e.altKey) { this.tYaw -= dx * 0.0055; this.tPitch = clamp(this.tPitch + dy * 0.004, MIN_PITCH, MAX_PITCH); return; }
+    if (orbit) { this._orbit(dx, dy); return; }
     this._panPixels(dx, dy);
   }
 
@@ -153,6 +197,12 @@ export class CameraController {
   isDragging() {
     for (const p of this._pointers.values()) if (p.pan) return true;
     return false;
+  }
+
+  /** drag-like orbit: dx px sideways = rotate, dy px = tilt (down = more top-down), as a right-drag */
+  _orbit(dx, dy) {
+    this.tYaw -= dx * 0.0055;
+    this.tPitch = clamp(this.tPitch + dy * 0.004, MIN_PITCH, MAX_PITCH);
   }
 
   _panPixels(dx, dy) {
@@ -208,11 +258,44 @@ export class CameraController {
   }
 
   _wheel(e) {
+    e.preventDefault(); // never let the page scroll / the browser zoom over the map
     if (!this.enabled) return;
+    const kind = this._wheelKind.classify(e);
+    const { x: dx, y: dy } = wheelPixels(e);
+    if (e.ctrlKey) {
+      // trackpad pinch (Chrome / Edge / Firefox: wheel + ctrlKey, small fractional deltas) or Ctrl + mouse wheel
+      if (this._gesture) return; // Safari also sends gesture events: zoom once
+      if (kind === 'trackpad') this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -60, 60) * 0.012));
+      else this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -240, 240) * 0.0014));
+      return;
+    }
+    if (kind === 'trackpad') {
+      if (e.shiftKey || e.altKey) {
+        // Shift turns the scroll sideways in some browsers: a lone horizontal delta still rotates
+        this._orbit(-clamp(dx, -PAN_MAX, PAN_MAX), -clamp(dy, -PAN_MAX, PAN_MAX));
+        return;
+      }
+      this._panPixels(-clamp(dx, -PAN_MAX, PAN_MAX), -clamp(dy, -PAN_MAX, PAN_MAX)); // scroll down = see further down the screen
+      return;
+    }
+    // mouse wheel
+    const d = clamp(dy || dx, -240, 240);
+    if (e.shiftKey) { this.tPitch = clamp(this.tPitch + d * 0.0016, MIN_PITCH, MAX_PITCH); return; } // Google Earth: Shift+wheel tilts
+    if (e.altKey) { this.tYaw += d * 0.0026; return; }
+    this._zoomAt(e.clientX, e.clientY, Math.exp(d * 0.0014));
+  }
+
+  /** Safari trackpad: e.scale / e.rotation are cumulative since gesturestart */
+  _gestureChange(e) {
     e.preventDefault();
-    let dy = e.deltaY;
-    if (e.deltaMode === 1) dy *= 16;
-    this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -240, 240) * 0.0014));
+    const g = this._gesture;
+    if (!g || !this.enabled) return;
+    const s = e.scale || 1;
+    this._zoomAt(e.clientX, e.clientY, clamp(g.scale / s, 0.7, 1.4));
+    g.scale = s;
+    const rot = e.rotation || 0;
+    if (!g.rotOn && Math.abs(rot) > 12) { g.rotOn = true; g.rot = rot; } // dead zone: a pinch alone never rotates
+    if (g.rotOn) { this.tYaw -= ((rot - g.rot) * Math.PI) / 180; g.rot = rot; }
   }
 
   /** zoom by factor f (distance x f) keeping the ground point under screen point (clientX, clientY) in place */
@@ -253,11 +336,19 @@ export class CameraController {
     const keys = this._keys;
     if (keys.size && this.enabled) {
       const sp = this.tDistance * 1.1 * dt;
-      let mx = 0, mz = 0;
-      if (keys.has('w') || keys.has('arrowup')) mz -= 1;
-      if (keys.has('s') || keys.has('arrowdown')) mz += 1;
-      if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
-      if (keys.has('d') || keys.has('arrowright')) mx += 1;
+      const on = new Set(keys.values());
+      const sh = this._shift;
+      let mx = 0, mz = 0, rot = 0, tilt = 0, zoom = 0;
+      if (on.has('fwd') || (!sh && on.has('aUp'))) mz -= 1;
+      if (on.has('back') || (!sh && on.has('aDown'))) mz += 1;
+      if (on.has('left') || (!sh && on.has('aLeft'))) mx -= 1;
+      if (on.has('right') || (!sh && on.has('aRight'))) mx += 1;
+      if (on.has('rotL') || (sh && on.has('aLeft'))) rot += 1;
+      if (on.has('rotR') || (sh && on.has('aRight'))) rot -= 1;
+      if (sh && on.has('aUp')) tilt -= 1;   // towards the horizon
+      if (sh && on.has('aDown')) tilt += 1; // towards top-down
+      if (on.has('zin')) zoom -= 1;
+      if (on.has('zout')) zoom += 1;
       if (mx || mz) {
         this.stopFollow();
         const sy = Math.sin(this.tYaw), cy = Math.cos(this.tYaw);
@@ -268,8 +359,9 @@ export class CameraController {
         this.tTarget.z += (-mx * sy + mz * cy) * sp;
         this._clampTarget(this.tTarget);
       }
-      if (keys.has('q')) this.tYaw += 1.6 * dt;
-      if (keys.has('e')) this.tYaw -= 1.6 * dt;
+      if (rot) this.tYaw += rot * 1.6 * dt;
+      if (tilt) this.tPitch = clamp(this.tPitch + tilt * 0.9 * dt, MIN_PITCH, MAX_PITCH);
+      if (zoom) this.zoomBy(Math.exp(zoom * 1.5 * dt));
     }
     if (this._follow) {
       const p = this._follow();

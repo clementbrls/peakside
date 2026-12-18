@@ -143,7 +143,8 @@ export class Hud {
     this.visitors.title = t('ui.hud.visitorsOpen');
     this.rep.title = t('ui.hud.reputationOpen');
     this.speedBtns.forEach((b, i) => {
-      b.title = `${t(['ui.speed.pause', 'ui.speed.x1', 'ui.speed.x2', 'ui.speed.x4'][i])} [${i + 1}]`;
+      const keys = i === 0 ? `${t('input.key.space')} / ${t('input.key.shift')}+1` : `${t('input.key.shift')}+${i + 1}`;
+      b.title = `${t(['ui.speed.pause', 'ui.speed.x1', 'ui.speed.x2', 'ui.speed.x4'][i])} [${keys}]`;
     });
   }
 
@@ -166,10 +167,13 @@ export class Hud {
   }
 
   _key(e) {
+    // Space = pause / resume; Shift+1..4 = pause, x1, x2, x4 (physical keys: works on AZERTY too). The plain number
+    // keys pick the toolbar tools (src/ui/toolbar.js).
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     const c = this.game.clock;
     if (e.code === 'Space') { e.preventDefault(); c.togglePause(); return; }
-    if (e.key >= '1' && e.key <= '4') c.setSpeed(+e.key - 1);
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (m && e.shiftKey) { e.preventDefault(); c.setSpeed(+m[1] - 1); }
   }
 
   /** @param {number} dt real seconds — refresh at ~5 Hz */

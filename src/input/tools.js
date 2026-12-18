@@ -8,8 +8,18 @@
 // movement), so camera drags never place anything. ev.button is 0 (primary) or 2 (right-click).
 // onPointerDown is immediately followed by onPointerUp. Hover is delivered through onPointerMove
 // (once per frame, mouse only).
+//
+// Keyboard (docs/ARCHITECTURE.md "Amendment: keyboard, mouse & trackpad"): the active tool's onKey() gets every key
+// first (R rotates a building, Enter validates, Backspace removes a point...). Then the manager's own keys:
+// Esc = back to the select tool, R / N / U = camera reset view / north / top-down, P = pipette (build another of
+// the thing under the cursor), Delete / Backspace = demolish the selection (confirmation popup). Ignored while
+// typing in a field or while a modal is open. Number keys = toolbar (src/ui/toolbar.js), Shift+1..4 / Space = speed
+// (src/ui/hud.js), Ctrl+Z = undo (src/core/undo.js), held camera keys in src/input/camera.js.
 import * as THREE from 'three';
 import { isTyping } from '../ui/dom.js';
+import { modalCount } from '../ui/kit.js';
+import { t } from '../core/i18n.js';
+import { BUILDINGS, BUILDING_ORDER, LIFTS, DECORATIONS } from '../config/balance.js';
 
 const CLICK_THRESHOLD = 6; // px
 
@@ -25,6 +35,8 @@ export class ToolManager {
     this._hover = null;
     this._off = [];
     this._multi = false;
+    this._pointer = null;  // last mouse position over the canvas {clientX, clientY} (pipette, Delete popup)
+    this._sel = null;      // current selection {kind, id} (from the 'select' event)
   }
 
   init() {
@@ -36,6 +48,7 @@ export class ToolManager {
     on(window, 'pointercancel', (e) => { this._downs.delete(e.pointerId); });
     on(dom, 'pointerleave', () => { this._hover = null; });
     on(window, 'keydown', (e) => this._key(e));
+    this._off.push(this.game.events.on('select', (s) => { this._sel = s || null; }));
     if (this.tools.has(this.active)) this.activate(this.active);
   }
 
@@ -106,6 +119,7 @@ export class ToolManager {
   }
 
   _move(e) {
+    if (e.pointerType === 'mouse') this._pointer = e.target === this.game.renderer.domElement ? { clientX: e.clientX, clientY: e.clientY } : null;
     const d = this._downs.get(e.pointerId);
     if (d) {
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_THRESHOLD) d.moved = true;
@@ -128,9 +142,59 @@ export class ToolManager {
   }
 
   _key(e) {
-    if (isTyping(e)) return;
+    if (isTyping(e) || modalCount() > 0) return;
     if (this.activeTool?.onKey?.(e)) return;
-    if (e.key === 'Escape' && this.active !== 'select' && this.tools.has('select')) this.activate('select');
+    if (e.key === 'Escape' && this.active !== 'select' && this.tools.has('select')) { this.activate('select'); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const cam = this.game.cameraCtl;
+    switch (e.key.toLowerCase()) {
+      case 'r': cam?.resetView?.(); return;
+      case 'n': if (!e.shiftKey) cam?.northUp?.(); return;
+      case 'u': if (!e.shiftKey) cam?.toggleTopDown?.(); return;
+      case 'p': if (!e.shiftKey) this.pipette(); return;
+      case 'delete': case 'backspace':
+        if (this._sel && this.active === 'select') { e.preventDefault(); this.demolishSelection(); }
+        return;
+      default:
+    }
+  }
+
+  /** P: take the tool + type of the thing under the mouse (Factorio's pipette). @returns {boolean} */
+  pipette(ev = this._pointer) {
+    const g = this.game, st = g.state;
+    const fail = (key, params) => { g.events.emit('toast', { text: t(key, params), kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return false; };
+    const p = ev ? this.pick(ev) : null;
+    if (!p) return fail('input.pipette.none');
+    const rec = (st[{ piste: 'pistes', lift: 'lifts', building: 'buildings', decoration: 'decorations' }[p.kind]] || []).find((x) => x.id === p.id);
+    if (!rec) return fail('input.pipette.none');
+    const locked = (stars) => !st.sandbox && (stars || 0) > st.stars;
+    let tool, opts;
+    if (p.kind === 'piste') { tool = 'piste'; opts = { width: rec.width }; }
+    else if (p.kind === 'lift' && LIFTS[rec.type]) {
+      if (locked(LIFTS[rec.type].stars)) return fail('ui.requiresStars', { n: LIFTS[rec.type].stars });
+      tool = 'lift'; opts = { type: rec.type };
+    } else if (p.kind === 'building' && BUILDINGS[rec.type] && BUILDING_ORDER.includes(rec.type) && (rec.type !== 'parking' || g.road?.enabled)) {
+      if (locked(BUILDINGS[rec.type].stars)) return fail('ui.requiresStars', { n: BUILDINGS[rec.type].stars });
+      tool = 'building'; opts = { type: rec.type };
+    } else if (p.kind === 'decoration' && DECORATIONS[rec.type]) {
+      if (locked(DECORATIONS[rec.type].stars)) return fail('ui.requiresStars', { n: DECORATIONS[rec.type].stars });
+      tool = 'decoration'; opts = { type: rec.type };
+    } else return fail('input.pipette.cant');
+    if (!this.tools.has(tool)) return false;
+    g.events.emit('select', null);
+    this.activate(tool, opts);
+    g.events.emit('sfx', { name: 'click' });
+    return true;
+  }
+
+  /** Delete / Backspace: demolish the selected piste / lift / building / decoration (same popup as the tool) */
+  demolishSelection() {
+    const dem = this.tools.get('demolish');
+    const s = this._sel;
+    if (!dem?.request || !s) return false;
+    const r = this.game.renderer.domElement.getBoundingClientRect();
+    const at = this._pointer || { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    return dem.request(s, at.clientX, at.clientY);
   }
 
   update(dt) {

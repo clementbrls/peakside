@@ -24,12 +24,45 @@ function bindKeys() {
   if (keyBound) return;
   keyBound = true;
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !stack.length) return;
+    if (!stack.length) return;
+    const top = stack[stack.length - 1];
+    if (e.key === 'Enter') { enterKey(e, top); return; }
+    if (e.key !== 'Escape') return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    const top = stack[stack.length - 1];
     if (top.closable) top.close();
   }, true);
+}
+
+// bound at import time: this capture listener must run BEFORE ui.js's (Esc on the map = pause menu), else the Esc
+// that opens the pause menu reaches this one afterwards and closes it straight away
+if (typeof window !== 'undefined') bindKeys();
+
+/** Enter in a modal = its one primary (or danger) button, e.g. "OK" of a confirmation. A focused button, link or
+ *  of the modal / a field keeps its own Enter (a button focused behind the modal does not); a modal with several primary buttons does nothing (no guess). */
+function enterKey(e, top) {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !top.box) return;
+  const tg = e.target;
+  if (tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable)) return;
+  if (tg && top.box.contains(tg) && /^(BUTTON|A|SUMMARY)$/.test(tg.tagName)) return; // focused control of the modal
+  const btns = [...top.box.querySelectorAll('.btn-primary, .btn-danger')].filter((b) => !b.disabled && b.offsetParent !== null);
+  if (btns.length !== 1) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  btns[0].click();
+}
+
+/**
+ * A small confirmation popup that is not a modal (no backdrop, time keeps running) but takes the keys like one:
+ * Esc = close(), Enter = its one primary / danger button, and the game keys (tools, camera, toolbar) are ignored
+ * while it is open (modalCount() > 0). @returns {() => void} remove (call it when the popup closes by itself)
+ */
+export function keyLayer(box, close) {
+  bindKeys();
+  const entry = { close: () => { remove(); close(); }, closable: true, box };
+  const remove = () => { const i = stack.indexOf(entry); if (i >= 0) stack.splice(i, 1); };
+  stack.push(entry);
+  return remove;
 }
 
 /** number of modals currently open (menu, report, settings...) */
@@ -72,7 +105,7 @@ export function openModal(parent, opts = {}) {
   };
   if (closable) head.append(el('button', { class: 'icon-btn panel-close', 'aria-label': t('panel.close'), onclick: () => api.close(), html: '&times;' }));
   root.addEventListener('pointerdown', (e) => { if (e.target === root && closable) api.close(); });
-  const entry = { close: api.close, closable };
+  const entry = { close: api.close, closable, box };
   stack.push(entry);
   opts.game?.ui?.hold?.(true);
   parent.append(root);

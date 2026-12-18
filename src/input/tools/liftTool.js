@@ -3,6 +3,7 @@
 // Beyond the max length the line is clamped (the part past the max is drawn dashed red, a click builds the clamped lift).
 // When the terrain / rock refuses the line, the failing spot is shown (red ring + pole + red cable section).
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
+// Keyboard: Enter builds to the candidate / the point under the mouse (edit mode: applies the move); Esc cancels.
 import * as THREE from 'three';
 import { LIFTS, PISTE, BUILDINGS, TRAVEL } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
@@ -559,6 +560,10 @@ export class LiftTool {
       return false;
     }
     if (ev.key === 'Escape' && this.a) { this._reset(); return true; }
+    if (ev.key === 'Enter' && this.a && !ev.repeat) {
+      const p = this.cand || this._curPt;
+      if (p) { this._build(p); return true; }
+    }
     return false;
   }
 

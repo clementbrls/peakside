@@ -1,7 +1,10 @@
 // Demolish tool: click an entity -> small confirmation popup -> system.remove(id).
+// The popup takes Enter (= demolish) and Esc (= cancel) while it is open (kit.keyLayer). `request({kind,id}, x, y)` opens it
+// without the tool being active (Delete / Backspace on a selection, src/input/tools.js).
 import { el } from '../../ui/dom.js';
 import { t } from '../../core/i18n.js';
 import { uiPx, uiZoom } from '../../ui/uiScale.js';
+import { keyLayer } from '../../ui/kit.js';
 
 const SYSTEM_OF = { piste: 'pistes', lift: 'lifts', building: 'buildings', decoration: 'decorations' };
 const LIST_OF = { piste: 'pistes', lift: 'lifts', building: 'buildings', decoration: 'decorations' };
@@ -32,19 +35,28 @@ export class DemolishTool {
     }
     this._closePopup();
     const p = g.tools.pick(ev);
-    if (!p || !SYSTEM_OF[p.kind]) return;
+    if (p) this.request(p, ev.clientX, ev.clientY);
+  }
+
+  /** confirmation popup for entity p = {kind, id} at screen point (cx, cy); false when it cannot be demolished */
+  request(p, cx, cy) {
+    const g = this.game;
+    this._closePopup();
+    if (!p || !SYSTEM_OF[p.kind]) return false;
     const e = (g.state[LIST_OF[p.kind]] || []).find((x) => x.id === p.id);
-    if (p.kind === 'building' && e && e.type === 'home') {
+    if (!e) return false;
+    if (p.kind === 'building' && e.type === 'home') {
       g.events.emit('toast', { text: t('ui.demolish.noHome'), kind: 'bad' });
       g.events.emit('sfx', { name: 'error' });
-      return;
+      return false;
     }
-    if (p.kind === 'building' && e && e.owner === 'investor') {
+    if (p.kind === 'building' && e.owner === 'investor') {
       g.events.emit('toast', { text: t('ui.demolish.investor'), kind: 'bad' });
       g.events.emit('sfx', { name: 'error' });
-      return;
+      return false;
     }
-    this._openPopup(p, ev.clientX, ev.clientY);
+    this._openPopup({ kind: p.kind, id: p.id }, cx, cy);
+    return true;
   }
 
   onKey(ev) {
@@ -67,6 +79,8 @@ export class DemolishTool {
     pop.style.left = `${uiPx(Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2)))}px`;
     pop.style.top = `${uiPx(Math.max(8, Math.min(window.innerHeight - h - 8, cy - h - 12)))}px`;
     this.popup = pop;
+    // Enter = demolish (the danger button), Esc = cancel; the game keys wait while it is open
+    this._popKey = keyLayer(pop, () => this._closePopup());
     g.events.emit('sfx', { name: 'click' });
   }
 
@@ -86,6 +100,7 @@ export class DemolishTool {
   }
 
   _closePopup() {
+    if (this._popKey) { this._popKey(); this._popKey = null; }
     if (this.popup) { this.popup.remove(); this.popup = null; }
   }
 }

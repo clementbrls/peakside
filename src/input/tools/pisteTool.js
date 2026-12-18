@@ -7,7 +7,9 @@
 // Controls: click = add point; a click that SNAPS (station, piste, village) on the 2nd+ point finishes the piste;
 // right-click / Enter / double-click / "Terminer" = finish; Backspace or Ctrl+Z (or "Défaire") = remove the last
 // point (Ctrl+Z only undoes a previous construction when no point is placed: see onUndo); Esc = cancel the trace;
-// [ and ] or Shift+wheel = previous / next width preset. Edit mode: click a handle then click its new place.
+// [ and ] or Shift+wheel = previous / next width preset (trackpad: Shift + two-finger scroll, accumulated by
+// WheelSteps so one swipe does not run through every preset). activate({width}) = start with that width (pipette).
+// Edit mode: click a handle then click its new place.
 import * as THREE from 'three';
 import { PISTE, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
@@ -18,6 +20,7 @@ import { ensureUndo } from '../../core/undo.js';
 import { linkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
 import { dispM } from '../../world/altitude.js';
 import { uiPx, uiZoom } from '../../ui/uiScale.js';
+import { WheelSteps } from '../wheel.js';
 
 const MAX_ROWS = 1400;      // preview ribbon capacity (rows of 2 m)
 const MAX_DOTS = 128;
@@ -77,7 +80,7 @@ export class PisteTool {
     this._orig = null;
     this._cursorPt = null;
     this._exitEmitted = false;
-    this.width = PISTE.WIDTH_DEFAULT;
+    this.width = opts && opts.width > 0 ? clamp(Math.round(opts.width), PISTE.WIDTH_MIN, PISTE.WIDTH_MAX) : PISTE.WIDTH_DEFAULT;
     this._firstSnap = null;
     this._swallowUntil = 0;
     this._linkKey = '';
@@ -238,13 +241,13 @@ export class PisteTool {
     this.endTags = [0, 1].map(() => el('div', { class: 'pc-tag', style: { display: 'none' } }));
     root.append(this.bar, this.tip, ...this.endTags);
 
+    const steps = new WheelSteps(50);
     this._onWheel = (e) => {
       if (!e.shiftKey || !this._active) return;
       if (e.target !== g.renderer.domElement) return;
-      const dy = e.deltaY || e.deltaX;
-      if (!dy) return;
       e.preventDefault(); e.stopPropagation();
-      this._stepWidth(dy < 0 ? 1 : -1);
+      const n = steps.push(e);
+      if (n) this._stepWidth(n < 0 ? 1 : -1);
     };
     this._built = true;
   }
