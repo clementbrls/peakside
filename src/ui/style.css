@@ -921,47 +921,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .lv-lvl > i { display: block; min-width: 0; }
 .rp-wait { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; padding: 6px 10px; border-radius: 12px; background: rgba(108, 140, 255, .1); font-size: 14px; font-weight: 700; color: var(--text); }
 
-/* ---- land purchase (zones tool, src/input/tools/zonesTool.js) + procedural map seed (menu) */
-.zn-layer { position: fixed; inset: 0; pointer-events: none; z-index: 19; overflow: hidden; }
-.zn-label {
-  position: fixed; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 0;
-  padding: 3px 8px 2px; border-radius: 10px; background: rgba(255, 255, 255, .88); box-shadow: 0 2px 8px rgba(60, 80, 140, .22);
-  color: var(--text); font-weight: 900; line-height: 1.1; white-space: nowrap; will-change: transform;
-  transition: background .12s ease, box-shadow .12s ease;
-}
-.zn-label b { font-size: 13px; }
-.zn-label small { font-size: 10.5px; font-weight: 800; color: var(--muted); }
-.zn-label.poor b { color: var(--bad); }
-.zn-label.locked { background: rgba(236, 239, 247, .8); }
-.zn-label.locked b { color: var(--muted); }
-.zn-label.locked small { color: var(--warn); }
-.zn-label.hover { background: #fff; box-shadow: 0 0 0 2px var(--accent), 0 3px 10px rgba(60, 80, 140, .3); z-index: 1; }
-.zn-tip {
-  position: fixed; z-index: 30; pointer-events: none; min-width: 190px; max-width: 260px; padding: 8px 11px;
-  border-radius: 12px; background: var(--bg-solid); box-shadow: var(--shadow); font-size: 13px; color: var(--text);
-}
-.zn-tip.zn-ok { box-shadow: 0 0 0 2px var(--good), var(--shadow); }
-.zn-title { font-size: 14.5px; font-weight: 900; }
-.zn-status { font-size: 12px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
-.zn-status.owned { color: var(--good); }
-.zn-row { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; }
-.zn-row span:first-child { color: var(--muted); }
-.zn-row .bad { color: var(--bad); }
-.zn-hint { margin-top: 5px; font-size: 12px; font-weight: 800; color: var(--good); }
-.zn-reason { margin-top: 5px; font-size: 12px; font-weight: 800; color: var(--bad); }
-.zn-bar {
-  position: absolute; left: 12px; bottom: 92px; z-index: 22; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
-  max-width: min(360px, calc(calc(100vw / var(--ui-zoom, 1)) - 24px)); padding: 6px 9px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: auto;
-}
-.zn-bar-title { font-size: 13px; font-weight: 900; }
-.zn-bar-info { flex: 1 1 auto; font-size: 12px; font-weight: 700; color: var(--muted); }
-.zn-bar .btn { padding: 4px 9px; font-size: 12.5px; border-radius: 10px; }
-.game-ui.flyout-open .zn-tip { display: none !important; }
-@media (max-width: 640px) {
-  .zn-bar { left: 6px; bottom: 78px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 12px); }
-  .zn-label b { font-size: 12px; }
-}
+/* ---- procedural map seed (menu) */
 .menu-seed { gap: 8px; margin-top: 10px; }
 .menu-seed .seed-input { width: 92px; border: 0; border-radius: 8px; padding: 5px 8px; background: rgba(255, 255, 255, .9); font-weight: 800; color: var(--text); font-size: 15px; }
 .menu-seed .btn { padding: 5px 10px; font-size: 14px; }

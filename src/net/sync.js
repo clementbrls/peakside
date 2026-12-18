@@ -14,7 +14,8 @@ import { fmtMoney } from '../ui/dom.js';
 import { Presence } from './presence.js';
 
 const KINDS = ['pistes', 'lifts', 'buildings', 'decorations'];
-/** replicated top-level blocks sent whole by a delta (merge: objects merged key by key / owned tiles united) */
+/** replicated top-level blocks sent whole by a delta (merge: objects merged key by key / owned tiles united, minus the
+ *  tiles the sender gave back with an undo) */
 const WHOLE = ['zones', 'prices', 'loans', 'missions', 'events', 'idSlots'];
 const MERGE = new Set(['missions', 'idSlots']);
 /** what a guest's delta may change outside the entity lists (loans / events are host calls) */
@@ -32,7 +33,7 @@ const LOCAL_ACTIONS = [
   ['lifts', ['create', 'update', 'remove', 'upgrade', 'relocate']],
   ['buildings', ['create', 'update', 'remove']],
   ['decorations', ['create', 'update', 'remove']],
-  ['zones', ['buy']],
+  ['zones', ['withLand']], // a lift + the land under it (pistes / buildings buy theirs inside their own create)
   ['undo', ['undo']],
   ['economy', ['setTicketPrice', 'setFollowAdvised']],
 ];
@@ -245,8 +246,12 @@ export class NetSync {
     if (!v) return;
     if (!s.zones) s.zones = v;
     else {
+      // union (two players may buy land at the same time), minus what the sender released (undo) and does not own
       const owned = new Set([...(s.zones.owned || []), ...(v.owned || [])]);
+      const mine = new Set(v.owned || []);
+      for (const i of v.released || []) if (!mine.has(i)) owned.delete(i);
       s.zones = { ...s.zones, ...v, owned: [...owned] };
+      delete s.zones.released; // only meaningful in the delta of that undo
     }
     g.zones?.rebuildFromState?.();
     g.events.emit('zones:changed', { remote: true });

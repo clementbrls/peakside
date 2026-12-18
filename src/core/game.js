@@ -18,7 +18,6 @@ import { DemolishTool } from '../input/tools/demolishTool.js';
 import { PisteTool } from '../input/tools/pisteTool.js';
 import { LiftTool } from '../input/tools/liftTool.js';
 import { BuildTool } from '../input/tools/buildTool.js';
-import { ZonesTool } from '../input/tools/zonesTool.js';
 import { resolveMap } from '../world/procgen.js';
 import { ZoneSystem } from '../sim/zones.js';
 import { ZoneOverlay } from '../entities/zoneOverlay.js';
@@ -113,11 +112,8 @@ export function createGame(mapIdOrState, opts = {}) {
   game.tools.register('building', new BuildTool(game, 'building'));
   game.tools.register('lodging', new BuildTool(game, 'lodging'));
   game.tools.register('decoration', new BuildTool(game, 'decoration'));
-  // land purchase: only on maps with zones in play (the toolbar shows the button when game.tools.get('zones') exists)
-  if (game.zones.enabled) {
-    game.zoneOverlay = new ZoneOverlay(game);
-    game.tools.register('zones', new ZonesTool(game));
-  }
+  // land ownership outline (maps with zones in play); the land itself is bought by the constructions (src/sim/zones.js)
+  if (game.zones.enabled) game.zoneOverlay = new ZoneOverlay(game);
 
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
