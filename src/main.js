@@ -17,9 +17,13 @@ import { getMap } from './config/maps.js';
 import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
 import { hostGame, joinGame } from './net/index.js';
 import { initPwa } from './pwa/pwa.js';
+import { FramePacer, initPower, onPowerChange, pixelRatioCap } from './core/power.js';
+import { applyPixelRatio } from './core/quality.js';
+import './ui/power.css';
 
 applyUiScale(getSettings().uiScale);   // GUI scale (settings)
 initPwa();                             // offline play / install (service worker in production builds)
+initPower();                           // frame-rate cap, battery saver (src/core/power.js)
 const app = document.getElementById('app');
 const uiRoot = document.getElementById('ui');
 
@@ -32,6 +36,7 @@ let last = 0;
 let gestured = false;
 let autoPaused = false;
 let prevSpeed = 1;
+const pacer = new FramePacer();        // which animation frames the loop runs (src/core/power.js)
 
 // ---------------------------------------------------------------- renderer
 function createRenderer() {
@@ -40,7 +45,7 @@ function createRenderer() {
   canvas.id = 'game-canvas';
   app.insertBefore(canvas, uiRoot);
   const r = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'high-performance' });
-  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap(q.pixelRatio)));
   r.setSize(window.innerWidth, window.innerHeight);
   r.shadowMap.enabled = q.shadows > 0;
   r.shadowMap.type = THREE.PCFShadowMap;
@@ -112,6 +117,7 @@ async function start(mapOrState, opts) {
       // pause menu -> Load / Import: tear the current game down and start the given saved state
       game.events.on('game:load', (st) => { if (st && typeof st === 'object') { destroyGame(); start(st, {}); } });
       window.__peakside = game; // handy for debugging in the console
+      game.pacer = pacer;
       // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed, site}})
       game.events.on('game:new', (p) => { if (p && p.mapId) { destroyGame(); start(p.mapId, p.opts || {}); } });
       if (loaded) game.events.emit('game:loaded');
@@ -135,9 +141,13 @@ async function start(mapOrState, opts) {
   }, 30));
 }
 
+// frame pacing: the loop runs at the frame-rate cap while playing, at a few frames per second while the game is
+// paused and nothing moves (src/core/power.js). dt is the real time since the last frame that ran.
 function loop(now) {
   if (!running || !game) return;
   requestAnimationFrame(loop);
+  if (!pacer.shouldRun(now, game)) return;
+  game.frame = (game.frame || 0) + 1; // frames that ran (the money labels follow them, src/ui/fx.js)
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   game.update(dt);
@@ -146,6 +156,8 @@ function loop(now) {
 
 // ---------------------------------------------------------------- global events
 window.addEventListener('resize', () => game?.resize(window.innerWidth, window.innerHeight));
+// battery saver switched (settings, or the laptop plugged in / unplugged in "auto"): pixel ratio of the running game
+onPowerChange(() => { if (game) applyPixelRatio(game); });
 
 // first user gesture unlocks WebAudio
 const unlock = () => {

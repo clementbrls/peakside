@@ -3,6 +3,17 @@
 // Next game only: antialiasing (fixed when the WebGL context is made), the skier pool size (maxAgents) and the
 // coarser terrain mesh of the low preset (terrainStride).
 import { QUALITY_PRESETS } from '../config/balance.js';
+import { pixelRatioCap } from './power.js';
+
+/** renderer pixel ratio = device pixel ratio capped by the preset and the battery saver (src/core/power.js) */
+export function applyPixelRatio(game) {
+  const r = game?.renderer;
+  if (!r) return;
+  const pr = Math.min(window.devicePixelRatio || 1, pixelRatioCap((game.quality || {}).pixelRatio || 1));
+  if (r.getPixelRatio() === pr) return;
+  r.setPixelRatio(pr);
+  r.setSize(window.innerWidth, window.innerHeight);
+}
 
 /**
  * @param {object} game running game
@@ -16,8 +27,7 @@ export function applyQuality(game, id) {
   game.quality = { ...prev, ...q, id, antialias: prev.antialias, maxAgents: prev.maxAgents, terrainStride: prev.terrainStride };
   const r = game.renderer;
   if (r) {
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
-    r.setSize(window.innerWidth, window.innerHeight);
+    applyPixelRatio(game);
     const sh = q.shadows > 0;
     if (r.shadowMap.enabled !== sh) {
       r.shadowMap.enabled = sh;

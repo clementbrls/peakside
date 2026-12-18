@@ -1,10 +1,12 @@
 // Settings modal shared by the main menu (no game) and the in-game pause menu.
-// Language (live), quality (live in game, except antialiasing / skier pool: next game), volumes, night report, wheel / trackpad, controls help.
+// Language (live), quality (live in game, except antialiasing / skier pool: next game), frame-rate cap and battery
+// saver (live, src/core/power.js), volumes, night report, wheel / trackpad, controls help.
 import { el, clear } from './dom.js';
 import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
 import { applyQuality } from '../core/quality.js';
+import { getPower, setPower, onPowerChange, FPS_CHOICES, SAVER_CHOICES } from '../core/power.js';
 import { isDevEnabled, setDevEnabled } from './devMode.js';
 import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
 import { controlsHelp, wheelSetting } from './controlsHelp.js';
@@ -67,7 +69,8 @@ export function openSettings(parent, opts = {}) {
   let quality = opts.quality || getSettings().quality || 'high';
   const body = el('div', { class: 'settings' });
   let off = null;
-  const modal = openModal(parent, { title: t('panel.settings.title'), game, className: 'modal-settings', onClose: () => off?.() });
+  let offPower = null;
+  const modal = openModal(parent, { title: t('panel.settings.title'), game, className: 'modal-settings', onClose: () => { off?.(); offPower?.(); } });
   modal.body.append(body);
 
   function render() {
@@ -93,6 +96,26 @@ export function openSettings(parent, opts = {}) {
     const note = el('div', { class: 'set-note', text: t(game ? 'panel.settings.qualityLive' : 'panel.settings.qualityNote') });
     note.hidden = true;
     body.append(note);
+
+    // frame-rate cap + battery saver (live, src/core/power.js)
+    const pw = getPower();
+    body.append(el('div', { class: 'set-row' }, [
+      el('div', { class: 'set-lab', text: t('panel.settings.fps') }),
+      seg(FPS_CHOICES.map((f) => ({ id: f, label: f ? String(f) : t('panel.settings.fpsMax') })), pw.fps, (f) => setPower({ fps: f })),
+    ]));
+    body.append(el('div', { class: 'set-row' }, [
+      el('div', { class: 'set-lab', text: t('panel.settings.saver') }),
+      seg(SAVER_CHOICES.map((v) => ({ id: v, label: t(`panel.settings.saver.${v}`) })), pw.saver, (v) => setPower({ saver: v })),
+    ]));
+    const saverNote = el('div', { class: 'set-note' });
+    const saverText = () => {
+      const p = getPower();
+      saverNote.textContent = `${t('panel.settings.saverHint')}${p.saver === 'auto' ? ` ${t(p.saverOn ? 'panel.settings.saverAutoOn' : 'panel.settings.saverAutoOff')}` : ''}`;
+    };
+    saverText();
+    body.append(saverNote);
+    offPower?.();
+    offPower = onPowerChange(saverText);
 
     // GUI scale (live; saved when the slider is released)
     const scOut = el('span', { class: 'set-vol-val', text: `${Math.round(uiZoom() * 100)} %` });
