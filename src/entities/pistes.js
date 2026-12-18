@@ -234,6 +234,9 @@ const _dc = DIFF_COLORS.map((c) => new THREE.Color(c));
 
 // ------------------------------------------------------------------ system
 
+const NET_HALF = 1.8;                     // half length of a safety net panel (m, see _netGeo)
+const _UP = new THREE.Vector3(0, 1, 0), _netZ = new THREE.Vector3();
+
 export class PisteSystem {
   constructor(game) {
     this.game = game;
@@ -1311,13 +1314,16 @@ export class PisteSystem {
         if (W[i] < thr) continue;
         let tx = P[(i + 1) * 3] - P[(i - 1) * 3], tz = P[(i + 1) * 3 + 2] - P[(i - 1) * 3 + 2];
         const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-        S.q.setFromAxisAngle(S.ax.set(0, 1, 0), Math.atan2(tx, tz));
         for (const sg of [-1, 1]) {
           const x = P[i * 3] + tz * hw * sg, z = P[i * 3 + 2] - tx * hw * sg;
           if (this._covered(x, z, it, hw)) continue;
           if (c >= this._netCap) break;
-          S.p.set(x, T.heightAt(x, z) - 0.05, z);
-          S.m4.compose(S.p, S.q, S.s.set(1, 1, 1));
+          // the panel follows the ground along its length: sheared (posts stay vertical), bottom edge from one end's
+          // ground height to the other's, sunk a little so a bump in the middle does not show a gap
+          const h0 = T.heightAt(x - tx * NET_HALF, z - tz * NET_HALF), h1 = T.heightAt(x + tx * NET_HALF, z + tz * NET_HALF);
+          const k = (h1 - h0) / (2 * NET_HALF);
+          S.m4.makeBasis(S.ax.set(tz, 0, -tx), _UP, _netZ.set(tx, k, tz));
+          S.m4.setPosition(x, (h0 + h1) / 2 - 0.12, z);
           mesh.setMatrixAt(c++, S.m4);
         }
       }
