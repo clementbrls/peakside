@@ -1360,22 +1360,31 @@ export class Graph {
   /**
    * Way home to village h from `node` for level L (table of routeHome): `out.time` = real travel time in s-sim (riding
    * down counted as ride + wait, without its route penalty; INF when there is no way), `out.lift` = it rides a lift
-   * (up or down), `out.up` = it rides a lift UP (deadline 16:30; riding down only: the last descent, later).
+   * (up or down), `out.up` = it rides a lift UP (deadline 16:30; riding down only: the last descent, later),
+   * `out.board` = s-sim until boarding the LAST lift of the route (the way to its line + the line): the deadline only
+   * concerns that boarding, the ride and the runs after it still go on once the lifts have stopped (0 without a lift).
    * Walks the route once, no allocation. @returns {object} out
    */
   homeRoute(h, node, L, out) {
     const r = this.routeHome(h, L, node);
-    out.time = INF; out.lift = false; out.up = false;
+    out.time = INF; out.lift = false; out.up = false; out.board = INF;
     if (node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return out;
-    let n = node, guard = 0, time = 0, lift = false, up = false;
+    let n = node, guard = 0, time = 0, lift = false, up = false, board = 0;
     while (guard++ < 400) {
       const ei = r.next[n];
       if (ei < 0) break;
       const e = this.edges[ei];
-      if (e.kind === 'down') { time += e.time || e.ride || 0; lift = true; } else { time += e.cost; if (e.kind === 'lift') lift = up = true; }
+      if (e.kind === 'down') {
+        const t = e.time || e.ride || 0;
+        board = time + Math.max(0, t - (e.ride || 0));
+        time += t; lift = true;
+      } else {
+        if (e.kind === 'lift') { board = time + Math.max(0, e.cost - (e.ride || 0)); lift = up = true; }
+        time += e.cost;
+      }
       n = e.to;
     }
-    out.time = time; out.lift = lift; out.up = up;
+    out.time = time; out.lift = lift; out.up = up; out.board = board;
     return out;
   }
 

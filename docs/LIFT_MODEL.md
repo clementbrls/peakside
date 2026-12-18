@@ -231,8 +231,12 @@ descente 60 s). Files vides : environ 30 % / 70 %. Si le TSD4 a 40 s d'attente (
 ### 3.5 Retour au village et dernière remontée
 - À chaque décision après 14:00 :
   - `tRetour = routeHome(home).dist[nœud]` (s-sim, files comprises) ;
+  - `tEmbarque` = temps jusqu'à l'embarquement dans la **dernière** remontée de cette route (trajet + sa file ;
+    `homeRoute().board`) : 16:30 ne borne que cet embarquement, la montée et la descente au village peuvent finir
+    après (déc. 2026 : comparer `tRetour` entier interdisait toute la journée un versant dont le retour passe par
+    une remontée, p. ex. la face nord du Petit Bois) ;
   - `tRestant = (LAST_RIDE_MIN − minutes) / MIN_PER_S`.
-  - Si `tRetour + 25 + 20 %` atteint ou dépasse `tRestant` et que la route passe par une remontée, le skieur passe en
+  - Si `tEmbarque + 25 + 20 %` atteint ou dépasse `tRestant` et que la route passe par une remontée, le skieur passe en
     `returning` et pense « Il faut rentrer à {village} avant la fermeture ! ».
 - Départ normal (fatigue, 16:30, humeur basse) : route vers **son** village. Le multi-source sert uniquement de
   secours.
