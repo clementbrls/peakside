@@ -1149,7 +1149,8 @@ html { -webkit-tap-highlight-color: transparent; }
 .lvl-gauge.big .lg-track > b { border-radius: 7px; }
 .lvl-gauge.big .lg-lab { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .lvl-gauge.big .lg-val { font-size: 11.5px; font-weight: 700; color: var(--muted); }
-@media (max-width: 560px) { .chip-visitors .lvl-gauge { height: 18px; } .chip-visitors .lvl-gauge .lg-track { width: 4px; } }
+/* phone: no gauges in the HUD chip (the top bar would wrap the compass to another line); they stay in "Why N visitors?" */
+@media (max-width: 560px) { .chip-visitors .lvl-gauge { display: none; } }
 
 /* "why N visitors?": one compact row per factor (label | bar | multiplier) */
 .dm-why .advice-item { margin-bottom: 8px; }

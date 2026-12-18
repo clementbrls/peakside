@@ -68,7 +68,7 @@ const REAL_ZONES = {
   grid: 20,                        // 20 x 20 tiles of 320 m (480 m real)
   start: { left: 1, right: 1, up: 2, down: 1 }, // owned at start: 3 x 4 tiles around the start village (resolveMap
                                    // turns the long side uphill)
-  basePrice: 12000,                // price = basePrice x interest x snow factor, rounded to 1 k (~7-23 k a tile)
+  basePrice: 8000,                 // price = basePrice x interest x snow factor, rounded to 1 k (~5-15 k a tile; was 12 k: land cost more than the first piste)
   vertRef: 260,                    // interest = clamp(0.6 + skiable vertical drop of the tile / vertRef, 0.6, 1.9)
   snowMargin: 120,                 // "skiable": only the part above snowDatum - snowMargin counts (low valley = cheap)
   interestMin: 0.6,
