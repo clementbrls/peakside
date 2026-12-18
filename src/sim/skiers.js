@@ -80,6 +80,7 @@ const EMOTE_FOR = {
   // riding a lift down: no bubble (neutral, positive line in the feed)
 };
 const NOISE_SPAN = CHOICE.NOISE[1] - CHOICE.NOISE[0];
+const PLAN_PATH_MAX = 48;   // edges of a day-plan path (longer ways: that target is skipped)
 /** clock minutes by which a way home must be done: last ride up (16:30), or the last descent when it only rides down */
 function homeDeadline(hr) { return hr.up ? TIME.LAST_RIDE_MIN : TIME.LAST_RIDE_MIN + QUEUE.DOWN_GRACE_MIN; }
 function popcount(v) { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
@@ -116,6 +117,7 @@ class Agent {
     this.x = 0; this.y = 0; this.z = 0; this.yaw = 0; this.pitch = 0; this.roll = 0;
     this.vis = false; this.sit = false;
     this.recentPistes = new Int32Array(8);
+    this.path = new Int32Array(PLAN_PATH_MAX); // day plan: edges to the target lift (walks, pistes, lifts), target last
     this.reset();
   }
 
@@ -141,6 +143,8 @@ class Agent {
     this.returning = false; this.missed = false; this.recentPistes.fill(0); this.rpI = 0;
     this.patience = 0; this.switchT = 0; this.perceived = 0; this.lapMood0 = 0; this.runLift = 0; this.rides = 0;
     this.qDown = false; this.downloads = 0; // in the line / on the ride DOWN of eLift (graph 'down' edge)
+    // day plan (first choice of the day, _planDay): target lift, path to it (this.path[pathI..pathN-1]), graph version
+    this.planned = false; this.dest = 0; this.pathI = 0; this.pathN = 0; this.destVer = -1;
     // ski patrol: piste + position of the injury, time waited, patroller on the way (-1), reachability by a post
     // (0 unknown / 1 yes / -1 no, set by PatrolSystem), care building, bystander scan timer
     this.injPiste = 0; this.injS = 0; this.injT = 0; this.rescuer = -1; this.lostT = 0; this.reach = 0; this.careBid = 0; this.scanT = 0;
@@ -172,10 +176,11 @@ export class SkierSystem {
     this._followPos = { x: 0, y: 0, z: 0 };
     this.stats = { spawned: 0, virtual: 0, runs: 0, rides: 0, meals: 0, stuck: 0, gone: 0 };
     // per-day flow telemetry (flowReport): real agents gone today, their rides, sectors seen, explorers
-    this.flow = { gone: 0, rides: 0, seen2: 0, explorers: 0, explorersSeen2: 0, balks: 0, switches: 0, abandons: 0, homeRush: 0, missed: 0, shuttle: 0, downloads: 0 };
+    this.flow = { gone: 0, rides: 0, seen2: 0, explorers: 0, explorersSeen2: 0, balks: 0, switches: 0, abandons: 0, homeRush: 0, missed: 0, shuttle: 0, downloads: 0, plans: 0, planFar: 0, planSki: 0 };
     this._waitOf = (id, down) => { const r = this.game.lifts.getRuntime(id); return r ? (down ? r.downEma : r.waitEma) : 0; };
     this._hungerK = 1;
-    this._plan = 1; this._noWay = false; this._tooFar = false; // plan factor of the last scored candidate (_scorePiste / _scoreLift), no way back
+    this.dayPlan = true;      // day plan at the first choice of the day (_planDay); false = local choice only (A/B checks)
+    this._plan = 1; this._noWay = false; this._tooFar = false; this._u = 0; // plan factor of the last scored candidate (_scorePiste / _scoreLift), no way back
     // ski patrol: skiers lying on a piste, waiting for a patroller (read by PatrolSystem); per-piste risk cache
     this.injured = [];
     this.injuryMul = 1;      // dev panel multiplier
@@ -391,7 +396,7 @@ export class SkierSystem {
   onLiftRemoved(id, skiers) {
     for (const a of skiers) {
       if (!a || !a.active) continue;
-      a.eKind = E_NONE; a.plan = -1; a.qDown = false;
+      a.eKind = E_NONE; a.plan = -1; a.qDown = false; this._dropDest(a);
       if (a.state === ST_QUEUE || a.state === ST_RIDE) {
         a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; a.sit = false;
         a.y = this.game.terrain.heightAt(a.x, a.z);
@@ -896,7 +901,7 @@ export class SkierSystem {
 
   _startGoal(a, goal) {
     a.goal = goal; a.balkFrom = 0;
-    a.plan = -1;
+    a.plan = -1; this._dropDest(a);
     return this._followRoute(a);
   }
 
@@ -1131,7 +1136,7 @@ export class SkierSystem {
         if (st.time.minutes >= CHOICE.RETURN_FROM) a.leaving = true;
         this.flow.homeRush++;
         this._think(a, 'homeRush', false, { village: gr.homeName(a.home) });
-        if (!a.leaving) { a.goal = G_HOME; a.plan = -1; a.balkFrom = 0; this._followRoute(a); return; }
+        if (!a.leaving) { a.goal = G_HOME; a.plan = -1; a.balkFrom = 0; this._dropDest(a); this._followRoute(a); return; }
       }
     }
     if (a.leaving) { this._startLeaving(a); return; }
@@ -1164,6 +1169,13 @@ export class SkierSystem {
           this._note(a, 'complaints', 'cold');
         }
       }
+    }
+
+    // day plan: on the way to the lift picked at arrival, or (first choice of the day) pick it over the whole domain
+    if (a.dest) { if (this._followDest(a)) return; }
+    else if (!a.planned && a.rides === 0 && a.conf >= 1 && this.dayPlan) {
+      a.planned = true;
+      if (this._planDay(a)) return;
     }
 
     // pick the next piste / lift (LIFT_MODEL §3.3: pleasure per minute for lifts, fit x anticipation for pistes)
@@ -1246,6 +1258,114 @@ export class SkierSystem {
   }
 
   /**
+   * Day plan (first choice of the day, from the village / lodging / rental shop): every lift of the domain this skier
+   * can reach is a candidate, not only those a few steps away. The way there comes from graph.planTree (walks, pistes
+   * of his level, lifts; felt time `c`, metres skied on the way `G`). Over a morning horizon H the skier expects
+   *   U = (G + max(0, H - c) x u) / H        u = the lift's pleasure per second (_scoreLift, with its line and the
+   *                                              skiers already heading there counted in it)
+   * and picks with weight (U / RATE_REF)^SHARPNESS x noise, like any lift choice. So a lift next door wins when it is as
+   * good, but a better or emptier lift reached by skiing down a piste (or after a short lift and a run) gets its share,
+   * and the morning crowd spreads over the bases. Beginners still learning (conf < 1) keep the carpet logic.
+   * @returns {boolean} true when the skier set off (a.dest / a.path), false = choose locally as usual
+   */
+  _planDay(a) {
+    const g = this.game, gr = g.graph, lifts = g.lifts, rng = g.rng;
+    const minutes = g.state.time.minutes;
+    if (a.node < 0 || minutes >= TIME.LAST_RIDE_MIN) return false;
+    const L = a.level;
+    const H = Math.min(CHOICE.PLAN_HORIZON, TIME.LAST_RIDE_MIN - minutes) / MIN_PER_S;
+    if (!(H > 1)) return false;
+    // skiers already on their way through / to a lift count in its line (else the whole morning rush picks the same
+    // lift, or the same short lift on the way to it)
+    const head = this._headN || (this._headN = new Map());
+    head.clear();
+    const E = gr.edges;
+    for (const o of this.agents) {
+      if (!o.active || !o.dest) continue;
+      for (let i = o.pathI; i < o.pathN; i++) {
+        const pe = E[o.path[i]];
+        if (pe && pe.kind === 'lift') head.set(pe.liftId, (head.get(pe.liftId) || 0) + 1);
+      }
+    }
+    const tree = gr.planTree(a.node, L, this.simClock, this._lineWait || (this._lineWait = (id) => this._seenWait(id)));
+    if (!tree) return false;
+    const cost = tree.cost, gain = tree.gain;
+    const cand = this._pc || (this._pc = []), cw = this._pw || (this._pw = []);
+    cand.length = 0; cw.length = 0;
+    let total = 0;
+    for (const l of g.state.lifts) {
+      const ei = gr.liftEdgeOf(l.id);
+      if (ei < 0) continue;
+      const e = E[ei];
+      // a trap for this level (no way down for him from the top) only next door, x CHOICE.TRAP like on the spot
+      if (!e.usable || !e.val || (e.val.trap[L] && !tree.foot[e.from])) continue;
+      const c = cost[e.from];
+      if (!(c < H)) continue;
+      const rt = lifts.getRuntime(l.id);
+      if (!rt || !this._liftUsable(rt)) continue;
+      this._u = 0;
+      const w0 = this._scoreLift(a, e, L, 0, false, false, minutes, head.get(l.id) || 0);
+      if (!(w0 > 0) || this._plan <= CHOICE.PLAN_NO_WAY_BACK || !(this._u > 0)) continue;
+      const U = (Math.max(0, gain[e.from]) + (H - c) * this._u) / H;
+      // same weight as _scoreLift (its trap / ban factors kept) with U in place of u
+      const w = w0 * Math.pow(U / this._u, CHOICE.SHARPNESS) * (CHOICE.NOISE[0] + NOISE_SPAN * rng());
+      if (!(w > 0)) continue;
+      cand.push(ei); cw.push(w); total += w;
+    }
+    if (!(total > 0)) return false;
+    let r = rng() * total, pick = cand.length - 1;
+    for (let i = 0; i < cand.length; i++) { r -= cw[i]; if (r <= 0) { pick = i; break; } }
+    const ei = cand[pick], e = E[ei];
+    // path: tree edges from the root to the lift bottom, then the lift itself
+    let n = 0, v = e.from;
+    const path = a.path;
+    path[n++] = ei;
+    while (v !== a.node) {
+      const pe = tree.prev[v];
+      if (pe < 0 || n >= PLAN_PATH_MAX) return false;
+      path[n++] = pe; v = E[pe].from;
+    }
+    path.subarray(0, n).reverse();
+    a.dest = e.liftId; a.pathI = 0; a.pathN = n; a.destVer = gr.version; a.plan = -1;
+    // telemetry: plans whose way rides another lift or skis a piste first (planFar), skis a piste (planSki)
+    this.flow.plans++;
+    let far = false, ski = false;
+    for (let i = 0; i < n - 1; i++) { const k = E[path[i]].kind; if (k !== 'walk') far = true; if (k === 'piste') ski = true; }
+    if (far) this.flow.planFar++;
+    if (ski) this.flow.planSki++;
+    return this._followDest(a);
+  }
+
+  /** next edge of the day plan; false (plan dropped) when the skier is no longer on it or the network changed */
+  _followDest(a) {
+    const gr = this.game.graph;
+    if (!a.dest) return false;
+    if (a.destVer !== gr.version || a.pathI >= a.pathN) { this._dropDest(a); return false; }
+    const ei = a.path[a.pathI];
+    const e = gr.edges[ei];
+    if (!e || e.from !== a.node || !e.usable) { this._dropDest(a); return false; }
+    if (e.kind === 'lift') {
+      const rt = this.game.lifts.getRuntime(e.liftId);
+      if (!rt || !this._liftUsable(rt)) { this._dropDest(a); return false; }
+    }
+    a.pathI++;
+    if (a.pathI >= a.pathN) this._dropDest(a);   // the target itself: from its line on, a skier like any other
+    a.plan = -1;
+    this._takeEdge(a, ei);
+    return true;
+  }
+
+  _dropDest(a) { a.dest = 0; a.pathI = 0; a.pathN = 0; a.destVer = -1; }
+
+  /** wait (s-sim) a skier expects at a lift on his way: the line he would see (+ skiers heading there) or its average */
+  _seenWait(liftId) {
+    const rt = this.game.lifts.getRuntime(liftId);
+    if (!rt) return 0;
+    const N = rt.queue.length + ((this._headN && this._headN.get(liftId)) || 0);
+    return Math.max(rt.waitEma || 0, N * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W));
+  }
+
+  /**
    * "Plan" factor of a lift top (LIFT_MODEL §3.3/3.5): a top from which the way home needs a lift loses its appeal
    * when that way (with its lines) no longer fits in the time left, with the margins of the return trigger. Skiing
    * down to the village is always possible, so tops with a lift-free way home keep 1.
@@ -1287,11 +1407,11 @@ export class SkierSystem {
    * lift weight = (pleasure per second / RATE_REF)^SHARPNESS x trap x mixed node (LIFT_MODEL §3.3). The wait is the one
    * the skier SEES (line length, not throughput), without the per-skier noise of §3.4 (that one is drawn at the line).
    */
-  _scoreLift(a, e, L, walk, hasPiste, hasCarpet, minutes) {
+  _scoreLift(a, e, L, walk, hasPiste, hasCarpet, minutes, extraQ = 0) {
     const g = this.game, gr = g.graph, lifts = g.lifts;
     const rt = lifts.getRuntime(e.liftId);
     const val = e.val;
-    this._plan = 1; this._noWay = false; this._tooFar = false;
+    this._plan = 1; this._noWay = false; this._tooFar = false; this._u = 0;
     if (!rt || !val) { // no value card yet (should not happen): historical fit weight
       return CHOICE_WEIGHT[gr.liftFitness(e, L)] / (1 + lifts.estimatedWait(e.liftId) / 45);
     }
@@ -1305,7 +1425,7 @@ export class SkierSystem {
     if (!(V > 0)) w = 0.001;
     else {
       const def = rt.def;
-      const N = rt.queue.length;
+      const N = rt.queue.length + extraQ;   // extraQ: skiers already heading there (day plan)
       const tSeen = N * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W);
       const T = CHOICE.WALK_AV * walk + CHOICE.WAIT_AV * tSeen + rt.rideTime * (1 - CHOICE.COMFORT_RIDE * def.comfort) + (link ? val.tLink[L] : val.tDown[L]);
       let u = V / Math.max(1, T);
@@ -1322,6 +1442,7 @@ export class SkierSystem {
       if (hasCarpet) u *= rt.type === 'carpet' ? CHOICE.CARPET_BOOST : Math.max(0.1, a.conf);
       if (e.liftId === a.favLift) u *= 1 + CHOICE.FAV * (1 - ex);
       else if (e.liftId === a.lastLift) u *= 1 - CHOICE.REPEAT_EXPLORER * ex;
+      this._u = u;
       w = Math.pow(u / CHOICE.RATE_REF, CHOICE.SHARPNESS);
       if (hasPiste) w *= CHOICE.MIXED_LIFT;
       if (trap) w *= CHOICE.TRAP;
@@ -1337,7 +1458,7 @@ export class SkierSystem {
       if (a.mood >= 70 && g.rng() < 0.4) this._think(a, 'leavingHappy', true);
       else if (a.mood < 35 && g.rng() < 0.5) this._think(a, 'leavingSad', false);
     }
-    a.goal = G_HOME; a.plan = -1; a.balkFrom = 0;
+    a.goal = G_HOME; a.plan = -1; a.balkFrom = 0; this._dropDest(a);
     void noExit;
     this._followRoute(a);
   }
@@ -1514,7 +1635,7 @@ export class SkierSystem {
       this.flow.balks++;
       a.banLift = e.liftId; a.banUntil = this.simClock + QUEUE.BAN_SECONDS;
       a.balkFrom = e.liftId;
-      a.node = e.from; a.eKind = E_NONE; a.plan = -1;
+      a.node = e.from; a.eKind = E_NONE; a.plan = -1; this._dropDest(a);
       a.state = ST_CHOOSE; a.timer = 0.2;
       return false;
     }
