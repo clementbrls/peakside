@@ -367,11 +367,17 @@ export class Scenery {
     const prev = this._snowPrev;
     if (!this.snow.visible || !prev || snap) {
       (this._snowPrev ||= new THREE.Vector3()).copy(cam.position);
+      this._snowPrevDist = dist;
       if (!this.snow.visible) m.uFall.value.set(0, 0, 0); // restart the fall phase (float precision)
     } else {
       const d = _snowD.subVectors(cam.position, prev), along = d.dot(_snowFwd);
       const mLat = SNOW_DEPTH / (0.85 * Math.max(dist, 1)), mFwd = SNOW_ZOOM / Math.max(dist, 1);
-      const S = m.uSnow.value.addScaledVector(d, mLat).addScaledVector(_snowFwd, along * (mFwd - mLat));
+      // a zoom towards the cursor also slides the camera sideways: near flakes would sweep across the screen (worst up
+      // close, where mLat is large). While the distance changes, only the damped glide along the view counts.
+      const zooming = Math.abs(dist - (this._snowPrevDist ?? dist)) > 1e-4 * Math.max(dist, 1);
+      const S = zooming ? m.uSnow.value.addScaledVector(_snowFwd, along * mFwd)
+        : m.uSnow.value.addScaledVector(d, mLat).addScaledVector(_snowFwd, along * (mFwd - mLat));
+      this._snowPrevDist = dist;
       S.set(S.x - Math.floor(S.x / SNOW_BOX) * SNOW_BOX, S.y - Math.floor(S.y / SNOW_BOX) * SNOW_BOX, S.z - Math.floor(S.z / SNOW_BOX) * SNOW_BOX);
       prev.copy(cam.position);
     }
