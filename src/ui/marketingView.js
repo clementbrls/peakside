@@ -16,6 +16,7 @@ import './sinks.css';
 export function marketingView(game) {
   const targets = {};    // kind -> chosen target
   const status = el('div', { class: 'mkt-status' });
+  status.hidden = true;
   const cards = MARKETING.ORDER.map((kind) => card(game, kind, targets));
   const root = el('div', { class: 'sec mkt' }, [
     el('div', { class: 'sec-title' }, [el('span', { class: 'mkt-ico', html: icon('megaphone', 16) }), el('span', { text: t('mkt.title') })]),
