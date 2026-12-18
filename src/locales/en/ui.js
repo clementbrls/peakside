@@ -70,6 +70,7 @@ export default {
   'ui.menu.paused': 'Paused',
   'ui.menu.resume': 'Resume',
   'ui.menu.backToMenu': 'Back to main menu',
+  'ui.menu.savedNow': 'Saved just now', 'ui.menu.savedMin': 'Saved {n} min ago', 'ui.menu.savedH': 'Saved {n} h ago',
   'ui.pwa.offlineReady': 'Playable offline',
   'ui.pwa.offlineReadyTip': 'The game is stored on this device: it starts and plays without a connection (multiplayer needs the internet).',
   'ui.pwa.offline': 'Offline',
