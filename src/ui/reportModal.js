@@ -8,6 +8,7 @@ import { createChart } from './chart.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
 import { adviceText } from '../sim/advice.js';
+import { pisteMapButton } from './pisteMapModal.js';
 
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
 const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
@@ -353,7 +354,8 @@ export class ReportModal {
           else g.simulation?.startNextSeason?.();
         },
       });
-      m.body.append(hero, chips, chartBox, cols, el('div', { class: 'row-end' }, btn));
+      const mapBtn = pisteMapButton(g, { className: 'btn' }); // the season's piste map, to keep or share
+      m.body.append(hero, chips, chartBox, cols, el('div', { class: 'row-end' }, [mapBtn, btn]));
       chart = createChart(chartBox, { height: 150 });
       chart.setData({
         labels: hist.map((h) => `${t('panel.day')} ${h.day}`),
