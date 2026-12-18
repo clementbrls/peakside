@@ -76,6 +76,7 @@ export default {
   'ui.menu.paused': 'Pause',
   'ui.menu.resume': 'Reprendre',
   'ui.menu.backToMenu': 'Retour au menu principal',
+  'ui.menu.savedNow': 'Sauvegardé à l’instant', 'ui.menu.savedMin': 'Sauvegardé il y a {n} min', 'ui.menu.savedH': 'Sauvegardé il y a {n} h',
   'ui.pwa.offlineReady': 'Jouable hors ligne',
   'ui.pwa.offlineReadyTip': 'Le jeu est enregistré sur cet appareil : il se lance et se joue sans connexion (le multijoueur demande internet).',
   'ui.pwa.offline': 'Hors ligne',

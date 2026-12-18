@@ -9,7 +9,7 @@ import {
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
 import { dayLiftStats, dayPatrolStats } from '../core/state.js';
-import { INF } from './graph.js';
+import { INF, BOARD_SKI_K } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
 const MIN_PER_S = (TIME.DAY_END_MIN - TIME.DAY_START_MIN) / TIME.DAY_SECONDS; // game minutes per sim second
@@ -92,7 +92,7 @@ const _pv = new THREE.Matrix4();
 
 const _tmp = { x: 0, y: 0, z: 0, yaw: 0 };
 const _dir = { x: 0, y: 0, z: 0 };
-const _home = { time: 0, lift: false, up: false };   // graph.homeRoute() result (way home: real time, rides a lift)
+const _home = { time: 0, lift: false, up: false, board: 0 };   // graph.homeRoute() result (way home: real time, rides a lift, time to board its last lift)
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
@@ -1122,8 +1122,8 @@ export class SkierSystem {
       else if (st.time.minutes >= TIME.LAST_RIDE_MIN) a.leaving = true;
       else if (a.mood <= 10) { a.leaving = true; this._think(a, 'leavingSad', false); }
     }
-    // way back to the own village (LIFT_MODEL §3.5): when it needs a lift and takes (with its lines) about the time
-    // left before 16:30, head back now. Checked at every decision (a cross-valley round trip can exceed a whole
+    // way back to the own village (LIFT_MODEL §3.5): when it needs a lift and reaching the line of its last lift (with
+    // the lines) takes about the time left before 16:30, head back now (the ride and the runs after it may end later). Checked at every decision (a cross-valley round trip can exceed a whole
     // day at this time scale, so waiting for RETURN_FROM would strand them); from RETURN_FROM on the day ends at the
     // village, before that the skier goes on skiing on his own side.
     if (!a.leaving && a.home >= 0) {
@@ -1131,7 +1131,7 @@ export class SkierSystem {
       const hr = gr.homeRoute(a.home, a.node, a.level, _home);
       const tLeft = (homeDeadline(hr) - st.time.minutes) / MIN_PER_S;
       const tBack = hr.time;
-      if (tBack > 0 && tBack < INF_HALF && tBack * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN >= tLeft && hr.lift) {
+      if (tBack > 0 && tBack < INF_HALF && hr.board * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN >= tLeft && hr.lift) {
         a.returning = true;
         if (st.time.minutes >= CHOICE.RETURN_FROM) a.leaving = true;
         this.flow.homeRush++;
@@ -1367,10 +1367,11 @@ export class SkierSystem {
 
   /**
    * "Plan" factor of a lift top (LIFT_MODEL §3.3/3.5): a top from which the way home needs a lift loses its appeal
-   * when that way (with its lines) no longer fits in the time left, with the margins of the return trigger. Skiing
+   * when the way to its last lift (with the lines) no longer fits before that lift stops boarding, with the margins of
+   * the return trigger (the ride and the runs down after it do not need to fit before 16:30). Skiing
    * down to the village is always possible, so tops with a lift-free way home keep 1.
    */
-  _planFactor(a, top, minutes, extra = 0) {
+  _planFactor(a, top, minutes, extra = 0) {   // extra: s-sim spent before `top` is reached / after it, before heading back
     this._noWay = false; this._tooFar = false;
     if (a.home < 0) return 1;
     const gr = this.game.graph;
@@ -1378,7 +1379,7 @@ export class SkierSystem {
     const back = hr.time;
     if (back >= INF_HALF) { this._noWay = true; return CHOICE.PLAN_NO_WAY_BACK; }
     if (!(back > 0) || !hr.lift) return 1;
-    const need = back * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN + extra;
+    const need = hr.board * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN + extra;
     const slack = (homeDeadline(hr) - minutes) / MIN_PER_S - need;
     if (slack <= 0 && (homeDeadline(hr) - TIME.LIFTS_OPEN_MIN) / MIN_PER_S <= need) this._tooFar = true; // not even in a whole day
     return slack >= 60 ? 1 : slack > 0 ? Math.max(0.05, slack / 60) : CHOICE.PLAN_NO_WAY_BACK;
@@ -1397,8 +1398,8 @@ export class SkierSystem {
     let seen = false;
     for (let k = 0; k < 8; k++) if (rp[k] === e.pisteId) { seen = true; break; }
     if (!seen) w *= 1 + 0.3 * a.explore;
-    // a piste down into a valley from which the way home needs a lift: same "Plan" as a lift top
-    const pf = this._planFactor(a, e.to, this.game.state.time.minutes);
+    // a piste down into a valley from which the way home needs a lift: same "Plan" as a lift top (this run counted)
+    const pf = this._planFactor(a, e.to, this.game.state.time.minutes, e.cost * (BOARD_SKI_K[L] || 1));
     this._plan = pf;
     return w * pf;
   }
@@ -1433,8 +1434,9 @@ export class SkierSystem {
       u *= 1 + ex * ((val.baseTop >= 0 && !(vis & (1 << (val.baseTop & 31))) ? CHOICE.NOVEL_TOP : 0)
         + CHOICE.NEW_BASES * Math.min(1, popcount(val.basesAhead[L] & ~vis) / 3));
       if (minutes < CHOICE.MORNING_END) { const vm = gr.vSkiMax[L]; if (vm > 0) u *= 1 + CHOICE.MORNING_UP * V / vm; }
-      // a transport lift is worth it only if there is time for one lap up there (tLink) before heading home
-      const pf = this._planFactor(a, e.to, minutes, link ? val.tLink[L] : 0);
+      // a transport lift is worth it only if there is time for one lap up there (tLink) before heading home; the line
+      // and the ride up come first
+      const pf = this._planFactor(a, e.to, minutes, (link ? val.tLink[L] : 0) + tSeen + rt.rideTime);
       this._plan = pf;
       u *= pf;
       u *= 1 + 0.06 * def.comfort;

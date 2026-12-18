@@ -20,6 +20,7 @@ import { openSettings } from './settingsPanel.js';
 import { isDevEnabled, setDevEnabled, isDevHotkey } from './devMode.js'; // developer mode flag (the panel itself is loaded on demand)
 import { openModal, confirmModal, modalCount, closeAllModals } from './kit.js';
 import { buildSlotList, pickSaveFile } from './menu.js';
+import { icon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { getMap } from '../config/maps.js';
 import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '../core/save.js';
@@ -51,7 +52,8 @@ export class UISystem {
     this.hud = new Hud(game, this.root);
     this.leftStack = el('div', { class: 'left-stack' }); // objective / event / investor cards stack here (no overlap)
     this.root.append(this.leftStack);
-    this.compass = new Compass(game, this.hud.root.lastElementChild || this.hud.root); // after the weather chip
+    this.compass = new Compass(game, this.hud.right); // after the weather chip (right group of the top bar)
+    this.hud.watch(this.compass.root);
     this.toolbar = new Toolbar(game, this.root);
     this.info = new InfoPanel(game, this.root);
     this.report = new ReportModal(game, this.root);
@@ -59,6 +61,7 @@ export class UISystem {
     this.feed = new ThoughtFeed(game, this.root);
     this.eventCard = new EventCard(game, this.leftStack, this.root); // F4 daily events (cleans itself up with the root)
     this.investorCard = new InvestorCard(game, this.leftStack, this.root); // investor offers, stacked under the event card
+    this._fitT = setInterval(() => this._fitLeft(), 500);
     this.milestones = new Milestones(game);
     this.funding = new FundingCard(game, this.root);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
@@ -69,8 +72,11 @@ export class UISystem {
     this._offAuto = attachAutosave(game);
     this._offs = [
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
-      game.events.on('autosaved', () => this._flashSaved()),
+      game.events.on('autosaved', () => { this._noteSaved(); this._flashSaved(); }),
       game.events.on('fastforward:digest', (d) => openDigest(game, this.root, d)),
+      // a toast needs the room under the cards (phones): the offer and the event fold too (the objective and the feed
+      // fold themselves)
+      game.events.on('ui:needRoom', () => { this.investorCard?.fold?.(); this.eventCard?.fold?.(); }),
       onLangChange(() => { if (this.dock) { const { id } = this.dock, tab = this.dock.view?.tab; this.closeDock(); this.openDock(id); if (tab) this.dock?.view?.setTab?.(tab); } }),
     ];
     this._onKey = (e) => this._key(e);
@@ -88,6 +94,14 @@ export class UISystem {
   }
 
   rebuildFromState() { this.hud?.refresh(); }
+
+  /** the left column (objective, event, investor cards) would run into the toolbar: fold one card per tick into its
+   *  pill / title line, the investor offer first, then the event, then the objective */
+  _fitLeft() {
+    const s = this.leftStack;
+    if (!s || s.offsetParent === null || s.scrollHeight <= s.clientHeight + 2) return;
+    for (const c of [this.investorCard, this.eventCard, this.objective]) if (c?.fold?.()) return;
+  }
 
   // ------------------------------------------------------------------ developer mode (src/ui/devPanel.js)
   /** turns the developer mode on / off (persisted in localStorage; Settings toggle). On: the panel is shown. */
@@ -192,30 +206,71 @@ export class UISystem {
   }
 
   // ------------------------------------------------------------------ pause menu
+  // Short and calm (Dec. 2026, "too many elements"): Resume, Save | Load, Settings, then a light row (Multiplayer,
+  // Controls) and Quit apart at the bottom. Export to a file lives in the Save window, import in the Load window;
+  // the controls list is a tab of the settings. A small line says when the game was last saved.
   _pauseMenu() {
     if (this._pm) return;
     const { game } = this;
     const map = getMap(game.state.mapId);
-    const m = openModal(this.root, { game, title: t('ui.menu.paused'), className: 'modal-pause', onClose: () => { this._pm = null; } });
+    let offLang = null;
+    const m = openModal(this.root, { game, title: t('ui.menu.paused'), className: 'modal-pause', onClose: () => { offLang?.(); this._pm = null; this._pmSaved = null; } });
     this._pm = m;
-    const s = game.state.time;
-    const btn = (key, fn, cls = '') => el('button', { class: `btn menu-btn ${cls}`, text: t(key), onclick: fn });
-    m.body.append(
-      el('div', { class: 'pause-sub', text: `${map ? t(map.nameKey) : ''} · ${t('panel.slot.when', { season: s.season, day: s.day })}` }),
-      el('div', { class: 'menu-col' }, [
-        btn('ui.menu.resume', () => m.close(), 'btn-primary'),
-        btn('panel.menu.save', () => this._slotsModal('save')),
-        btn('panel.menu.load', () => this._slotsModal('load')),
-        btn('panel.menu.export', () => { exportToFile(game); game.events.emit('toast', { text: 'panel.exported', kind: 'good' }); }),
-        btn('panel.menu.import', () => this._import()),
-        btn('net.menu.title', () => { m.close(); this.open('net'); }),
-        btn('panel.settings.title', () => openSettings(this.root, { game })),
-        btn('ui.menu.backToMenu', () => confirmModal(this.root, {
-          title: t('ui.menu.backToMenu'), text: t('panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: true, game,
-          onOk: () => { m.close(); game.events.emit('game:quit'); },
-        })),
-      ]),
-    );
+    const btn = (key, ico, fn, cls = '') => el('button', { class: `btn menu-btn ${cls}`, type: 'button', onclick: fn }, [
+      ico ? el('span', { class: 'pm-ico', html: icon(ico, 19) }) : null, el('span', { text: t(key) }),
+    ]);
+    const small = (key, ico, fn) => el('button', { class: 'btn btn-ghost pm-small', type: 'button', onclick: fn }, [
+      el('span', { class: 'pm-ico', html: icon(ico, 17) }), el('span', { text: t(key) }),
+    ]);
+    const render = () => {
+      m.setTitle(t('ui.menu.paused'));
+      const s = game.state.time;
+      const saved = this._pmSaved = el('div', { class: 'pause-saved' });
+      this._showSaved();
+      const resume = btn('ui.menu.resume', 'play', () => m.close(), 'btn-primary');
+      m.body.replaceChildren(
+        el('div', { class: 'pause-sub', text: `${map ? t(map.nameKey) : ''} · ${t('panel.slot.when', { season: s.season, day: s.day })}` }),
+        saved,
+        el('div', { class: 'menu-col pause-col' }, [
+          resume,
+          el('div', { class: 'pm-pair' }, [
+            btn('panel.menu.save', 'save', () => this._slotsModal('save')),
+            btn('ui.menu.load', 'folder', () => this._slotsModal('load')),
+          ]),
+          btn('panel.settings.title', 'gear', () => openSettings(this.root, { game })),
+          el('div', { class: 'pm-row' }, [
+            small('net.menu.title', 'users', () => { m.close(); this.open('net'); }),
+            small('panel.settings.tab.controls', 'keyboard', () => openSettings(this.root, { game, tab: 'controls' })),
+          ]),
+          el('div', { class: 'pm-sep' }),
+          el('button', {
+            class: 'btn btn-ghost pm-quit', type: 'button',
+            onclick: () => confirmModal(this.root, {
+              title: t('ui.menu.backToMenu'), text: t('panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: true, game,
+              onOk: () => { m.close(); game.events.emit('game:quit'); },
+            }),
+          }, [el('span', { class: 'pm-ico', html: icon('exit', 17) }), el('span', { text: t('ui.menu.backToMenu') })]),
+        ]),
+      );
+      return resume;
+    };
+    const resume = render();
+    offLang = onLangChange(render); // the language can change from the settings opened on top
+    setTimeout(() => { if (this._pm === m) resume.focus({ preventScroll: true }); }, 0);
+  }
+
+  /** a save (autosave or Save) happened during this game: the pause menu line says how long ago */
+  _noteSaved() { this._lastSave = Date.now(); this._showSaved(); }
+
+  /** "Saved 3 min ago" line of the pause menu (hidden before the first save of this game) */
+  _showSaved() {
+    const node = this._pmSaved;
+    if (!node) return;
+    node.hidden = !this._lastSave;
+    if (!this._lastSave) return;
+    const min = Math.floor((Date.now() - this._lastSave) / 60000);
+    const txt = min < 1 ? t('ui.menu.savedNow') : min < 60 ? t('ui.menu.savedMin', { n: min }) : t('ui.menu.savedH', { n: Math.floor(min / 60) });
+    node.replaceChildren(el('span', { html: icon('check', 14) }), el('span', { text: txt }));
   }
 
   _slotsModal(mode) {
@@ -230,6 +285,7 @@ export class UISystem {
           if (mode === 'save') {
             const doSave = () => {
               const ok = saveGame(game, slot);
+              if (ok) this._noteSaved();
               game.events.emit('toast', { text: ok ? 'panel.saved' : 'panel.saveFailed', kind: ok ? 'good' : 'bad' });
               game.events.emit('sfx', { name: ok ? 'cash' : 'error' });
               refresh();
@@ -245,7 +301,11 @@ export class UISystem {
       }));
     };
     refresh();
-    m.body.append(el('div', { class: 'row-end' }, el('button', { class: 'btn', text: t('panel.close'), onclick: () => m.close() })));
+    // the file version of the same action: export next to the slots to save to, import next to the slots to load
+    const file = mode === 'save'
+      ? el('button', { class: 'btn btn-ghost slots-file', type: 'button', onclick: () => { exportToFile(game); game.events.emit('toast', { text: 'panel.exported', kind: 'good' }); } }, [el('span', { html: icon('download', 17) }), el('span', { text: t('panel.menu.export') })])
+      : el('button', { class: 'btn btn-ghost slots-file', type: 'button', onclick: () => this._import() }, [el('span', { html: icon('upload', 17) }), el('span', { text: t('panel.menu.import') })]);
+    m.body.append(el('div', { class: 'row-between slots-foot' }, [file, el('button', { class: 'btn', text: t('panel.close'), onclick: () => m.close() })]));
   }
 
   _confirmLoad(state) {
@@ -271,6 +331,7 @@ export class UISystem {
 
   dispose() {
     window.removeEventListener('keydown', this._onKey, true);
+    clearInterval(this._fitT);
     this.netChip?.dispose();
     this.milestones?.dispose();
     this._unmountDev();

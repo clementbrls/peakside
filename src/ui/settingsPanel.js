@@ -1,6 +1,7 @@
-// Settings modal shared by the main menu (no game) and the in-game pause menu.
-// Language (live), quality (live in game, except antialiasing / skier pool: next game), frame-rate cap and battery
-// saver (live, src/core/power.js), volumes, night report, wheel / trackpad, controls help.
+// Settings modal shared by the main menu (no game) and the in-game pause menu, in four tabs: General (language,
+// night report, developer mode), Display (quality: live in game, except antialiasing / skier pool: next game;
+// frame-rate cap and battery saver: live, src/core/power.js; interface size), Sound (volumes), Controls
+// (wheel / trackpad + the list of keys).
 import { el, clear } from './dom.js';
 import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
@@ -59,64 +60,60 @@ export function openCredits(parent) {
   return m;
 }
 
+const TABS = ['general', 'display', 'sound', 'controls'];
+let lastTab = 'general'; // the tab shown last (this visit): the settings reopen on it
+
 /**
- * Opens the settings modal.
+ * Opens the settings modal: four tabs (General: language, night report, developer mode / Display: quality, frame
+ * rate, battery saver, interface size / Sound: volumes, mute / Controls: wheel or trackpad + the list of keys),
+ * Credits and Close at the bottom of every tab.
  * @param {HTMLElement} parent
- * @param {{game?:object, quality?:string, onQuality?:(q:string)=>void}} [opts]
+ * @param {{game?:object, quality?:string, onQuality?:(q:string)=>void, tab?:'general'|'display'|'sound'|'controls'}} [opts]
  */
 export function openSettings(parent, opts = {}) {
   const { game } = opts;
   let quality = opts.quality || getSettings().quality || 'high';
+  let tab = TABS.includes(opts.tab) ? opts.tab : lastTab;
   const body = el('div', { class: 'settings' });
   let off = null;
   let offPower = null;
   const modal = openModal(parent, { title: t('panel.settings.title'), game, className: 'modal-settings', onClose: () => { off?.(); offPower?.(); } });
   modal.body.append(body);
 
-  function render() {
-    const helpOpen = !!body.querySelector('.kb-help')?.open; // a language switch re-renders: keep the help unfolded
-    clear(body);
-    modal.setTitle(t('panel.settings.title'));
-    // language
-    body.append(el('div', { class: 'set-row' }, [
-      el('div', { class: 'set-lab', text: t('panel.settings.language') }),
-      seg(LANGS.map((l) => ({ id: l, label: l.toUpperCase() })), getLang(), (l) => setSettings({ lang: l })),
-    ]));
-    // quality
-    body.append(el('div', { class: 'set-row' }, [
-      el('div', { class: 'set-lab', text: t('panel.settings.quality') }),
-      seg(['low', 'medium', 'high'].map((q) => ({ id: q, label: t(`ui.menu.quality.${q}`) })), quality, (q) => {
-        quality = q;
-        setSettings({ quality: q });
-        opts.onQuality?.(q);
-        if (opts.game) applyQuality(opts.game, q); // live (src/core/quality.js)
-        note.hidden = false;
-      }),
-    ]));
+  function general() {
+    const nr = game ? game.state.options?.nightReport !== false : getSettings().nightReport;
+    return [
+      el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-lab', text: t('panel.settings.language') }),
+        seg(LANGS.map((l) => ({ id: l, label: l.toUpperCase() })), getLang(), (l) => setSettings({ lang: l })),
+      ]),
+      el('div', { class: 'set-row' }, [
+        toggle(nr, (b) => {
+          setSettings({ nightReport: b });
+          if (game?.state?.options) game.state.options.nightReport = b;
+        }, t('panel.settings.nightReport')),
+      ]),
+      el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }),
+      // developer mode (dev panel: F9 / Ctrl+Shift+D, or ?dev in the URL)
+      el('div', { class: 'set-row' }, [
+        toggle(isDevEnabled(), (b) => { if (game?.ui?.setDevMode) game.ui.setDevMode(b); else setDevEnabled(b); }, t('dev.setting')),
+      ]),
+      el('div', { class: 'set-note', text: t('dev.settingHint') }),
+    ];
+  }
+
+  function display() {
     const note = el('div', { class: 'set-note', text: t(game ? 'panel.settings.qualityLive' : 'panel.settings.qualityNote') });
     note.hidden = true;
-    body.append(note);
-
     // frame-rate cap + battery saver (live, src/core/power.js)
     const pw = getPower();
-    body.append(el('div', { class: 'set-row' }, [
-      el('div', { class: 'set-lab', text: t('panel.settings.fps') }),
-      seg(FPS_CHOICES.map((f) => ({ id: f, label: f ? String(f) : t('panel.settings.fpsMax') })), pw.fps, (f) => setPower({ fps: f })),
-    ]));
-    body.append(el('div', { class: 'set-row' }, [
-      el('div', { class: 'set-lab', text: t('panel.settings.saver') }),
-      seg(SAVER_CHOICES.map((v) => ({ id: v, label: t(`panel.settings.saver.${v}`) })), pw.saver, (v) => setPower({ saver: v })),
-    ]));
     const saverNote = el('div', { class: 'set-note' });
     const saverText = () => {
       const p = getPower();
       saverNote.textContent = `${t('panel.settings.saverHint')}${p.saver === 'auto' ? ` ${t(p.saverOn ? 'panel.settings.saverAutoOn' : 'panel.settings.saverAutoOff')}` : ''}`;
     };
     saverText();
-    body.append(saverNote);
-    offPower?.();
     offPower = onPowerChange(saverText);
-
     // GUI scale (live; saved when the slider is released)
     const scOut = el('span', { class: 'set-vol-val', text: `${Math.round(uiZoom() * 100)} %` });
     const sc = slider({
@@ -125,12 +122,35 @@ export function openSettings(parent, opts = {}) {
     });
     sc.addEventListener('change', () => { applyUiScale(sc.valueAsNumber); setSettings({ uiScale: uiZoom() }); });
     const scReset = el('button', { class: 'btn btn-small', type: 'button', text: t('panel.settings.uiScaleReset'), onclick: () => { sc.value = 1; sc.paint(); scOut.textContent = '100 %'; applyUiScale(1); setSettings({ uiScale: 1 }); } });
-    body.append(el('div', { class: 'set-row set-scale' }, [
-      el('div', { class: 'set-lab', text: t('panel.settings.uiScale') }),
-      el('div', { class: 'set-vol' }, [sc, scOut, scReset]),
-    ]));
+    return [
+      el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-lab', text: t('panel.settings.quality') }),
+        seg(['low', 'medium', 'high'].map((q) => ({ id: q, label: t(`ui.menu.quality.${q}`) })), quality, (q) => {
+          quality = q;
+          setSettings({ quality: q });
+          opts.onQuality?.(q);
+          if (opts.game) applyQuality(opts.game, q); // live (src/core/quality.js)
+          note.hidden = false;
+        }),
+      ]),
+      note,
+      el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-lab', text: t('panel.settings.fps') }),
+        seg(FPS_CHOICES.map((f) => ({ id: f, label: f ? String(f) : t('panel.settings.fpsMax') })), pw.fps, (f) => setPower({ fps: f })),
+      ]),
+      el('div', { class: 'set-row' }, [
+        el('div', { class: 'set-lab', text: t('panel.settings.saver') }),
+        seg(SAVER_CHOICES.map((v) => ({ id: v, label: t(`panel.settings.saver.${v}`) })), pw.saver, (v) => setPower({ saver: v })),
+      ]),
+      saverNote,
+      el('div', { class: 'set-row set-scale' }, [
+        el('div', { class: 'set-lab', text: t('panel.settings.uiScale') }),
+        el('div', { class: 'set-vol' }, [sc, scOut, scReset]),
+      ]),
+    ];
+  }
 
-    // volumes
+  function sound() {
     const vols = el('div', { class: 'set-vols' });
     for (const ch of CHANNELS) {
       const out = el('span', { class: 'set-vol-val' });
@@ -141,32 +161,27 @@ export function openSettings(parent, opts = {}) {
       out.textContent = `${Math.round(getVol(game, ch) * 100)}`;
       vols.append(el('div', { class: 'set-vol' }, [el('span', { class: 'set-vol-lab', text: t(`panel.settings.vol.${ch}`) }), s, out]));
     }
-    body.append(section(t('panel.settings.volumes'), [
-      vols,
-      el('div', { class: 'set-row' }, [toggle(isMuted(game), (b) => setMuted(game, b), t('panel.settings.mute'))]),
-    ]));
+    return [vols, el('div', { class: 'set-row' }, [toggle(isMuted(game), (b) => setMuted(game, b), t('panel.settings.mute'))])];
+  }
 
-    // night report
-    const nr = game ? game.state.options?.nightReport !== false : getSettings().nightReport;
-    body.append(el('div', { class: 'set-row' }, [
-      toggle(nr, (b) => {
-        setSettings({ nightReport: b });
-        if (game?.state?.options) game.state.options.nightReport = b;
-      }, t('panel.settings.nightReport')),
-    ]));
-    body.append(el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }));
-
-    // wheel / trackpad (src/input/wheel.js) + the list of keys (folded)
-    body.append(...wheelSetting());
+  function controls() {
+    // wheel / trackpad (src/input/wheel.js) + the list of keys, unfolded here
     const help = controlsHelp();
-    help.open = helpOpen;
-    body.append(help);
+    help.open = true;
+    help.classList.add('kb-flat');
+    return [...wheelSetting(), help];
+  }
 
-    // developer mode (dev panel: F9 / Ctrl+Shift+D, or ?dev in the URL)
-    body.append(el('div', { class: 'set-row' }, [
-      toggle(isDevEnabled(), (b) => { if (game?.ui?.setDevMode) game.ui.setDevMode(b); else setDevEnabled(b); }, t('dev.setting')),
-    ]));
-    body.append(el('div', { class: 'set-note', text: t('dev.settingHint') }));
+  const VIEWS = { general, display, sound, controls };
+
+  function render() {
+    clear(body);
+    offPower?.();
+    offPower = null;
+    modal.setTitle(t('panel.settings.title'));
+    const tabs = seg(TABS.map((id) => ({ id, label: t(`panel.settings.tab.${id}`) })), tab, (id) => { tab = lastTab = id; render(); });
+    tabs.classList.add('set-tabs');
+    body.append(tabs, el('div', { class: `set-page set-page-${tab}` }, VIEWS[tab]()));
     body.append(el('div', { class: 'row-end set-foot' }, [
       el('button', { class: 'btn btn-ghost', type: 'button', text: t('panel.credits.title'), onclick: () => openCredits(parent) }),
       el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => modal.close() }),

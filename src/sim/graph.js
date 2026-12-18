@@ -23,6 +23,10 @@ const MERGE_DIST = 6;          // piste/lift end points closer than this share o
 const END_SNAP = 12;           // a junction within this arc distance of a piste end snaps to that end
 const MAX_WALK_RISE = WALK_MAX_RISE; // walk links never climb more than this
 const SKI_AVG = PISTE.SKI_SPEED[1] * 0.9;
+// real time of a run / its graph cost (len / SKI_AVG, the same for every level) by skier level, measured on Le Petit
+// Bois (Dec. 2026): beginners ~2.4x, level 1 ~1.2x, levels 2-3 a bit faster (kept at 1: the deadline stays safe).
+// Only the way-back deadline uses it (homeRoute().board, skiers.js _planFactor), not the routing.
+export const BOARD_SKI_K = [2.4, 1.2, 1, 1];
 const BASE_WALK = 160;         // lift bottoms / villages linked on foot within this (m, summed walk links) form one base area
 const ALT_DIST = 150;          // a lift whose bottom is this close (same base area) may be a "parallel" alternative
 const MAX_HOMES = 16;          // village bitmasks (returnFor) are 16-bit
@@ -1360,22 +1364,33 @@ export class Graph {
   /**
    * Way home to village h from `node` for level L (table of routeHome): `out.time` = real travel time in s-sim (riding
    * down counted as ride + wait, without its route penalty; INF when there is no way), `out.lift` = it rides a lift
-   * (up or down), `out.up` = it rides a lift UP (deadline 16:30; riding down only: the last descent, later).
+   * (up or down), `out.up` = it rides a lift UP (deadline 16:30; riding down only: the last descent, later),
+   * `out.board` = s-sim until boarding the LAST lift of the route (the way to its line + the line; runs at the real
+   * pace of level L, BOARD_SKI_K): the deadline only concerns that boarding, the ride and the runs after it still go on
+   * once the lifts have stopped (0 without a lift).
    * Walks the route once, no allocation. @returns {object} out
    */
   homeRoute(h, node, L, out) {
     const r = this.routeHome(h, L, node);
-    out.time = INF; out.lift = false; out.up = false;
+    out.time = INF; out.lift = false; out.up = false; out.board = INF;
     if (node < 0 || node >= r.next.length || r.dist[node] >= INF * 0.5) return out;
-    let n = node, guard = 0, time = 0, lift = false, up = false;
+    const kSki = BOARD_SKI_K[L] || 1;
+    let n = node, guard = 0, time = 0, lift = false, up = false, board = 0, tb = 0;   // tb: time at the level's pace
     while (guard++ < 400) {
       const ei = r.next[n];
       if (ei < 0) break;
       const e = this.edges[ei];
-      if (e.kind === 'down') { time += e.time || e.ride || 0; lift = true; } else { time += e.cost; if (e.kind === 'lift') lift = up = true; }
+      if (e.kind === 'down') {
+        const t = e.time || e.ride || 0;
+        board = tb + Math.max(0, t - (e.ride || 0));
+        time += t; tb += t; lift = true;
+      } else {
+        if (e.kind === 'lift') { board = tb + Math.max(0, e.cost - (e.ride || 0)); lift = up = true; }
+        time += e.cost; tb += e.kind === 'piste' ? e.cost * kSki : e.cost;
+      }
       n = e.to;
     }
-    out.time = time; out.lift = lift; out.up = up;
+    out.time = time; out.lift = lift; out.up = up; out.board = board;
     return out;
   }
 

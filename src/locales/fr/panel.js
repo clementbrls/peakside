@@ -160,7 +160,7 @@ export default {
   'panel.slot.when': 'Saison {season} · Semaine {day}', 'panel.slot.delete': 'Supprimer',
   'panel.slot.deleteConfirm': 'Supprimer définitivement « {name} » ?',
   'panel.slot.outdated': 'Ancienne version de la carte', 'panel.slot.outdatedHint': 'La carte a changé depuis cette sauvegarde : elle ne peut plus être chargée.',
-  'panel.menu.save': 'Sauvegarder', 'panel.menu.load': 'Charger une partie', 'panel.menu.export': 'Exporter (fichier)', 'panel.menu.import': 'Importer un fichier',
+  'panel.menu.save': 'Sauvegarder', 'panel.menu.load': 'Charger une partie', 'panel.menu.export': 'Exporter dans un fichier', 'panel.menu.import': 'Importer un fichier',
   'panel.menu.overwrite': 'Cet emplacement contient déjà une partie. L’écraser ?',
   'panel.menu.loadConfirm': 'Charger cette partie ? La partie en cours sera abandonnée (pensez à sauvegarder).',
   'panel.menu.quit': 'Quitter', 'panel.menu.quitConfirm': 'Retourner au menu principal ? Ce qui n’a pas été sauvegardé sera perdu.',
@@ -173,7 +173,9 @@ export default {
   'panel.credits.osm': 'Routes des Stations réelles : © les contributeurs d’OpenStreetMap, données sous licence ODbL (openstreetmap.org/copyright).',
 
   // réglages
-  'panel.settings.title': 'Paramètres', 'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique', 'panel.settings.uiScale': 'Taille de l’interface', 'panel.settings.uiScaleReset': 'Rétablir',
+  'panel.settings.title': 'Paramètres',
+  'panel.settings.tab.general': 'Général', 'panel.settings.tab.display': 'Affichage', 'panel.settings.tab.sound': 'Son', 'panel.settings.tab.controls': 'Commandes',
+  'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique', 'panel.settings.uiScale': 'Taille de l’interface', 'panel.settings.uiScaleReset': 'Rétablir',
   'panel.settings.qualityNote': 'Le changement s’appliquera au prochain démarrage de partie.',
   'panel.settings.qualityLive': 'Appliqué tout de suite. Le lissage des contours et le nombre maximal de skieurs changent à la prochaine partie.',
   'panel.settings.fps': 'Images par seconde', 'panel.settings.fpsMax': 'Max',

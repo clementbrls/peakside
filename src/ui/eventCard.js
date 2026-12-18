@@ -61,6 +61,7 @@ export class EventCard {
     try { v = this.sys ? this.sys.describe() : null; } catch (e) { v = null; }
     if (!v) { this._hide(); return; }
     const evKey = `${v.id}:${v.season}:${v.day}`;
+    this._evKey = evKey;
     // lead: once read (8 s, not hovered) a card without a pending choice folds itself into a pill
     const seenKey = `${evKey}|${v.when}`;
     if (this._seenKey !== seenKey) { this._seenKey = seenKey; this._seenAt = performance.now(); }
@@ -147,6 +148,17 @@ export class EventCard {
     if (this._goalEl.textContent !== g.text) this._goalEl.textContent = g.text;
     this._goalBox.classList.toggle('ok', g.ok);
     this._barEl.style.width = `${Math.round(g.frac * 100)}%`;
+  }
+
+  /** folds the open card into its pill (the left column is full: ui.js _fitLeft), once per event (the player may open
+   *  it again); false when there is nothing to fold */
+  fold() {
+    const k = this._evKey;
+    if (this.root.hidden || !k || this._min.has(k) || this._fitMin?.has(k)) return false;
+    (this._fitMin ||= new Set()).add(k);
+    this._min.add(k);
+    this.refresh(true);
+    return true;
   }
 
   /** the left column (.left-stack) stacks the cards; this only flags that an event card is showing */
