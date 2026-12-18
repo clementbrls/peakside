@@ -256,12 +256,13 @@ export class Scenery {
     };
     const wx = WX[game.weather?.today] || WX.sunny;
     const greyAmt = wx.grey * (0.4 + 0.6 * (1 - wNight));
-    const tgtTop = mix('top').clone().lerp(wNight > 0.5 ? GREY_DARK.clone().multiplyScalar(0.35) : GREY, greyAmt);
-    const tgtHor = mix('hor').clone().lerp(wNight > 0.5 ? GREY_DARK.clone().multiplyScalar(0.55) : GREY, greyAmt * 0.85);
+    // (scratch colours: no allocation per frame)
+    const tgtTop = _cA.copy(mix('top')).lerp(wNight > 0.5 ? _cB.copy(GREY_DARK).multiplyScalar(0.35) : GREY, greyAmt);
     cur.top.lerp(tgtTop, k);
+    const tgtHor = _cA.copy(mix('hor')).lerp(wNight > 0.5 ? _cB.copy(GREY_DARK).multiplyScalar(0.55) : GREY, greyAmt * 0.85);
     cur.hor.lerp(tgtHor, k);
     cur.sunCol.lerp(mix('sun'), k);
-    cur.hs.lerp(mix('hs').clone().lerp(GREY, greyAmt * 0.5), k);
+    cur.hs.lerp(_cA.copy(mix('hs')).lerp(GREY, greyAmt * 0.5), k);
     cur.hg.lerp(mix('hg'), k);
     const hemiT = (PAL.day.hemi * wDay + PAL.night.hemi * wNight + tw.hemi * wTw) / wsum;
     const dirT = (PAL.day.dir * wDay + PAL.night.dir * wNight + tw.dir * wTw) / wsum;
@@ -335,6 +336,7 @@ export class Scenery {
     this.sun.target.position.copy(_snap);
     this.sun.position.copy(_snap).addScaledVector(this.sunDir, this._shadowHalf * 2.4 + 300);
     this.sun.target.updateMatrixWorld();
+    this._shadowPass(dt);
 
     // ---- snowfall
     const sa = cur.snow;
@@ -356,9 +358,41 @@ export class Scenery {
       this.snow.geometry.setDrawRange(0, Math.floor(this._snowTotal * (0.35 + 0.65 * sa)));
     }
   }
+
+  /**
+   * Shadow map refresh on demand (renderer.shadowMap.autoUpdate is off): the depth pass re-draws every caster, a
+   * quarter of the triangles of a frame, and nothing in it changes on most frames. Re-rendered when the light frustum
+   * moved (camera / zoom), the camera moved (tree levels of detail), the sun turned by more than ~0.2 degree, moving
+   * casters are out (helicopter, road cars while the clock runs), or every SHADOW_REFRESH s anyway (sun drift, new
+   * buildings, lift towers...: 0.1 s while the clock runs, 0.5 s when paused).
+   */
+  _shadowPass(dt) {
+    const game = this.game, r = game.renderer;
+    if (!r?.shadowMap) return;
+    r.shadowMap.autoUpdate = false;
+    if (!r.shadowMap.enabled || !this.sun.castShadow) { this._shAge = 1e9; return; }
+    this._shAge = (this._shAge ?? 1e9) + dt;
+    const L = this._shLast || (this._shLast = { snap: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), cam: new THREE.Vector3(1e9, 0, 0), half: 0, map: null });
+    const cam = game.camera.position;
+    const paused = !!game.clock?.paused;
+    const movers = (game.helicopter?.group?.children.length > 0) || (!paused && game.road?.enabled && game.road.cars?.length > 0);
+    const due = movers || this._shAge >= (paused ? SHADOW_REFRESH_PAUSED : SHADOW_REFRESH)
+      || L.half !== this._shadowHalf || L.map !== this.sun.shadow.map
+      || L.snap.distanceToSquared(_snap) > 1e-6 || L.cam.distanceToSquared(cam) > 0.25
+      || L.dir.dot(this.sunDir) < SHADOW_DIR_COS;
+    if (!due) return;
+    r.shadowMap.needsUpdate = true;
+    this._shAge = 0;
+    L.snap.copy(_snap); L.dir.copy(this.sunDir); L.cam.copy(cam); L.half = this._shadowHalf; L.map = this.sun.shadow.map;
+  }
 }
 
+const SHADOW_REFRESH = 0.1;          // s, clock running
+const SHADOW_REFRESH_PAUSED = 0.5;   // s, clock stopped
+const SHADOW_DIR_COS = Math.cos(0.0035); // sun turn that forces a refresh (rad)
 const _moonUp = new THREE.Vector3();
+const _cA = new THREE.Color();
+const _cB = new THREE.Color();
 const _fallbackTarget = new THREE.Vector3();
 const _sunVis = new THREE.Vector3();
 const _snap = new THREE.Vector3();

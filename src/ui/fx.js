@@ -68,6 +68,10 @@ export class Fx {
   }
 
   _tick(ts) {
+    // follow the main loop's frame pacing (src/core/power.js): labels only move on frames the 3D view is drawn
+    const fr = this.game.frame;
+    if (fr !== undefined && fr === this._seenFrame) { this._raf = requestAnimationFrame(this._loop); return; }
+    this._seenFrame = fr;
     const dt = this._last ? Math.min(0.1, (ts - this._last) / 1000) : 0;
     this._last = ts;
     // aggregation windows

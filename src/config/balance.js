@@ -475,10 +475,12 @@ export const MISSIONS = [
   { id: 'stars5', reward: 0 },
 ];
 
+// pixelRatio caps the device pixel ratio: 1.5 on "high" (a Retina screen at 2x draws 78 % more pixels for a barely
+// visible gain on flat-shaded low-poly, with antialiasing on); the battery saver caps it further (src/core/power.js).
 export const QUALITY_PRESETS = {
   low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 2500, terrainStride: 2 },
   medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 6000 },
-  high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
+  high:   { pixelRatio: 1.5,  antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
 };
 
 // F4 — weekly events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per week, rolled at night for the
