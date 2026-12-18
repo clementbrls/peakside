@@ -1,7 +1,7 @@
 // Station dock panel, four tabs:
 // - Resort: key numbers of the resort (km, lifts, buildings, lodging, snow), ski patrol, advice;
 // - Objectives: stars, what the next star needs, the current mission, the other missions;
-// - Visitors: reputation (and where it is heading), attendance (expected this week and why), satisfaction, queues,
+// - Visitors: attendance (expected this week and why), marketing campaigns, reputation (and where it is heading), satisfaction, queues,
 //   what skiers say (complaints / compliments);
 // - Ski area: OpenSkiMap-like statistics (domainStats.js).
 // Only the visible tab is refreshed (once a second).
@@ -15,6 +15,7 @@ import { LIFTS, BUILDINGS, DEMAND, REPUTATION } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
 import { dispLen } from '../world/altitude.js';
 import { pisteMapButton } from './pisteMapModal.js';
+import { marketingView } from './marketingView.js';
 
 const REFRESH = 1;
 const TABS = ['overview', 'objectives', 'visitors', 'domain'];
@@ -353,6 +354,10 @@ export class StationPanel {
       el('div', { class: 'kvs' }, [this.kVis.root, this.kExpected.root, this.kLive.root, this.kGuests.root, this.kBest.root, this.kMarket.root]),
     ]));
 
+    // marketing campaigns: the lever on the attendance of the coming weeks (src/ui/marketingView.js)
+    this.mkt = marketingView(this.game);
+    root.append(this.mkt.root);
+
     // reputation: value, and where this week's satisfaction pulls it
     this.repBig = el('div', { class: 'vis-rep-val' });
     this.repBar = bar({ className: 'vis-rep-bar' });
@@ -401,6 +406,7 @@ export class StationPanel {
     this.kVis.set(fmtNumber(td.visitors));
     this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, td.visitors)));
     this._upWhy(g);
+    this.mkt.update();
 
     // satisfaction + queues (stats.today.lift may be missing -> 0)
     this.kMood.set(mood != null ? fmtPct(mood / 100) : '—');

@@ -3,7 +3,7 @@
 // - Local actions (build / edit / demolish / undo / land / ticket price) run at once on the player's screen; the
 //   change they made to the replicated state is captured as a delta and sent to the host, which applies it and relays
 //   it to the others (entity systems: netAdd / netChange / netRemove).
-// - Host-only actions (loans, event choices) are sent to the host as calls; the host runs them, the delta comes back.
+// - Host-only actions (loans, event choices, marketing campaigns) are sent to the host as calls; the host runs them, the delta comes back.
 // - The host owns the simulation: 1 Hz snapshots (money, time, weather, reputation, stars, stats, missions, loans,
 //   events, live piste / lift fields), night / season / day messages, and a construction fingerprint every 5 s
 //   (a guest that drifted asks for a full resync).
@@ -16,7 +16,7 @@ import { Presence } from './presence.js';
 const KINDS = ['pistes', 'lifts', 'buildings', 'decorations'];
 /** replicated top-level blocks sent whole by a delta (merge: objects merged key by key / owned tiles united, minus the
  *  tiles the sender gave back with an undo) */
-const WHOLE = ['zones', 'prices', 'loans', 'missions', 'events', 'idSlots'];
+const WHOLE = ['zones', 'prices', 'loans', 'missions', 'events', 'marketing', 'idSlots'];
 const MERGE = new Set(['missions', 'idSlots']);
 /** what a guest's delta may change outside the entity lists (loans / events are host calls) */
 const GUEST_WHOLE = new Set(['zones', 'prices', 'missions', 'idSlots']);
@@ -31,14 +31,14 @@ const LIVE = {
 const LOCAL_ACTIONS = [
   ['pistes', ['create', 'update', 'remove']],
   ['lifts', ['create', 'update', 'remove', 'upgrade', 'relocate']],
-  ['buildings', ['create', 'update', 'remove']],
+  ['buildings', ['create', 'update', 'remove', 'upgrade']],
   ['decorations', ['create', 'update', 'remove']],
   ['zones', ['withLand']], // a lift + the land under it (pistes / buildings buy theirs inside their own create)
   ['undo', ['undo']],
   ['economy', ['setTicketPrice', 'setFollowAdvised']],
 ];
 const HOST_CALLS = [
-  ['economy', ['takeLoan', 'repayLoan', 'acceptInvestorOffer', 'declineInvestorOffer']],
+  ['economy', ['takeLoan', 'repayLoan', 'acceptInvestorOffer', 'declineInvestorOffer', 'launchCampaign']],
   ['dailyEvents', ['choose']],
 ];
 const SNAP_EVERY = 1;     // s

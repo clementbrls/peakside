@@ -569,3 +569,68 @@ export const EVENTS = {
     inspection: { weight: 0.8, minDay: 5, minPistes: 2, minDepth: 35, repWin: 2, repLose: -1, fine: 0.04, fineMin: 200 },
   },
 };
+
+// ---- Mid-price sinks (Dec. 2026, docs/GDD.md "Dépenses intermédiaires"): things to do between two big purchases
+// (small maps bought something every 3-4 weeks after the opening). Optional, small, readable; never a money printer.
+//
+// Marketing campaigns (src/sim/marketing.js; panel: Station > Visiteurs; result in the night report). Prices are SHARES
+// of the reference weekly revenue R (mean operating revenue, grants excluded, of the last REF_WEEKS weeks; floor
+// REF_MIN) like EVENTS, x the expected attendance of the campaign weeks vs the reference weeks (CALENDAR: a campaign
+// over the holidays costs more), so the same numbers work on every map and at any time of the season.
+// A campaign starts NEXT week and multiplies the market visitors (demand eventFactor) by 1 + boost for `weeks` weeks.
+// `gap` = weeks after its end before the same kind can run again. Diminishing returns: each launch adds `fatigue` to the
+// audience saturation (kept x FATIGUE_KEEP each week, max FATIGUE_MAX); a campaign launched at saturation f gets boost x (1 - f).
+// Targeted campaigns (`targets`, TARGETS = weights by level): boost x fit, fit = min(1, offer of those levels / FIT_FULL)
+// (a families campaign on a resort without easy pistes falls flat), and the extra visitors are of those levels.
+// Tour operator: `boost` on normal weeks, `holidayBoost` on CALENDAR holiday weeks (plan it before the holidays).
+// Ideal conditions (lifts not saturated, average snow) bring back ~1.2-1.4x the cost in revenue: a small edge plus
+// visitors (stars, missions); queues, thin snow and saturation make it a loss (balance-sim --pace prints the ROI).
+export const MARKETING = {
+  REF_WEEKS: 5, REF_MIN: 6000, ROUND: 100,
+  FATIGUE_KEEP: 0.6, FATIGUE_MAX: 0.8, FIT_FULL: 0.6,
+  ORDER: ['posters', 'radio', 'social', 'tourOperator'],
+  KINDS: {
+    posters:      { cost: 0.15, min: 1500, weeks: 2, boost: 0.09, gap: 1, fatigue: 0.1 },
+    radio:        { cost: 0.4,  min: 4000, weeks: 3, boost: 0.16, gap: 2, fatigue: 0.25 },
+    social:       { cost: 0.3,  min: 2500, weeks: 2, boost: 0.2,  gap: 1, fatigue: 0.15, targets: ['families', 'experts'] },
+    tourOperator: { cost: 0.6,  min: 6000, weeks: 3, boost: 0.06, holidayBoost: 0.28, gap: 3, fatigue: 0.2, stars: 1 },
+  },
+  TARGETS: { families: [0.6, 0.4, 0, 0], experts: [0, 0, 0.45, 0.55] },
+};
+
+// Building upgrades (src/entities/buildings.js upgrade(); info panel). One optional improvement per building type, bought
+// per building, saved in `b.upgrades` (ids). Demolishing refunds 50 % of the building + its upgrades. Effects: capacity
+// (+ simultaneous customers), price (+ € per sale), mood (+ per visit / arrival), sunMood (+ per meal on a sunny week),
+// coldMood (+ per visit on a snowy / stormy week or below COLD_TEMP °C), arrivals (+ arrival weight of a parking).
+// Payback on usage alone is 1-3 seasons (slower than a big lift); the mood is the point.
+export const BUILDING_UPGRADES = {
+  restaurant:       { terrace:     { cost: 9000,  upkeep: 30,  capacity: 12, sunMood: 3 } },
+  summitRestaurant: { panorama:    { cost: 15000, upkeep: 50,  capacity: 14, sunMood: 4 } },
+  cafe:             { heated:      { cost: 6000,  upkeep: 20,  capacity: 6,  coldMood: 3 } },
+  rental:           { premium:     { cost: 12000, upkeep: 40,  price: 3, mood: 2 } },
+  school:           { instructors: { cost: 14000, upkeep: 150, capacity: 10 } },
+  parking:          { shuttle:     { cost: 8000,  upkeep: 100, arrivals: 0.4, mood: 3 } },
+};
+export const UPGRADE_COLD_TEMP = -5;
+/** upgrade ids a building has (b.upgrades, saved) */
+export function buildingUpgrades(b) { return b && Array.isArray(b.upgrades) ? b.upgrades : []; }
+/** sum of one effect (`cost`, `upkeep`, `capacity`, `price`, `mood`...) over the upgrades of a building */
+export function upgradeSum(b, key) {
+  const defs = b && BUILDING_UPGRADES[b.type];
+  if (!defs) return 0;
+  let s = 0;
+  for (const id of buildingUpgrades(b)) s += (defs[id] && defs[id][key]) || 0;
+  return s;
+}
+/** weekly upkeep of the upgrades of a building (added to buildingUpkeep by the economy) */
+export function upgradeUpkeep(b) { return upgradeSum(b, 'upkeep'); }
+/** simultaneous customers of a building, upgrades included */
+export function buildingCapacity(b) { const d = b && BUILDINGS[b.type]; return ((d && d.capacity) || 0) + upgradeSum(b, 'capacity'); }
+
+// Piste extras (src/entities/pistes.js update({snowFences}), src/sim/weather.js night, info panel): snow fences along a
+// piste, paid once per metre (part of the piste's cost: demolition refunds half), small upkeep booked with grooming. They
+// hold the snow: FENCE_SAVE of the week's melt at the piste bottom is kept (like packing) and FENCE_CATCH of the fresh
+// snowfall is caught on top; the layer is the piste's resort-made snow (snowExtra). For thin, low or sunny pistes.
+export const PISTE_EXTRAS = {
+  FENCE_COST_PER_M: 6, FENCE_UPKEEP_PER_M: 0.05, FENCE_SAVE: 0.25, FENCE_CATCH: 0.1,
+};

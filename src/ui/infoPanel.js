@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor, BUILDING_UPGRADES, buildingCapacity, upgradeUpkeep, PISTE_EXTRAS } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { pisteExposure } from './compass.js';
@@ -194,6 +194,8 @@ function pisteView(g, id) {
   const sGroom = switchRow(t('panel.piste.groom'), () => p.groom !== false, (v) => { g.pistes?.update?.(id, { groom: v }); if ((p.groom !== false) !== v) p.groom = v; }, true);
   const installed = () => !!p.snowmaking || !!p.snowmakingPaid || !!p.snowmakingInstalled;
   const sSnow = switchRow(t('panel.piste.snowmaking'), () => !!p.snowmaking, (v) => { g.pistes?.update?.(id, { snowmaking: v }); }, true);
+  // snow fences (PISTE_EXTRAS): hold the snow of a thin / low / sunny piste
+  const sFence = switchRow(t('fence.label'), () => !!p.snowFences, (v) => { g.pistes?.update?.(id, { snowFences: v }); }, true);
   // ski patrol prevention: safety line (risk now + main cause, injuries today) and safety nets
   const sNets = switchRow(t('patrol.piste.nets'), () => !!p.safetyNets, (v) => { g.pistes?.update?.(id, { safetyNets: v }); }, true);
   const kSafety = kv(t('patrol.piste.safety')), kInjured = kv(t('patrol.piste.injuredToday'));
@@ -241,7 +243,7 @@ function pisteView(g, id) {
     quality,
     kvs([kSnow, kExpo]), snowBar.root, snowHint,
     kvs([kPass, kSafety, kInjured]), safetyHint,
-    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
+    el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sFence.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
   ];
 
@@ -317,7 +319,7 @@ function pisteView(g, id) {
         warn.setText(key === 'autoClosed' ? t('panel.piste.autoClosedHint') : `${t(problem)}${fix}`);
       }
 
-      sOpen.sync(); sGroom.sync(); sSnow.sync(); sNets.sync();
+      sOpen.sync(); sGroom.sync(); sSnow.sync(); sFence.sync(); sNets.sync();
       {
         const unlocked = g.skiers?.patrolUnlocked?.() !== false;
         kSafety.root.hidden = kInjured.root.hidden = sNets.root.hidden = !unlocked;
@@ -341,6 +343,10 @@ function pisteView(g, id) {
       sSnow.setSub(installed()
         ? t('panel.piste.perNight', { cost: fmtMoney(run) }) + (guns > 0 ? ` · ${t('piste.info.snowGuns', { n: guns })}` : '')
         : t('panel.piste.installCost', { cost: fmtMoney(PISTE.SNOWMAKING_COST_PER_M * length), run: fmtMoney(run) }));
+      const fRun = length * PISTE_EXTRAS.FENCE_UPKEEP_PER_M;
+      sFence.setSub(p.snowFencesPaid
+        ? t('panel.piste.perNight', { cost: fmtMoney(fRun) }) + ` · ${t('fence.effect', { save: Math.round(PISTE_EXTRAS.FENCE_SAVE * 100), catch: Math.round(PISTE_EXTRAS.FENCE_CATCH * 100) })}`
+        : t('fence.cost', { cost: fmtMoney(PISTE_EXTRAS.FENCE_COST_PER_M * length), run: fmtMoney(fRun), save: Math.round(PISTE_EXTRAS.FENCE_SAVE * 100), catch: Math.round(PISTE_EXTRAS.FENCE_CATCH * 100) }));
       if (document.activeElement !== nameInput && nameInput.value !== (p.name || '')) nameInput.value = p.name || '';
       return true;
     },
@@ -641,6 +647,7 @@ function buildingView(g, id) {
   const bcLine = el('div', { class: 'pc-line' }), bcFix = el('div', { class: 'pc-line pc-warn' });
   const bconn = isHome ? null : el('div', { class: 'pc-links' }, [bcLine, bcFix]);
   let bcKey = '', bcInfo = null;
+  const upg = !isHome && !investor && BUILDING_UPGRADES[b.type] ? upgradeBlock(g, id) : null;
 
   const nodes = [
     el('div', { class: 'badges' }, statusBadge),
@@ -657,6 +664,7 @@ function buildingView(g, id) {
     patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs(investor ? [kDeal, kSkiIn, kBeds, kNight, kNightRev] : [kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
     lodging || patrolPost || b.type === 'patrolCenter' ? null : occBar.root,
     kvs(investor ? [kAlt] : [kAlt, kUp]),
+    upg ? upg.root : null,
     isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
     del ? el('div', { class: 'btn-col' }, del) : null,
   ];
@@ -664,17 +672,19 @@ function buildingView(g, id) {
   return {
     title: isHome && b.nameKey && hasKey(b.nameKey) ? `${itemName(b.type)} \u2014 ${t(b.nameKey)}` : itemName(b.type),
     nodes: nodes.filter(Boolean),
-    dispose() { del?.dispose(); },
+    dispose() { del?.dispose(); upg?.dispose(); },
     update() {
       if (!findIn(g, 'buildings', id)) return false;
+      upg?.update();
       const rt = g.buildings?.getRuntime?.(id) || g.buildings?.stats?.(id) || null;
       kVisits.set(rt?.visitsToday !== undefined ? fmtNumber(rt.visitsToday) : '—');
       kRev.set(rt?.revenueToday !== undefined ? fmtMoney(rt.revenueToday) : '—');
       const inside = rt?.occupancy ?? rt?.inside ?? rt?.occupants ?? rt?.count;
       const inN = typeof inside === 'number' ? inside : Array.isArray(inside) ? inside.length : undefined;
-      if (def.capacity && inN !== undefined) { kOcc.set(`${inN} / ${def.capacity}`); occBar.set(inN / def.capacity, inN / def.capacity > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
-      else { kOcc.set(def.capacity ? `— / ${def.capacity}` : '—'); occBar.set(0); }
-      kUp.set(`${fmtMoney(buildingUpkeep(b) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
+      const cap = buildingCapacity(b);   // + upgrades
+      if (cap && inN !== undefined) { kOcc.set(`${inN} / ${cap}`); occBar.set(inN / cap, inN / cap > 0.9 ? '#ee8c8a' : '#7fa3ff'); }
+      else { kOcc.set(cap ? `— / ${cap}` : '—'); occBar.set(0); }
+      kUp.set(`${fmtMoney((buildingUpkeep(b) + upgradeUpkeep(b)) * (b.open === false ? 0.5 : 1))} / ${t('panel.day')}`);
       if (patrolPost) {
         const n = staffOf(b);
         staffVal.textContent = String(n);
@@ -733,6 +743,46 @@ function buildingView(g, id) {
       return true;
     },
   };
+}
+
+/** "Amélioration" block of a building (BUILDING_UPGRADES): what it does, its price, bought or not */
+function upgradeBlock(g, id) {
+  const list = el('div', { class: 'upg-list' });
+  const root = el('div', { class: 'sec' }, [
+    el('div', { class: 'sec-title', text: t('upg.title') }), list,
+    el('div', { class: 'hint', text: t('upg.hint') }),
+  ]);
+  const fxText = (d) => {
+    const fx = [];
+    if (d.capacity) fx.push(t('upg.fx.capacity', { n: d.capacity }));
+    if (d.price) fx.push(t('upg.fx.price', { n: d.price }));
+    if (d.sunMood) fx.push(t('upg.fx.sunMood', { n: d.sunMood }));
+    if (d.coldMood) fx.push(t('upg.fx.coldMood', { n: d.coldMood }));
+    if (d.mood) fx.push(t('upg.fx.mood', { n: d.mood }));
+    if (d.arrivals) fx.push(t('upg.fx.arrivals', { pct: Math.round(d.arrivals / (BUILDINGS.parking.arrivals || 1) * 100) }));
+    if (d.upkeep) fx.push(t('upg.fx.upkeep', { n: fmtMoney(d.upkeep) }));
+    return fx.join(' · ');
+  };
+  let sig = '';
+  const render = () => {
+    const b = findIn(g, 'buildings', id);
+    if (!b) return;
+    const opts = g.buildings?.upgradeOptions?.(id) || [];
+    const s2 = opts.map((o) => `${o.id}${o.owned ? 1 : 0}${o.affordable ? 1 : 0}`).join('|');
+    if (s2 === sig) return;
+    sig = s2;
+    list.replaceChildren(...opts.map((o) => el('div', { class: `upg-card${o.owned ? ' owned' : ''}` }, [
+      el('div', { class: 'upg-txt' }, [
+        el('span', { class: 'upg-name' }, [el('span', { html: icon('upgrade', 15) }), el('span', { text: t(`upg.${b.type}.${o.id}`) })]),
+        el('span', { class: 'upg-fx', text: fxText(o.def) }),
+      ]),
+      o.owned ? el('span', { class: 'upg-own', text: t('upg.owned') })
+        : el('button', { class: `btn btn-small${o.affordable ? ' btn-primary' : ''}`, type: 'button', text: t('upg.buy', { cost: fmtMoney(o.cost) }), onclick: () => { g.buildings?.upgrade?.(id, o.id); render(); } }),
+    ])));
+  };
+  render();
+  const offs = [g.events.on('money:changed', render), g.events.on('buildings:changed', render)];
+  return { root, update: render, dispose() { for (const off of offs) if (typeof off === 'function') off(); } };
 }
 
 // ------------------------------------------------------------------ decoration

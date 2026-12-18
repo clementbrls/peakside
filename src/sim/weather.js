@@ -3,7 +3,7 @@
 // nightly snow BY ALTITUDE (profile state.weather.snowBands, see src/sim/snow.js) and per-piste snow:
 // piste depth at altitude y = natural snow(y) + p.snowExtra (machine snow + packing, laid by the resort).
 // p.snowDepth = depth at the piste's LOWEST point (drives "poor" quality and auto-closing), p.snowTop = at its top.
-import { WEATHER, PISTE, LIFTS, TIME } from '../config/balance.js';
+import { WEATHER, PISTE, LIFTS, TIME, PISTE_EXTRAS } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import {
   startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
@@ -269,6 +269,8 @@ export class WeatherSystem {
       // resort layer: machine snow melts once the natural snow under it is gone; packed (groomed) snow melts slower
       let extra = stepExtra(p.snowExtra || 0, lowBefore, lowStep);
       if (p.groom !== false) extra += PISTE.PACKED_MELT_SAVE * Math.min(lowStep.melt, lowBefore + lowStep.fall);
+      // snow fences (PISTE_EXTRAS): keep part of the melt, catch part of the snowfall
+      if (p.snowFences) extra += PISTE_EXTRAS.FENCE_SAVE * Math.min(lowStep.melt, lowBefore + lowStep.fall) + PISTE_EXTRAS.FENCE_CATCH * lowStep.fall;
       const natLow = depthAtBands(bands, r.low);
       // snowmaking: runs at night when it is cold enough at the piste bottom and the bottom is below target
       const nightT = tempAt(w.tempBase, r.low) - WEATHER.NIGHT_COOLING;
