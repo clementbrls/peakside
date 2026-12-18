@@ -7,7 +7,7 @@ import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
 import { addContours, setContours } from './contours.js';
-import { naturalDepthAt, aspectShift, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
+import { naturalDepthAt, aspectShift, aspectVersion, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
 
 const SKIRT_DEPTH = 46;
 const FLATTEN_FALLOFF = 3; // meters of smooth blend around a flattened rectangle
@@ -494,6 +494,7 @@ export class Terrain {
     this.fHash = new Uint8Array(m * m * 2);    // per face: brightness noise 0..1 (x255; -0.5 applied when painting)
     this._nzC = new Float32Array(V * V).fill(NaN);   // cached snow-patch noise (depends on the position only)
     this._toneC = new Float32Array(V * V).fill(NaN); // cached grass-tone noise
+    this._offC = new Float32Array(V * V).fill(NaN);  // cached exposure offset of the snow cover (depends on the terrain only)
     this._dirty = new Uint8Array(V * V);       // vertices changed by a snow-only recolour (facets to redo)
     this.vcov = new Float32Array(V * V); // snow cover 0..1 per vertex (facet shading: cool tint on snow only)
     // render stride: drawn vertices within one stride of a road (cut banks would cover the road between two coarse
@@ -661,10 +662,42 @@ export class Terrain {
   _snowCover(depth, nz, nl, s, jitter) {
     if (depth >= SNOW_FULL_CM + 36) return 1;
     if (depth <= 0) return 0;
+    return this._coverAt(depth, this._snowOffset(nz, nl, s, jitter));
+  }
+
+  /** depth offset (cm) of a vertex: exposure (sunny faces, steep banks) and patch noise; static between two terrain edits */
+  _snowOffset(nz, nl, s, jitter) {
     const sunny = smoothstep(0.62, 0.97, nl), steep = smoothstep(0.3, 0.85, s);
-    const eff = depth - 12 * sunny - 10 * steep + nz * 14 + (jitter - 0.5) * 5;
-    const k = smoothstep(SNOW_BARE_CM, SNOW_FULL_CM, eff);
+    return -12 * sunny - 10 * steep + nz * 14 + (jitter - 0.5) * 5;
+  }
+
+  /** snow cover from a depth strictly between 0 and SNOW_FULL_CM + 36 and the vertex offset */
+  _coverAt(depth, off) {
+    const k = smoothstep(SNOW_BARE_CM, SNOW_FULL_CM, depth + off);
     return smoothstep(0.3, 0.7, k); // crisp patches (low-poly facets average their corners)
+  }
+
+  /**
+   * Per-vertex altitude seen by the snow (terrain height + exposure shift, see aspectShift), cached: it only changes with
+   * the terrain (a full recolour of the edited area refreshes it) or with the season's exposure (aspectVersion).
+   */
+  _altCache() {
+    const ver = aspectVersion();
+    if (this._alt && this._altV === ver) return this._alt;
+    const V = this.V, n = this.n, H = this.heights, cell = this.cell, rs = this.rs;
+    const alt = this._alt || (this._alt = new Float32Array(V * V));
+    for (let iz = 0; iz <= n; iz += rs) {
+      for (let ix = 0; ix <= n; ix += rs) {
+        const i = iz * V + ix;
+        const xm = ix > 0 ? i - 1 : i, xp = ix < n ? i + 1 : i;
+        const zm = iz > 0 ? i - V : i, zp = iz < n ? i + V : i;
+        const gx = (H[xp] - H[xm]) / ((xp - xm || 1) * cell);
+        const gz = (H[zp] - H[zm]) / (((zp - zm) / V || 1) * cell);
+        alt[i] = H[i] + aspectShift(gx, gz);
+      }
+    }
+    this._altV = ver;
+    return alt;
   }
 
   /** per-vertex base colour (snow or bare ground by altitude / baked shade / plaza / rock / overlays) into this.vcol */
@@ -672,26 +705,40 @@ export class Terrain {
     const dirty = this._dirty, full = SNOW_FULL_CM + 36, nzC = this._nzC, toneC = this._toneC;
     const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
     const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.heights, cell = this.cell, n = this.n, rs = this.rs;
-    const cov = this.vcov;
+    const cov = this.vcov, offC = this._offC;
     const homes = getHomes(this.map), plazaR2 = (VILLAGE_FLAT + 6) * (VILLAGE_FLAT + 6);
     const wst = this.game.state?.weather;
+    // snow-only pass: the altitude seen by the snow (height + exposure shift) is static between two exposure changes,
+    // so it is cached and the gradient is only computed for the vertices that really get recoloured
+    const alt = snowOnly ? this._altCache() : this._alt;
     for (let iz = Math.max(0, iz0 - 1); iz <= Math.min(n, iz1 + 1); iz++) {
       for (let ix = Math.max(0, ix0 - 1); ix <= Math.min(n, ix1 + 1); ix++) {
         if (rs > 1 && (ix % rs || iz % rs)) continue; // not a drawn vertex (render stride)
         const i = iz * V + ix;
+        const gl = this.glacier ? this.glacier[i] : 0;
+        let depth;
+        if (snowOnly) {
+          depth = glacierDepth(naturalDepthAt(wst, alt[i]), gl);
+          const od = vd[i];
+          const fd = Math.fround(depth); // vd is a Float32Array: compare what is stored
+          vd[i] = depth;
+          if (od === fd || (od >= full && depth >= full) || (od <= 0 && depth <= 0)) { if ((od * 1.02 | 0) !== (depth * 1.02 | 0)) dirty[i] = 1; continue; } // same cover (the depth byte of the snow overlay may still move)
+          // the cover is a function of the depth and of a static offset: same cover = same colour, whatever the depth did
+          let sc0 = -1;
+          if (depth >= full) sc0 = 1;
+          else if (depth <= 0) sc0 = 0;
+          else { const off = offC[i]; if (off === off) sc0 = this._coverAt(depth, off); }
+          if (sc0 >= 0 && Math.fround(sc0) === cov[i]) { if ((od * 1.02 | 0) !== (depth * 1.02 | 0)) dirty[i] = 1; continue; }
+          dirty[i] = 1;
+        }
         const xm = ix > 0 ? i - 1 : i, xp = ix < n ? i + 1 : i;
         const zm = iz > 0 ? i - V : i, zp = iz < n ? i + V : i;
         const gx = (H[xp] - H[xm]) / ((xp - xm || 1) * cell);
         const gz = (H[zp] - H[zm]) / (((zp - zm) / V || 1) * cell);
         const s = Math.sqrt(gx * gx + gz * gz);
-        const gl = this.glacier ? this.glacier[i] : 0;
-        const depth = glacierDepth(naturalDepthAt(wst, H[i] + aspectShift(gx, gz)), gl); // north faces keep their snow; glaciers never bare
-        if (snowOnly) {
-          const od = vd[i];
-          vd[i] = depth;
-          if (od === depth || (od >= full && depth >= full) || (od <= 0 && depth <= 0)) { if ((od * 1.02 | 0) !== (depth * 1.02 | 0)) dirty[i] = 1; continue; } // same cover (the depth byte of the snow overlay may still move)
-          dirty[i] = 1;
-        }
+        const ay = H[i] + aspectShift(gx, gz);
+        if (alt) alt[i] = ay;
+        if (!snowOnly) depth = glacierDepth(naturalDepthAt(wst, ay), gl); // north faces keep their snow; glaciers never bare
         // baked shading: lit sides are snow white, shaded sides get a cool blue tint
         const nl = clamp((-gx * SUN_DIR.x + SUN_DIR.y - gz * SUN_DIR.z) / Math.sqrt(1 + s * s), 0, 1);
         const jitter = hash2(ix, iz);
@@ -700,7 +747,10 @@ export class Terrain {
         // snow by altitude: thin snow breaks into patches, bare = alpine meadow / dry grass / brown earth
         let nz = nzC[i];
         if (nz !== nz && depth > 0 && depth < full) nz = nzC[i] = N(px * 0.021, pz * 0.021) * 0.65 + N(px * 0.083 + 31, pz * 0.083 - 17) * 0.35; // cached: position only
-        const sc = this._snowCover(depth, nz, nl, s, jitter);
+        let sc;
+        if (depth >= full) { sc = 1; offC[i] = NaN; }
+        else if (depth <= 0) { sc = 0; offC[i] = NaN; }
+        else { const off = offC[i] = this._snowOffset(nz, nl, s, jitter); sc = this._coverAt(depth, off); }
         if (cov) cov[i] = sc;
         if (sc < 1) {
           const g = _tmpG;
