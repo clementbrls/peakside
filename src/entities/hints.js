@@ -274,7 +274,9 @@ export class HintSystem {
       }
       return q.by - p.by;
     }).slice(0, 4);
-    const bends = target === 0 ? [-90, -45, 0, 45, 90] : target === 1 ? [-50, 0, 50] : [-25, 0, 25];
+    // green and red: wide bends, so a traverse can skirt a wall (the colour is the steepest 75 m: a straight line from
+    // a high lift top is often black)
+    const bends = target === 1 ? [-50, 0, 50] : [-90, -45, 0, 45, 90];
     let previews = 0, best = null, bestScore = Infinity, bestAny = null, bestAnyScore = Infinity;
     for (const L of order) {
       let ux = L.bx - L.ax, uz = L.bz - L.az;
