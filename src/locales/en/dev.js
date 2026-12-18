@@ -221,7 +221,7 @@ export default {
   'dev.dbg.trees': 'Trees',
   'dev.dbg.snowfall': 'Snowfall particles',
   'dev.dbg.quality': 'Quality',
-  'dev.dbg.qualityNote': 'Applied now: pixel ratio and shadows. Agents / trees / AA: next game.',
+  'dev.dbg.qualityNote': 'Applied now: pixels, shadows, trees, snowfall. Agents / AA / terrain mesh: next game.',
   'dev.dbg.qualitySet': 'Quality applied.',
   'dev.export.note': 'Copies a compact JSON snapshot (week, money, visitors, mood, revenue, lifts, flow, weather, snow, pistes) to paste to the AI.',
   'dev.export.copy': 'Copy state',

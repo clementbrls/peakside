@@ -62,7 +62,7 @@ export class RockSystem {
       this._grid.get(k).push(i);
     });
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const shadows = (this.game.quality && this.game.quality.shadows) > 0;
+    const shadows = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     for (let v = 0; v < VARIANTS; v++) {
       let cap = 0;
       for (const s of this.sites) if (s.seed % VARIANTS === v) cap++;

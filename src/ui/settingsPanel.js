@@ -1,9 +1,10 @@
 // Settings modal shared by the main menu (no game) and the in-game pause menu.
-// Language (live), quality (applied on the next game start), volumes, night report, wheel / trackpad, controls help.
+// Language (live), quality (live in game, except antialiasing / skier pool: next game), volumes, night report, wheel / trackpad, controls help.
 import { el, clear } from './dom.js';
 import { openModal, seg, slider, toggle, section } from './kit.js';
 import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
+import { applyQuality } from '../core/quality.js';
 import { isDevEnabled, setDevEnabled } from './devMode.js';
 import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
 import { controlsHelp, wheelSetting } from './controlsHelp.js';
@@ -85,10 +86,11 @@ export function openSettings(parent, opts = {}) {
         quality = q;
         setSettings({ quality: q });
         opts.onQuality?.(q);
+        if (opts.game) applyQuality(opts.game, q); // live (src/core/quality.js)
         note.hidden = false;
       }),
     ]));
-    const note = el('div', { class: 'set-note', text: t('panel.settings.qualityNote') });
+    const note = el('div', { class: 'set-note', text: t(game ? 'panel.settings.qualityLive' : 'panel.settings.qualityNote') });
     note.hidden = true;
     body.append(note);
 

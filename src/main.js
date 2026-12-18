@@ -104,6 +104,7 @@ async function start(mapOrState, opts) {
   // let the "loading" frame paint before the (synchronous) world generation
   requestAnimationFrame(() => setTimeout(() => {
     try {
+      quality = defaultQuality(); // may have been changed in game (settings panel)
       renderer = createRenderer();
       game = createGame(mapOrState, { renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot, net: o.net || null });
       game.loadTimes = { fetchMs: Math.round(tFetch), totalMs: Math.round(performance.now() - t0) };

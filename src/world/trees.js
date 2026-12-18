@@ -218,6 +218,20 @@ export class Trees {
     this._applyState();
   }
 
+  /** quality changed in game (src/core/quality.js): instance meshes re-made at the new density / shadow setting */
+  applyQuality() {
+    if (!this.far.length) return;
+    for (const m of [...this.meshes, ...this.far]) {
+      m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); m.customDepthMaterial?.dispose(); m.dispose?.();
+    }
+    this.meshes.length = 0;
+    this.far.length = 0;
+    this._buildMeshes(); // slots for the new density + matrices (removed trees stay removed)
+    this._applyState();
+    this._near.dirty = true;
+    this._lodR = -1;
+  }
+
   dispose() {
     this._offSnow?.();
     this._offLoad?.();

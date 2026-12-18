@@ -146,7 +146,7 @@ export class DecorationSystem {
     let e = this._types.get(type);
     if (e) return e;
     const model = this.modelOf(type);
-    const shadows = this.game.quality.shadows > 0;
+    const shadows = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     e = { type, model, cap: INIT_CAP, mesh: null, bulb: null, ids: [] };
     e.mesh = this._makeMesh(model.body, bodyMaterial(), e.cap, shadows);
     if (model.bulb) e.bulb = this._makeMesh(model.bulb, bulbMaterial(), e.cap, false);
@@ -178,7 +178,7 @@ export class DecorationSystem {
     if (n > e.cap) { // grow: new instanced meshes
       const cap = Math.max(n, e.cap * 2);
       this._disposeType(e);
-      const shadows = this.game.quality.shadows > 0;
+      const shadows = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
       e.cap = cap;
       e.mesh = this._makeMesh(e.model.body, bodyMaterial(), cap, shadows);
       if (e.model.bulb) e.bulb = this._makeMesh(e.model.bulb, bulbMaterial(), cap, false);

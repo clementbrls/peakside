@@ -156,6 +156,7 @@ export default {
 
   'panel.settings.title': 'Settings', 'panel.settings.language': 'Language', 'panel.settings.quality': 'Graphics quality', 'panel.settings.uiScale': 'Interface size', 'panel.settings.uiScaleReset': 'Reset',
   'panel.settings.qualityNote': 'The change applies the next time a game starts.',
+  'panel.settings.qualityLive': 'Applied now. Edge smoothing and the maximum number of skiers change with the next game.',
   'panel.settings.volumes': 'Volumes', 'panel.settings.mute': 'Mute everything',
   'panel.settings.vol.master': 'Master', 'panel.settings.vol.music': 'Music', 'panel.settings.vol.sfx': 'Effects', 'panel.settings.vol.ambience': 'Ambience',
   'panel.settings.nightReport': 'End-of-week report',

@@ -195,7 +195,7 @@ export class HelicopterSystem {
       this._cableMat = new THREE.MeshBasicMaterial({ color: CABLE_COLOR });
     }
     const G = this._geo, mat = bodyMaterial();
-    const shadows = this.game.quality?.shadows > 0;
+    const shadows = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     const obj = new THREE.Group(), model = new THREE.Group();
     model.scale.setScalar(PATROL.HELI_SCALE);   // the cable stays in world units (child of obj, not of the model)
     const body = new THREE.Mesh(G.body, mat); body.castShadow = shadows;

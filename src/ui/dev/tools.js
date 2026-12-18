@@ -4,6 +4,7 @@
 import { TIME, WEATHER, PISTE, LIFTS, LEVEL_MIX, INVESTORS, BUILDINGS } from '../../config/balance.js';
 import { BAND_M, snowDatum, depthAtBands, naturalDepthAt } from '../../sim/snow.js';
 import { exportToFile } from '../../core/save.js';
+import { applyQuality } from '../../core/quality.js';
 import { MAPS, getMap } from '../../config/maps.js';
 import { isProcedural, isResortMap, normalizeSeed, normalizeSite, randomSeed, RESORT_IDS } from '../../world/procgen.js';
 import { realAlt } from '../../world/altitude.js';
@@ -662,17 +663,7 @@ export class DevTools {
   // ================================================================== quality
   /** applies pixel ratio + shadows now; the preset is also saved for the next game (agents / trees / AA need a restart) */
   setQuality(id, presets) {
-    const g = this.game, q = presets[id];
-    if (!q) return;
-    const r = g.renderer;
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
-    r.setSize(window.innerWidth, window.innerHeight);
-    const sh = q.shadows > 0;
-    if (r.shadowMap.enabled !== sh) {
-      r.shadowMap.enabled = sh;
-      g.scene.traverse((o) => { const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((mm) => { mm.needsUpdate = true; }); });
-    }
-    g.quality = Object.assign({}, g.quality, { id }, q);
+    if (presets[id]) applyQuality(this.game, id);
   }
 
   // ================================================================== snapshot / export

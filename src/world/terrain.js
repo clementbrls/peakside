@@ -262,7 +262,7 @@ export class Terrain {
     this.boulders.name = 'boulders';
     this.boulders.count = 0;
     this.boulders.frustumCulled = false;
-    this.boulders.castShadow = (this.game.quality?.shadows ?? 0) > 0;
+    this.boulders.castShadow = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     this.group.add(this.boulders);
     this._placeBoulders();
   }

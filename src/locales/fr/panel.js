@@ -169,6 +169,7 @@ export default {
   // réglages
   'panel.settings.title': 'Paramètres', 'panel.settings.language': 'Langue', 'panel.settings.quality': 'Qualité graphique', 'panel.settings.uiScale': 'Taille de l’interface', 'panel.settings.uiScaleReset': 'Rétablir',
   'panel.settings.qualityNote': 'Le changement s’appliquera au prochain démarrage de partie.',
+  'panel.settings.qualityLive': 'Appliqué tout de suite. Le lissage des contours et le nombre maximal de skieurs changent à la prochaine partie.',
   'panel.settings.volumes': 'Volumes', 'panel.settings.mute': 'Couper tous les sons',
   'panel.settings.vol.master': 'Général', 'panel.settings.vol.music': 'Musique', 'panel.settings.vol.sfx': 'Effets', 'panel.settings.vol.ambience': 'Ambiance',
   'panel.settings.nightReport': 'Rapport de fin de semaine',

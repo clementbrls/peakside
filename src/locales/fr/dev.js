@@ -221,7 +221,7 @@ export default {
   'dev.dbg.trees': 'Arbres',
   'dev.dbg.snowfall': 'Particules de neige',
   'dev.dbg.quality': 'Qualité',
-  'dev.dbg.qualityNote': 'Appliqué : ratio de pixels et ombres. Agents / arbres / AA : prochaine partie.',
+  'dev.dbg.qualityNote': 'Appliqué : pixels, ombres, arbres, neige. Agents / AA / maillage du relief : prochaine partie.',
   'dev.dbg.qualitySet': 'Qualité appliquée.',
   'dev.export.note': 'Copie un instantané JSON compact (semaine, argent, visiteurs, humeur, recettes, remontées, flux, météo, neige, pistes) à coller à l’IA.',
   'dev.export.copy': 'Copier l’état',

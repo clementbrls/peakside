@@ -1374,7 +1374,7 @@ export class LiftSystem {
     }
     const grp = new THREE.Group();
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
-    mesh.castShadow = this.game.quality?.shadows > 0;
+    mesh.castShadow = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     mesh.name = `lift-${rt.id}`;
     grp.add(mesh);
     if (!rt.oneWay) {

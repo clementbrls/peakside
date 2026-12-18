@@ -2,7 +2,7 @@
 // fog and snowfall. Everything is driven by clock (time of day) and weather (today).
 import * as THREE from 'three';
 import { smoothstep as sm, clamp, mulberry32 } from '../core/rng.js';
-import { TIME } from '../config/balance.js';
+import { TIME, QUALITY_PRESETS } from '../config/balance.js';
 
 const col = (h) => new THREE.Color(h);
 
@@ -148,9 +148,9 @@ export class Scenery {
     this.hemi = new THREE.HemisphereLight(0xe4f1ff, 0xaab6d6, 1.7);
     this.sun = new THREE.DirectionalLight(0xfff3df, 2.4);
     this.sun.castShadow = q.shadows > 0;
-    if (q.shadows > 0) {
-      const s = this.sun.shadow;
-      s.mapSize.set(q.shadows, q.shadows);
+    {
+      const s = this.sun.shadow; // set up even in low: the quality can turn shadows on in game (applyQuality)
+      s.mapSize.set(q.shadows || 1024, q.shadows || 1024);
       s.bias = -0.0006;
       s.normalBias = 0.6;
       s.camera.near = 10;
@@ -163,7 +163,7 @@ export class Scenery {
     scene.background = new THREE.Color(0xdff0ff);
 
     // --- snowfall
-    const N = q.snowParticles;
+    const N = Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // buffer for any quality, drawn: _snowTotal
     const pos = new Float32Array(N * 3), seed = new Float32Array(N);
     const r2 = mulberry32(31);
     for (let i = 0; i < N; i++) {
@@ -184,13 +184,25 @@ export class Scenery {
     this.snow.visible = false;
     this.snow.renderOrder = 5;
     this.group.add(this.snow);
-    this._snowTotal = N;
+    this._snowTotal = Math.min(N, q.snowParticles);
 
     scene.add(this.group);
     this.update(0.016, 0, true);
   }
 
   rebuildFromState() { this.update(0.016, 0, true); }
+
+  /** quality changed in game (src/core/quality.js): sun shadow on/off and map size, snowfall particle count */
+  applyQuality(q) {
+    const s = this.sun.shadow;
+    this.sun.castShadow = q.shadows > 0;
+    if (q.shadows > 0 && s.mapSize.x !== q.shadows) {
+      s.mapSize.set(q.shadows, q.shadows);
+      if (s.map) { s.map.dispose(); s.map = null; } // re-made at the new size on the next shadow pass
+    }
+    const buf = this.snow.geometry.getAttribute('position').count;
+    this._snowTotal = Math.min(buf, q.snowParticles);
+  }
 
   dispose() {
     this.group.removeFromParent();

@@ -129,7 +129,7 @@ export class BuildingSystem {
     mesh.add(win);
     mesh.position.set(b.x, y, b.z);
     mesh.rotation.y = b.rot || 0;
-    mesh.castShadow = g.quality.shadows > 0;
+    mesh.castShadow = true; // shadow caster whatever the quality: renderer.shadowMap.enabled decides (src/core/quality.js)
     mesh.receiveShadow = true;
     mesh.userData.buildingId = b.id;
     mesh.updateMatrix();
@@ -526,6 +526,12 @@ export class BuildingSystem {
       r.mesh.matrixWorldNeedsUpdate = true;
       if (done) L.splice(i, 1);
     }
+  }
+
+  /** quality changed in game (src/core/quality.js): chimney smoke off in low */
+  applyQuality(q) {
+    if (q.id !== 'low' && !this._smoke) this._initSmoke();
+    if (this._smoke) this._smoke.visible = q.id !== 'low';
   }
 
   _initSmoke() {
