@@ -1,6 +1,11 @@
 // Fil des pensées (thoughtFeed) et icônes de problème dans le monde (problemIcons).
 export default {
   'feed.title': 'Ce que disent les skieurs',
+  'journal.title': 'Journal de la station',
+  'journal.open': 'Journal : les nouvelles de la station',
+  'journal.empty': 'Rien à signaler pour l’instant.',
+  'journal.week': 'S{n}',
+  'notify.group.sat': '{n} remontées saturent — voir le journal',
   'feed.empty': 'Les skieurs n’ont encore rien dit…',
   'feed.toggle': 'Afficher / masquer le fil',
   'feed.go': 'Voir où ça se passe',

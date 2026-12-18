@@ -70,7 +70,7 @@ export class HelicopterSystem {
       f.a = a; f.id = a.id; f.phase = PH_IN;   // already leaving: turns back
     } else f.queue.push({ a, id: a.id });
     // the evacuation is free and costs no reputation (spectacle only): the pressure comes from the skiers' thoughts / complaints
-    g.events.emit('toast', { text: t('patrol.heli.toast', { name: pisteName || '—' }), kind: 'info' });
+    g.events.emit('toast', { text: t('patrol.heli.toast', { name: pisteName || '—' }), kind: 'info', tier: 'log' });
     g.events.emit('sfx', { name: 'heli' });
     return true;
   }

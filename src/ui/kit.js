@@ -19,6 +19,7 @@ import { entityPos } from '../entities/problemIcons.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
+const waiters = [];
 let keyBound = false;
 
 function bindKeys() {
@@ -71,9 +72,24 @@ export function modalCount() { return stack.length; }
 
 /** closes every open modal (used when a game or the main menu is torn down) */
 export function closeAllModals() {
+  waiters.length = 0;
   for (const e of [...stack].reverse()) e.close();
   stack.length = 0;
+  waiters.length = 0;
 }
+
+function pumpWaiters() {
+  if (stack.length || !waiters.length) return;
+  setTimeout(() => {
+    if (stack.length || !waiters.length) return;
+    try { waiters.shift()(); } catch (e) { console.error('[modal]', e); }
+    pumpWaiters(); // that waiter did not open a modal: the next one may go
+  }, 250);
+}
+
+/** runs fn now when no modal is open, else when the last one closes (FIFO, one per close): auto-opened modals
+ *  (star unlock, reports) never stack on top of each other or on the pause menu */
+export function whenNoModal(fn) { if (!stack.length) fn(); else waiters.push(fn); }
 
 /**
  * Centered modal above everything.
@@ -102,6 +118,7 @@ export function openModal(parent, opts = {}) {
       root.remove();
       opts.game?.ui?.hold?.(false);
       opts.onClose?.();
+      pumpWaiters();
     },
   };
   if (closable) head.append(el('button', { class: 'icon-btn panel-close', 'aria-label': t('panel.close'), onclick: () => api.close(), html: '&times;' }));

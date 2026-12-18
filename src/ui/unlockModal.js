@@ -3,7 +3,7 @@
 // Freezes the clock while open (openModal -> game.ui.hold); the single button is "Super !".
 import { el } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { openModal } from './kit.js';
+import { openModal, whenNoModal } from './kit.js';
 import { domConfetti } from './fx.js';
 import { t } from '../core/i18n.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS } from '../config/balance.js';
@@ -15,6 +15,7 @@ export class UnlockModal {
     this.stars = game.state.stars | 0;
     this.queue = [];
     this.modal = null;
+    this._waiting = false;
     this._offs = [
       game.events.on('stars:changed', ({ stars } = {}) => this._onStars(stars | 0)),
       game.events.on('game:loaded', () => { this.stars = game.state.stars | 0; }),
@@ -26,7 +27,30 @@ export class UnlockModal {
     this.stars = stars;
     if (stars <= prev) return;
     this.queue.push({ from: prev, to: stars });
-    if (!this.modal) this._next();
+    this._schedule();
+  }
+
+  /** one modal at a time, and never while the player is building: wait for the Select tool (or the night, or 30 s) */
+  _schedule() {
+    if (this.modal || this._waiting || !this.queue.length) return;
+    const g = this.game, tool = g.tools?.active;
+    if (tool && tool !== 'select' && g.state.time.phase === 'day' && !this._waitForce) {
+      this._waiting = true;
+      const done = () => {
+        if (!this._waiting) return;
+        this._waiting = false;
+        offTool(); offNight(); clearTimeout(timer);
+        this._schedule();
+      };
+      const offTool = g.events.on('tool:changed', ({ id } = {}) => { if (id === 'select') done(); });
+      const offNight = g.events.on('night:report', done);
+      const timer = setTimeout(() => { this._waitForce = true; done(); }, 30000);
+      this._cancelWait = () => { this._waiting = false; offTool(); offNight(); clearTimeout(timer); };
+      return;
+    }
+    if (this._pending) return;
+    this._pending = true;
+    whenNoModal(() => { this._pending = false; this._waitForce = false; if (!this._disposed) this._next(); });
   }
 
   /** what a star range unlocks: [{icon, name, tag?}] */
@@ -52,7 +76,7 @@ export class UnlockModal {
     const item = this.queue.shift();
     if (!item) return;
     const g = this.game;
-    const m = openModal(this.parent, { game: g, className: 'modal-unlock', title: '', onClose: () => { this.modal = null; this._next(); } });
+    const m = openModal(this.parent, { game: g, className: 'modal-unlock', title: '', onClose: () => { this.modal = null; this._schedule(); } });
     this.modal = m;
     const n = item.to;
     const list = this._unlocked(item.from, item.to);
@@ -91,6 +115,8 @@ export class UnlockModal {
   }
 
   dispose() {
+    this._disposed = true;
+    this._cancelWait?.();
     for (const off of this._offs) off();
     this.queue.length = 0;
     if (this.modal) { const m = this.modal; this.modal = null; m.close(); }

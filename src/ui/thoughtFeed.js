@@ -29,6 +29,7 @@ export class ThoughtFeed {
     this._dirty = true;
     this._sig = '';
     this._pos = { x: 0, z: 0 };
+    this.mode = 'thoughts';       // 'thoughts' | 'journal' (the resort log, game.journal)
     // phones start with the feed folded to a small button (it would cover the mountain); the player's choice is kept
     this.collapsed = isCompact();
     try { const v = localStorage.getItem(LS_KEY); if (v != null) this.collapsed = v === '1'; } catch (e) { /* ignore */ }
@@ -37,11 +38,17 @@ export class ThoughtFeed {
     this._offs = [
       game.events.on('skier:thought', (p) => this._onThought(p)),
       game.events.on('select', (p) => this.root.classList.toggle('th-shift', !!p)),
-      game.events.on('game:loaded', () => { this.ev.length = 0; this._dirty = true; }),
-      onLangChange(() => { this._staticText(); this._sig = ''; this._dirty = true; }),
+      game.events.on('game:loaded', () => { this.ev.length = 0; this._dirty = true; this._sig = ''; }),
+      game.events.on('journal:changed', () => this._journalChanged()),
+      game.events.on('ui:needRoom', () => { if (isCompact() && !this.collapsed) { this.collapsed = true; this._applyCollapsed(); } }),
+      game.events.on('ui:objOpened', () => { if (isCompact() && !this.collapsed) { this.collapsed = true; this._applyCollapsed(); } }), // phones: not open together with the objective card
+      onLangChange(() => { this._staticText(); this._sig = ''; this._dirty = true; if (this.mode === 'journal') this._renderJournal(); }),
     ];
+    // phones: a feed left open (saved choice) and the objective card would overlap
+    if (isCompact() && !this.collapsed) setTimeout(() => this.game.events.emit('ui:feedOpened'), 0);
     this._timer = setInterval(() => this._tick(), TICK_MS);
     this._tick();
+    this._journalChanged();
   }
 
   _build(parent) {
@@ -51,8 +58,14 @@ export class ThoughtFeed {
     this.chev = el('span', { class: 'th-chev', html: icon('chevron', 16) });
     // speech bubble: the folded feed on phones is this icon + the badges
     this.bubble = el('span', { class: 'th-ico', html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>' });
-    this.head = el('button', { class: 'th-head', type: 'button', onclick: () => this._setCollapsed(!this.collapsed) },
-      [this.bubble, this.titleEl, this.badgeBad, this.badgeGood, this.chev]);
+    // the bell opens the Journal (resort news that does not pop up) inside this panel
+    this.badgeNews = el('span', { class: 'th-badge th-news' });
+    this.newsBtn = el('button', { class: 'th-tab-news', type: 'button', onclick: (e) => { e.stopPropagation(); this._toggleJournal(); },
+      html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>' }, this.badgeNews);
+    // a div (not a button): the bell button lives inside
+    this.head = el('div', { class: 'th-head', role: 'button', tabindex: '0', onclick: () => this._setCollapsed(!this.collapsed),
+      onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === this.head) { e.preventDefault(); this._setCollapsed(!this.collapsed); } } },
+      [this.bubble, this.titleEl, this.newsBtn, this.badgeBad, this.badgeGood, this.chev]);
     this.list = el('ul', { class: 'th-list' });
     this.root = el('div', { class: 'th-feed panel' }, [this.head, this.list]);
     parent.append(this.root);
@@ -61,15 +74,65 @@ export class ThoughtFeed {
   }
 
   _staticText() {
-    this.titleEl.textContent = t('feed.title');
+    this.titleEl.textContent = t(this.mode === 'journal' ? 'journal.title' : 'feed.title');
     this.head.title = t('feed.toggle');
     this.head.setAttribute('aria-label', t('feed.toggle'));
+    this.newsBtn.title = t('journal.open');
+    this.newsBtn.setAttribute('aria-label', t('journal.open'));
+  }
+
+  // ------------------------------------------------------------------ journal mode
+  _toggleJournal() {
+    if (this.collapsed) this._setCollapsed(false);
+    this._setMode(this.mode === 'journal' ? 'thoughts' : 'journal');
+  }
+
+  _setMode(m) {
+    this.mode = m;
+    this.root.classList.toggle('th-journal', m === 'journal');
+    this._staticText();
+    this._sig = '';
+    this._dirty = true;
+    if (m === 'journal') { this.game.journal?.markRead(); this._renderJournal(); } else this._tick();
+  }
+
+  _journalChanged() {
+    const j = this.game.journal;
+    const n = j ? j.unread : 0;
+    this.badgeNews.textContent = n ? String(n) : '';
+    if (this.mode === 'journal' && !this.collapsed) { if (n) j.markRead(); this._renderJournal(); }
+  }
+
+  _renderJournal() {
+    const j = this.game.journal;
+    const items = (j ? j.entries : []).slice(0, 12);
+    this.list.replaceChildren();
+    if (!items.length) { this.list.append(el('li', { class: 'th-empty', text: t('journal.empty') })); return; }
+    for (const e of items) {
+      const tone = e.kind === 'good' || e.kind === 'money' ? 'good' : e.kind === 'bad' ? 'bad' : 'info';
+      this.list.append(el('li', null, el('button', { class: `th-line th-${tone}`, type: 'button', title: e.focus ? t('feed.go') : '', onclick: () => this._goFocus(e.focus) }, [
+        el('span', { class: 'th-dot' }),
+        el('span', { class: 'th-text', text: e.text }),
+        e.n > 1 ? el('span', { class: 'th-n', text: `×${e.n}` }) : null,
+        el('span', { class: 'th-wk', text: t('journal.week', { n: e.week }) }),
+      ])));
+    }
+  }
+
+  _goFocus(f) {
+    if (!f) return;
+    if (f.kind && entityPos(this.game, f.kind, f.id, this._pos)) this._fly(this._pos.x, this._pos.z, f);
+    else if (typeof f.x === 'number') this._fly(f.x, f.z, null);
   }
 
   _setCollapsed(c) {
     this.collapsed = c;
     try { localStorage.setItem(LS_KEY, c ? '1' : '0'); } catch (e) { /* ignore */ }
     this._applyCollapsed();
+    if (!c) {
+      if (isCompact()) this.game.events.emit('ui:feedOpened');
+      if (this.mode === 'journal') { this.game.journal?.markRead(); this._renderJournal(); }
+    }
   }
 
   _applyCollapsed() {
@@ -90,6 +153,7 @@ export class ThoughtFeed {
   _tick() {
     const g = this.game;
     try { this.icons?.update(); } catch (e) { if (!this._iconErr) { this._iconErr = true; console.error('[feed] icons', e); } }
+    if (this.mode === 'journal') return;
     const now = absMin(g.state.time);
     if (!this._dirty && now === this._lastNow) return;
     this._lastNow = now;
@@ -170,6 +234,12 @@ export class ThoughtFeed {
     if (ent && entityPos(g, ent.kind, ent.id, this._pos)) { x = this._pos.x; z = this._pos.z; }
     else if (gr.n > 0) { x = gr.sx / gr.n; z = gr.sz / gr.n; }
     else return;
+    this._fly(x, z, ent);
+  }
+
+  /** camera flight to (x, z); `ent` { kind, id } also selects that entity */
+  _fly(x, z, ent) {
+    const g = this.game;
     const cc = g.cameraCtl;
     if (!cc) return;
     const dist = Math.min(cc.tDistance || cc.distance || 200, 170);

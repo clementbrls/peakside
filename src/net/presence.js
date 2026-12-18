@@ -198,7 +198,7 @@ export class Presence {
     this.layer.append(tag);
     this.pings.push({ ring, mat, tag, x, z, t: 0 });
     g.events.emit('sfx', { name: 'bell' });
-    if (slot !== this.net.slot && p) g.events.emit('toast', { text: 'net.ping', params: { name: p.name }, kind: 'info', color });
+    if (slot !== this.net.slot && p) g.events.emit('toast', { text: 'net.ping', params: { name: p.name }, kind: 'info', color, tier: 'news', important: true });
   }
 
   _disposePing(p) { p.ring.removeFromParent(); p.ring.geometry.dispose(); p.mat.dispose(); p.tag.remove(); }

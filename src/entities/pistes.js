@@ -313,7 +313,7 @@ export class PisteSystem {
   _noticeRegrade() {
     const n = this._regraded | 0;
     this._regraded = 0;
-    if (n > 0) this.game.events.emit('toast', { text: 'piste.reclassified', params: { n }, kind: 'info', ms: 9000 });
+    if (n > 0) this.game.events.emit('toast', { text: 'piste.reclassified', params: { n }, kind: 'info', ms: 9000, tier: 'news', important: true });
   }
 
   rebuildFromState() { this.game.undo?.clear(); this._rebuildAll(); this.markers?.refresh(); }

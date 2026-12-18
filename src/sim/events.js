@@ -306,7 +306,7 @@ export const EVENT_DEFS = {
       if (l.open === false) return;
       if (sys.pay(ev.p.cost, 'liftUpkeep')) {
         ev.choice = 'accept'; ev.closedLift = 0;
-        sys.toast('event.breakdown.toastRepaired', { name: ev.p.name }, 'good');
+        sys.toast('event.breakdown.toastRepaired', { name: ev.p.name }, 'good', { tier: 'news', important: true });
       } else sys.setLiftOpen(l.id, false);
     },
     status(ev) {
@@ -371,7 +371,7 @@ export const EVENT_DEFS = {
       if (!this._check(ev, sys)) return;
       ev.reached = true;
       sys.reward(ev.p.reward); sys.addRep(ev.p.rep);
-      sys.toast('event.celebrity.toastWin', { who: sys.t(`event.celebrity.who.${ev.p.who}`), money: euro(ev.p.reward) }, 'good');
+      sys.toast('event.celebrity.toastWin', { who: sys.t(`event.celebrity.who.${ev.p.who}`), money: euro(ev.p.reward) }, 'good', { tier: 'news', important: true });
       sys.game.events.emit('sfx', { name: 'cash' });
     },
     goal(ev, sys) {
@@ -487,7 +487,7 @@ export class DailyEvents {
   // ------------------------------------------------------------------ helpers used by the definitions
   today() { return this.game.state.stats.today; }
   isActive(ev) { return !!ev && this.data.active === ev && this.game.state.time.phase === 'day'; }
-  toast(key, params, kind = 'info') { this.game.events.emit('toast', { text: key, params, kind }); }
+  toast(key, params, kind = 'info', extra = {}) { this.game.events.emit('toast', { text: key, params, kind, ...extra }); }
   canAfford(x) { const e = this.game.economy; return !e || !e.canAfford ? true : e.canAfford(x); }
   pay(x, cat) { const e = this.game.economy; return !e || !e.spend ? true : e.spend(x, cat); }
   reward(x) { const e = this.game.economy; if (e && e.earn && x > 0) e.earn(x, 'grant'); }
@@ -621,7 +621,7 @@ export class DailyEvents {
     d.recent.push({ id, abs: absDay(season, day) });
     if (d.recent.length > 12) d.recent.splice(0, d.recent.length - 12);
     this.game.events.emit('event:announce', { id, season, day, now });
-    this.toast(now ? 'event.toast.start' : 'event.toast.announce', { title: this.t(`event.${id}.title`) }, 'info');
+    this.toast(now ? 'event.toast.start' : 'event.toast.announce', { title: this.t(`event.${id}.title`) }, 'info', { tier: 'log' });
     return ev;
   }
 
@@ -674,7 +674,7 @@ export class DailyEvents {
       const dl = ev.dl || def.deadline || EVENTS.DECIDE_BY_MIN;
       if (m >= dl && def.choices(ev, this)) {
         this.choose('decline', true);
-        this.toast('event.toast.autoDecline', { title: this.t(`event.${ev.id}.title`) }, 'info');
+        this.toast('event.toast.autoDecline', { title: this.t(`event.${ev.id}.title`) }, 'info', { tier: 'news', important: true });
       }
     }
     if (def.tick) { try { def.tick(ev, this); } catch (e) { console.error('[events] tick failed', ev.id, e); } }
@@ -710,7 +710,8 @@ export class DailyEvents {
         if (!Array.isArray(today.events)) today.events = [];
         today.events.push(res);
         this.game.events.emit('event:result', res);
-        this.toast(r.key, r.params || {}, r.ok === true ? 'good' : r.ok === false ? 'bad' : 'info');
+        this.toast(r.key, r.params || {}, r.ok === true ? 'good' : r.ok === false ? 'bad' : 'info',
+          this.game.state.options?.nightReport !== false ? { tier: 'log' } : { tier: 'news', important: true });
       }
     }
     this._tracked.clear();

@@ -68,7 +68,7 @@ export class ObjectiveCard {
     const g = this.game;
     this.hints = g.hints || (g.hints = new HintSystem(g));
     this._buildDom();
-    host.append(this.root);
+    (host.querySelector('.left-stack') || host).prepend(this.root);
     this._setCollapsed(lsGet(COLLAPSE_KEY) === '1', false);
     this._offs.push(onLangChange(() => { this._sig = ''; this._btnSig = ''; this._texts(); this._refresh(); }));
     // phones: the open card covers a good part of the screen, so it folds to its title line while a build tool is
@@ -78,6 +78,9 @@ export class ObjectiveCard {
         if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); }
       } else if (this._autoFolded) { this._autoFolded = false; this._setCollapsed(false, false); }
     }));
+    this._offs.push(g.events.on('ui:needRoom', () => { if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); } })); // a toast needs the room
+    // phones: the objective card and the feed never are open together (they would overlap)
+    this._offs.push(g.events.on('ui:feedOpened', () => { if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); } }));
     this._texts();
     this._refresh();
     this._firstRun();
@@ -146,6 +149,7 @@ export class ObjectiveCard {
     this.root.classList.toggle('collapsed', this.collapsed);
     this.toggleBtn.title = t(this.collapsed ? 'tutorial.card.expand' : 'tutorial.card.collapse');
     this.toggleBtn.setAttribute('aria-label', this.toggleBtn.title);
+    if (!on && save && isCompact()) this.game.events.emit('ui:objOpened');
     if (save) {
       this._autoFolded = false; // the player decided: no automatic re-open
       lsSet(COLLAPSE_KEY, this.collapsed ? '1' : '0');
@@ -168,7 +172,6 @@ export class ObjectiveCard {
     this.welcomeEl.hidden = false;
     this.welcomeEl.textContent = t('tutorial.welcomeCard');
     this._later(() => { this.welcomeEl.hidden = true; }, WELCOME_MS);
-    this._later(() => g.events.emit('toast', { text: t('tutorial.welcome', { station: t(g.map.nameKey) }), kind: 'good' }), 600);
   }
 
   // ------------------------------------------------------------------ loop
