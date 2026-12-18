@@ -48,6 +48,7 @@ src/audio/audio.js, music.js, sfx.js                      [audio]
 src/ui/*.js, src/ui/style.css                             [foundation creates hud/toolbar shell; ui agent owns the rest]
 src/locales/{fr,en}/<module>.js                           [each module its own]
 tools/balance-sim.mjs                                     [economy]
+tools/autoplay.js        end-to-end check in the browser: a scripted player (objective card + "Montre-moi" suggestions, then growth) plays the real simulation week by week through game.dev.startTurbo
 ```
 
 ## The `game` context

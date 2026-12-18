@@ -247,8 +247,10 @@ export function computeAdvice(game, opts = {}) {
   try { fair = g.economy?.fairTicketPrice?.() || 0; } catch (e) { fair = 0; }
   const price = st.prices.ticket;
   if (fair > 0 && connected.some((m) => m > 0)) {
-    if (sig(cmp.expensiveTicket) || price > fair * 1.3) add('expensiveTicket', 'warn', 66, { fair, price });
-    else if (price < fair * 0.55) add('cheapTicket', 'info', 30, { fair, price });
+    // advised = the highest price that still draws the most skiers (economy.advisedTicketPrice, ~70 % of fair)
+    const advised = g.economy?.advisedTicketPrice?.() || fair;
+    if (sig(cmp.expensiveTicket) || price > fair * 1.3) add('expensiveTicket', 'warn', 66, { fair: advised, price });
+    else if (price < advised * 0.8) add('cheapTicket', 'info', 30, { fair: advised, price });
   }
   if (sig(cmp.expensiveFood)) add('expensiveFood', 'info', 40);
 

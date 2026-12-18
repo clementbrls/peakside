@@ -39,7 +39,7 @@ export class FinancePanel {
       onInput: (v) => { s.prices.ticket = v; this._refreshPrices(); },
     });
     this.fairMark = el('i', { class: 'fair-mark' });
-    this.fairBtn = el('button', { class: 'btn btn-small', onclick: () => this._setTicket(this._fair()) });
+    this.fairBtn = el('button', { class: 'btn btn-small', onclick: () => this._setTicket(this._advised()) });
     this.fairText = el('span', { class: 'fair-text' });
     this.impact = el('div', { class: 'impact' });
     this.revImpact = el('div', { class: 'hint' });
@@ -93,6 +93,7 @@ export class FinancePanel {
   }
 
   _fair() { return this.game.economy?.fairTicketPrice?.() ?? this.game.state.prices.ticket; }
+  _advised() { return this.game.economy?.advisedTicketPrice?.() ?? this._fair(); }
 
   _setTicket(v) {
     const p = Math.max(PRICES.TICKET_MIN, Math.min(PRICES.TICKET_MAX, Math.round(v)));
@@ -109,10 +110,11 @@ export class FinancePanel {
     this._cache = this._cache || {};
     const set = (k, node, v) => { if (this._cache[k] !== v) { this._cache[k] = v; node.textContent = v; } };
     set('ticket', this.ticketVal, fmtMoney(price));
-    set('fair', this.fairText, t('econ.fairPrice', { price: fmtMoney(fair) }));
+    const advised = this._advised();
+    set('fair', this.fairText, t('econ.fairPrice', { price: fmtMoney(advised), fair: fmtMoney(fair) }));
     set('fairBtn', this.fairBtn, t('panel.fin.apply'));
-    this.fairBtn.hidden = price === fair;
-    const pos = (fair - PRICES.TICKET_MIN) / (PRICES.TICKET_MAX - PRICES.TICKET_MIN);
+    this.fairBtn.hidden = price === advised;
+    const pos = (advised - PRICES.TICKET_MIN) / (PRICES.TICKET_MAX - PRICES.TICKET_MIN);
     this.fairMark.style.left = `calc(${(Math.max(0, Math.min(1, pos)) * 100).toFixed(1)}% + ${(8 - pos * 16).toFixed(1)}px)`;
     if (this.ticketSlider.valueAsNumber !== price && document.activeElement !== this.ticketSlider) { this.ticketSlider.value = price; this.ticketSlider.paint(); }
 

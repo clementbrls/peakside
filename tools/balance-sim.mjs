@@ -507,7 +507,10 @@ function simDay(S, plan, st) {
   const services = { food: (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0), cafe: S.blds.cafe || 0, rental: S.blds.rental || 0, school: S.blds.school || 0 };
   const offer = computeOffer(conn, map, B);
   const pref = fairTicketPrice(offer, S.stars, B);
-  if (S.price == null) S.price = S.season === 1 ? B.PRICES.TICKET_DEFAULT : Math.round(pref);
+  // the player follows the finance panel's advised price (economy.advisedTicketPrice: the highest price that still
+  // draws the most skiers, ~70 % of the fair price); season 1 starts at the default ticket
+  const advised = pref * Math.pow(B.DEMAND.PRICE_FACTOR_MAX, -1 / B.DEMAND.PRICE_ELASTICITY);
+  if (S.price == null) S.price = S.season === 1 ? B.PRICES.TICKET_DEFAULT : Math.round(advised);
   const cal = calendarFactor(S.day, B);
   const E = S.evMode && S.evMode !== 'none' ? eventRoll(S, conn, services, temp) : null;
   if (E && E.temp != null) { temp = E.temp; S.temp = temp; }
@@ -619,8 +622,9 @@ function simDay(S, plan, st) {
 
   // adaptive ticket price (player looks at queues/visitors every few days)
   if (S.day % 3 === 0) {
-    if (wait > 45) S.k = Math.min(1.15, S.k + 0.04); else if (rho < 0.7) S.k = Math.max(0.75, S.k - 0.03);
-    S.price = Math.max(5, Math.round(pref * S.k));
+    // long lines: dearer, up to the fair price (1 / 0.7 of the advised one); empty lifts: back down
+    if (wait > 45) S.k = Math.min(1.45, S.k + 0.06); else if (rho < 0.7) S.k = Math.max(0.9, S.k - 0.04);
+    S.price = Math.max(5, Math.round(advised * S.k));
   }
 
   st.days++; st.visitors += visitors; st.mood += mood == null ? 0 : mood; st.moodDays += mood == null ? 0 : 1;
@@ -748,7 +752,7 @@ function targetsCheck(allRuns) {
     const st = []; for (let i = 0; i < RUNS; i++) st.push(runMap(pb, 500 + i, 4, 1).seasons[0]);
     const vis = avg(st.map((x) => x.st.visitors / x.st.days)), inv = avg(st.map((x) => x.invest)), net = avg(st.map((x) => x.net));
     console.log(`${ok(inv >= 60e3 && inv <= 100e3)} Petit Bois S1 invested ~80k: ${fmt(inv)}`);
-    console.log(`${ok(vis >= 60 && vis <= 115)} Petit Bois S1 visitors/week 60-110: ${vis.toFixed(0)}`);
+    console.log(`${ok(vis >= 90 && vis <= 170)} Petit Bois S1 visitors/week 90-170: ${vis.toFixed(0)}`);
     console.log(`${ok(net >= 35e3 && net <= 90e3)} Petit Bois S1 season profit 40-80k (starter build only): ${fmt(net)}`);
     const full = allRuns.petitbois;
     if (full) {
@@ -760,8 +764,8 @@ function targetsCheck(allRuns) {
     const rs = allRuns.valmeleze;
     const m = (f) => avg(rs.flatMap((r) => [2, 3].map((i) => f(r.seasons[i]))));
     const vis = m((x) => x.st.visitors / x.st.days), rev = m((x) => (x.st.ticket + x.st.food + x.st.rental + x.st.school + x.st.lodging) / x.st.days), cost = m((x) => (x.st.upLift + x.st.upB + x.st.groom + x.st.interest) / x.st.days);
-    console.log(`${ok(vis >= 400 && vis <= 650)} Val Meleze S3-4 visitors/week ~500-600: ${vis.toFixed(0)}`);
-    console.log(`${ok(rev >= 34e3 && rev <= 54e3)} Val Meleze S3-4 revenue/week ~45k: ${fmt(rev)}`);
+    console.log(`${ok(vis >= 600 && vis <= 900)} Val Meleze S3-4 visitors/week ~750: ${vis.toFixed(0)}`);
+    console.log(`${ok(rev >= 40e3 && rev <= 62e3)} Val Meleze S3-4 revenue/week ~50k: ${fmt(rev)}`);
     console.log(`${ok(cost >= 10.5e3 && cost <= 19.5e3)} Val Meleze S3-4 costs/week ~15k: ${fmt(cost)}`);
   }
   for (const id in allRuns) {

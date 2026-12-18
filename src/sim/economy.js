@@ -260,6 +260,18 @@ export class EconomySystem {
     return Math.round(this._fair);
   }
 
+  /**
+   * Advised ticket price: the highest price that still draws the most skiers. Demand follows (fair / price) ^
+   * PRICE_ELASTICITY up to PRICE_FACTOR_MAX; the elasticity is > 1, so down to this point a cheaper ticket brings in
+   * more money (more skiers, more extras), and below it the crowd stops growing: the ticket only gets cheaper.
+   * (~70 % of the fair price; skiers still find it a good deal: the fair price stays their mood reference.)
+   * @returns {number} euros (integer)
+   */
+  advisedTicketPrice() {
+    const D = balance.DEMAND;
+    return Math.max(1, Math.round(this.fairTicketPrice() * Math.pow(D.PRICE_FACTOR_MAX, -1 / D.PRICE_ELASTICITY)));
+  }
+
   // ------------------------------------------------------------------ night
   /**
    * Nightly accounting. Call after weather.night(). Books lodging revenue, upkeep, grooming,

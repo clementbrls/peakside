@@ -184,7 +184,7 @@ export default {
   'panel.advice.closed': 'Lifts are closing because of wind: reopen them as soon as it calms down.',
   'panel.advice.closedLift': '{name} is closed: reopen it from its panel to relieve the others.',
   'panel.advice.expensiveTicket': 'Ticket too expensive ({price} EUR): lower it towards {fair} EUR.',
-  'panel.advice.cheapTicket': 'Ticket very cheap: you can raise it to about {fair} EUR.',
+  'panel.advice.cheapTicket': 'Ticket very cheap: up to about {fair} EUR you keep as many skiers and earn more.',
   'panel.advice.expensiveFood': 'Meals are too expensive: lower the food price.',
   'panel.advice.allGood': 'All good, keep it up!',
   'panel.undo': 'Undo', 'panel.undo.none': 'Nothing to undo (60 s max after building)',

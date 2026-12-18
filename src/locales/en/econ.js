@@ -18,8 +18,8 @@ export default {
   'econ.bank.noLoans': 'No loans. The resort is debt-free.',
   'econ.bank.interest': 'Flat 10 % interest, repaid over {n} weeks.',
 
-  'econ.fairPrice': 'Suggested fair price: {price}',
-  'econ.fairPrice.hint': 'Above the fair price skiers get scarce; below it they flock in (and queue).',
+  'econ.fairPrice': 'Suggested price: {price} (fair price {fair})',
+  'econ.fairPrice.hint': 'At the suggested price you draw the most skiers and earn the most. Dearer, skiers get scarce (shorter lines); cheaper, nobody more comes.',
   'econ.todayNet': 'This week\'s result',
   'econ.net': 'Result',
   'econ.revenue': 'Revenue',

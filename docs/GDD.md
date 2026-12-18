@@ -127,12 +127,12 @@ Comportement : Accueil → forfait (humeur selon prix vs prix juste) → locatio
 ```
 offre      = Σ_niveaux part_niveau × (1 − exp(−longueur_adaptée / refLen_carte))   (pistes reliées à l'Accueil uniquement)
 attractivité = offre^0.7 × (0.4 + 0.6·R/100) × (0.75 + 0.25·services)
-prix juste = 12 + 30·offre + 6·étoiles
+prix juste = 8 + 16·offre + 2,2·étoiles          (prix conseillé ≈ 0,7 × prix juste)
 facteurPrix = min(1.6, (prixJuste / prix)^1.3)
 visiteurs  = marché × (0.1 + 0.9·attractivité) × facteurPrix × météo × neige × calendrier × bruit(0.92–1.08)
            + clients des hébergements = min(lits × occupation, 25 % du marché), occupation = (0.15 + 0.55·attractivité) × min(1, calendrier)
 ```
-Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
+Comme l'élasticité dépasse 1, baisser le forfait rapporte plus (plus de skieurs et de dépenses) tant que facteurPrix n'a pas atteint son plafond, vers 70 % du prix juste : c'est le **prix conseillé** du panneau Finances (`economy.advisedTicketPrice`) ; plus bas, il ne vient personne de plus. Le prix juste reste la référence d'humeur des skieurs (forfait « donné » / « trop cher »). Monter au-dessus du prix conseillé sert à raccourcir les files. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
 
 **Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,12 chaque nuit.
 **Étoiles** (0–5) : seuils par carte combinant réputation, km de pistes reliées et record de visiteurs. Elles débloquent remontées/bâtiments.
@@ -142,8 +142,8 @@ Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacit�
 **Objectifs** (missions avec primes, ×1 / ×1,5 / ×2,5 selon la carte) : première piste, première remontée, premier jour, premier café/resto, 3 couleurs, location, X visiteurs, école, télésiège, saison bénéficiaire, journée à 75 % de satisfaction, neige de culture, premier investisseur attiré, Y visiteurs, rembourser un prêt, ★2–★5. Ils servent de tutoriel doux.
 
 ### Repères d'équilibrage (à vérifier avec `tools/balance-sim.mjs`)
-- Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 60–110 visiteurs/semaine, bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
-- Station moyenne (Val Mélèze, saison 3–4) : ~500–600 visiteurs/semaine, ~45 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
+- Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 90–170 visiteurs/semaine (au prix conseillé), bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
+- Station moyenne (Val Mélèze, saison 3–4) : ~750 visiteurs/semaine, ~50 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
 - Le passage jours → semaines garde la progression par saison (une semaine rapporte 1,5 ancien jour, 20 semaines ≈ 30 jours) ; à la minute de jeu, on progresse donc 1,5× plus vite qu'avant.
 - Hébergements d'investisseurs : revenus liés (taxe + forfaits/repas des clients logés) ≤ ~25 % des recettes à ★4 ; un bonus agréable, pas la source principale.
 - **Rythme** : on ne doit jamais attendre longtemps sans rien pouvoir construire. Un joueur qui achète dès qu'il peut (`tools/balance-sim.mjs --pace`) passe au plus ~5–8 semaines sans achat en saison 1 (le premier télésiège arrive vers la semaine 8–10 au Petit Bois), ~10 semaines ensuite ; au-delà, c'est une étoile qui manque (objectif affiché), pas l'argent.

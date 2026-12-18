@@ -28,7 +28,8 @@ The game is an installable web app that plays offline: after one visit with a co
 - `docs/GDD.md`: game design
 - `docs/ARCHITECTURE.md`: code structure
 - `docs/FUN.md`: what makes the game fun, and the plan to get there
-- `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`)
+- `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`; `--pace`: weeks without a purchase)
+- `tools/autoplay.js`: a scripted player plays the real game in the browser (`npm run dev`, then in the console `const ap = await import('/tools/autoplay.js'); ap.summary(await ap.autoplay({ weeks: 40, price: 'cap' }))`)
 - `tools/dem/build.mjs`: builds the real-terrain assets (`public/terrain/`, `src/config/demZones.js`) from Copernicus DEM GLO-30 tiles; `tools/dem/sheet.mjs`: contact sheets of the placed maps; `tools/dem/roads.mjs`: builds the real roads of the resorts (`src/config/resortRoads.js`) from an OpenStreetMap (Overpass) extract
 
 ## Credits

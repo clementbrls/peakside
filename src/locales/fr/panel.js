@@ -197,7 +197,7 @@ export default {
   'panel.advice.closed': 'Des remontées ferment à cause du vent : rouvrez-les dès que le vent tombe.',
   'panel.advice.closedLift': '{name} est fermé : rouvrez-le depuis son panneau pour désengorger les autres.',
   'panel.advice.expensiveTicket': 'Forfait trop cher ({price} €) : baissez-le vers {fair} €.',
-  'panel.advice.cheapTicket': 'Forfait très bon marché : vous pouvez monter jusqu’à environ {fair} €.',
+  'panel.advice.cheapTicket': 'Forfait très bon marché : jusqu’à environ {fair} €, vous garderez autant de skieurs et gagnerez plus.',
   'panel.advice.expensiveFood': 'Repas trop chers : baissez le prix de la nourriture.',
   'panel.advice.allGood': 'Tout va bien, continuez comme ça !',
   'panel.undo': 'Défaire', 'panel.undo.none': 'Rien à annuler (60 s max après une construction)',

@@ -20,8 +20,8 @@ export default {
   'econ.bank.interest': 'Intérêts fixes de 10 %, remboursés sur {n} semaines.',
 
   // Finances
-  'econ.fairPrice': 'Prix juste conseillé : {price}',
-  'econ.fairPrice.hint': 'Plus cher que le prix juste, les skieurs se font rares ; moins cher, ils affluent (et font la queue).',
+  'econ.fairPrice': 'Prix conseillé : {price} (prix juste {fair})',
+  'econ.fairPrice.hint': 'Au prix conseillé, vous attirez le plus de skieurs et gagnez le plus. Plus cher, ils se font rares (les files raccourcissent) ; moins cher, il ne vient personne de plus.',
   'econ.todayNet': 'Résultat de la semaine',
   'econ.net': 'Résultat',
   'econ.revenue': 'Recettes',
