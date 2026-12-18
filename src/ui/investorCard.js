@@ -43,7 +43,6 @@ export class InvestorCard {
     const min = this._min.has(o.n);
     const key = `${o.n}|${o.type}|${o.guests}|${weeks}|${min}|${s.money >= this.inv.partnerCost(o.type)}`;
     if (force || key !== this._key) { this._key = key; this._build(o, weeks, min); }
-    this._sync();
   }
 
   _build(o, weeks, min) {
@@ -102,18 +101,15 @@ export class InvestorCard {
     r.replaceChildren(head, body);
   }
 
-  /** the left column (.left-stack) stacks the cards; not enough room left in it (small screens, an event card
-   *  open): fold into a pill (once per offer) */
-  _sync() {
+  /** the left column (.left-stack) is full (ui.js _fitLeft): fold into a pill, once per offer (the player may open it
+   *  again). false when there is nothing to fold */
+  fold() {
     const o = this.inv?.offer;
-    const stack = this.root.parentElement;
-    if (o && stack && !this._min.has(o.n) && !this._autoMin?.has(o.n) && !this.root.hidden) {
-      if (stack.scrollHeight > stack.clientHeight + 2) {
-        (this._autoMin ||= new Set()).add(o.n);
-        this._min.add(o.n);
-        this.refresh(true);
-      }
-    }
+    if (!o || this.root.hidden || this._min.has(o.n) || this._autoMin?.has(o.n)) return false;
+    (this._autoMin ||= new Set()).add(o.n);
+    this._min.add(o.n);
+    this.refresh(true);
+    return true;
   }
 
   dispose() {
