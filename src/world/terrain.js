@@ -62,7 +62,7 @@ export function snowOverlayColor(depth, out) {
 }
 const SUN_DIR = new THREE.Vector3(0.28, 0.72, 0.64).normalize(); // baked "shade" light direction
 
-const OVERLAY_ID = { none: 0, slope: 1, snow: 2, alt: 3, patrol: 4 };
+const OVERLAY_ID = { none: 0, slope: 1, snow: 2, alt: 3, patrol: 4, mood: 4 }; // mood: lighter ground (as patrol), the skiers carry the colours
 const OVERLAY_GLSL = `varying vec3 vOvl;
 uniform float uOverlay;
 uniform vec4 uSlopeT, uDepthT;
@@ -755,9 +755,10 @@ export class Terrain {
     }
   }
 
-  /** 'none' | 'slope' | 'snow' | 'alt' (contour lines + lighter ground) | 'patrol' (ski patrol coverage on the pistes) */
+  /** 'none' | 'slope' | 'snow' | 'alt' (contour lines + lighter ground) | 'patrol' (ski patrol coverage on the pistes)
+   *  | 'mood' (skiers coloured by mood, src/sim/skiers.js) */
   setOverlay(mode) {
-    if (mode !== 'slope' && mode !== 'snow' && mode !== 'alt' && mode !== 'patrol') mode = 'none';
+    if (mode !== 'slope' && mode !== 'snow' && mode !== 'alt' && mode !== 'patrol' && mode !== 'mood') mode = 'none';
     if (mode === this.overlay) return;
     this.overlay = mode;
     setContours(mode === 'alt');

@@ -15,6 +15,7 @@ export function fmtWeekDates(week) {
     : t('ui.weekDates.cross', { d1, d2, m1: t(`ui.month.${m1}`), m2: t(`ui.month.${m2}`) });
 }
 import { realAlt, dispLen, dispScale } from '../world/altitude.js';
+import { entityPos } from '../entities/problemIcons.js';
 
 // ------------------------------------------------------------------ modals (+ Esc handling)
 const stack = [];
@@ -266,6 +267,36 @@ export function feedbackText(game, kind, key) {
   const txt = t(k, { name });
   if (txt !== k) return txt;
   return t(kind === 'complaint' ? 'panel.fb.otherBad' : 'panel.fb.otherGood');
+}
+
+/**
+ * Where a feedback key ('queue:12', 'greatPiste:7') or an advice name happens: {kind, id} of the lift / piste /
+ * building, or null (keys without a place, such as 'hungry'). Used by the "Montre-moi" buttons of the reports.
+ * @param {object} game @param {{key?:string, name?:string}} ref
+ */
+export function feedbackPlace(game, ref) {
+  const s = game?.state;
+  if (!s || !ref) return null;
+  const find = (pred) => {
+    const l = s.lifts.find(pred); if (l) return { kind: 'lift', id: l.id };
+    const p = s.pistes.find(pred); if (p) return { kind: 'piste', id: p.id };
+    const b = s.buildings.find(pred); if (b && b.type !== 'home') return { kind: 'building', id: b.id };
+    return null;
+  };
+  const i = ref.key ? ref.key.indexOf(':') : -1;
+  if (i >= 0) { const id = +ref.key.slice(i + 1); return find((o) => o.id === id); }
+  return ref.name ? find((o) => o.name === ref.name) : null;
+}
+
+/** flies the camera to a place of feedbackPlace() and selects it (info panel). @returns {boolean} */
+export function showPlace(game, place) {
+  const pos = { x: 0, z: 0 };
+  if (!place || !entityPos(game, place.kind, place.id, pos)) return false;
+  const cc = game.cameraCtl;
+  cc?.focus?.(pos.x, pos.z, Math.min(cc.tDistance || 170, 170));
+  game.events.emit('select', { kind: place.kind, id: place.id });
+  game.events.emit('sfx', { name: 'click' });
+  return true;
 }
 
 /** sorted [{key,count,text}] of a complaints/compliments map */

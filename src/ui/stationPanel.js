@@ -9,6 +9,7 @@ import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { DomainView } from './domainStats.js';
+import { levelGauge, demandBreakdown, fmtMult, renownState } from './demandView.js';
 import { t } from '../core/i18n.js';
 import { LIFTS, BUILDINGS, DEMAND, REPUTATION } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
@@ -16,7 +17,7 @@ import { dispLen } from '../world/altitude.js';
 
 const REFRESH = 1;
 const TABS = ['overview', 'objectives', 'visitors', 'domain'];
-const OK_COL = '#7cc9a0', TODO_COL = '#7fa3ff';
+const OK_COL = '#7cc9a0', TODO_COL = '#7fa3ff', EXT_COL = '#a9b6d8';
 
 export class StationPanel {
   /** @param {object} game @param {HTMLElement} body */
@@ -82,10 +83,15 @@ export class StationPanel {
     this.kBeds = kv(t('panel.station.lodging'));
     this.investNote = el('div', { class: 'hint' });
     this.kSnow = kv(t('panel.station.snow')); // snow by altitude: village (band 0) and summit
+    // renown threshold (DEMAND.SIZE_REF_M): progress towards a "big ski area", then its bonus (src/ui/demandView.js)
+    this.pRenown = progressRow(t('insight.renown.title'));
+    this.renownHint = el('div', { class: 'hint' });
+    this.renownBox = el('div', { class: 'th-row' }, [this.pRenown.root, this.renownHint]);
     root.append(section(t('panel.station.stats'), [
       el('div', { class: 'km-chips' }, this.kmChips.map((c) => c.root)),
       this.investNote,
       el('div', { class: 'kvs' }, [this.kKm.root, this.kPistes.root, this.kLifts.root, this.kThr.root, this.kBld.root, this.kBeds.root, this.kSnow.root]),
+      this.renownBox,
     ]));
 
     // ski patrol (src/sim/patrol.js): patrollers on duty, this week's injuries, response time, limped down, healed
@@ -124,6 +130,16 @@ export class StationPanel {
     const village = Math.round(s.weather.villageDepthCm ?? 0);
     const summit = Math.round(wx && wx.summitDepth ? wx.summitDepth() : village);
     this.kSnow.set(t('panel.station.snowVal', { village, summit }));
+    // renown: shown once a third of the way there (the small maps never get close: no unreachable goal)
+    const rn = renownState(g);
+    this.renownBox.hidden = !(rn.ref > 0) || (!rn.on && rn.ratio < 0.3);
+    if (!this.renownBox.hidden) {
+      const ref = fmtKm(rn.ref / 1000);
+      this.pRenown.set(rn.on ? t('insight.renown.on', { price: fmtMult(rn.priceK), market: fmtMult(rn.marketK) })
+        : t('insight.renown.todo', { km: fmtKm(total / 1000), ref }), rn.on ? 1 : rn.ratio, rn.on ? OK_COL : TODO_COL);
+      const h = t('insight.renown.hint', { ref });
+      if (this.renownHint.textContent !== h) this.renownHint.textContent = h;
+    }
     this.kPistes.set(String(s.pistes.length));
     let thr = 0;
     for (const l of s.lifts) { const d = LIFTS[l.type]; if (d && l.open !== false) thr += (d.seats / d.interval) * 3600; }
@@ -314,28 +330,32 @@ export class StationPanel {
 
   // ------------------------------------------------------------------ Visitors
   _buildVisitors(root) {
+    // "why N visitors?" first (the HUD visitors chip opens this tab): weakest lever, demand by level, one bar per
+    // factor of the week's attendance (src/ui/demandView.js), then the numbers of the week
+    this.whyTitle = el('div', { class: 'sec-title' });
+    this.whyWeak = el('div', { class: 'advice-item warn' }, [el('span', { class: 'ad-ico', text: '!' }), el('span')]);
+    this.lvlGauge = levelGauge({ big: true });
+    this.dmRows = el('div', { class: 'dm-rows' });
+    this._dmItems = {};
+    this.kVis = kv(t('panel.station.visitorsToday'), { className: 'strong' });
+    this.kExpected = kv(t('panel.vis.expected'));
+    this.kLive = kv(t('insight.why.live'));
+    this.kGuests = kv(t('panel.vis.guests'));
+    this.kBest = kv(t('panel.station.bestDay'));
+    this.kMarket = kv(t('insight.why.market'));
+    root.append(el('div', { class: 'sec dm-why' }, [
+      this.whyTitle, this.whyWeak,
+      el('div', { class: 'dm-sub', text: t('insight.why.levels') }), this.lvlGauge.root,
+      el('div', { class: 'dm-sub', text: t('insight.why.factors') }), this.dmRows,
+      el('div', { class: 'hint', text: t('insight.why.hint') }),
+      el('div', { class: 'kvs' }, [this.kVis.root, this.kExpected.root, this.kLive.root, this.kGuests.root, this.kBest.root, this.kMarket.root]),
+    ]));
+
     // reputation: value, and where this week's satisfaction pulls it
     this.repBig = el('div', { class: 'vis-rep-val' });
     this.repBar = bar({ className: 'vis-rep-bar' });
     this.repNote = el('div', { class: 'hint' });
     root.append(section(t('panel.station.reputation'), [this.repBig, this.repBar.root, this.repNote]));
-
-    // attendance: this week, best week, expected (demand of the week) and what drives it
-    this.kVis = kv(t('panel.station.visitorsToday'), { className: 'strong' });
-    this.kExpected = kv(t('panel.vis.expected'));
-    this.kGuests = kv(t('panel.vis.guests'));
-    this.kBest = kv(t('panel.station.bestDay'));
-    this.fRep = kv(t('panel.vis.f.reputation'), { className: 'sub' });
-    this.fCal = kv(t('panel.vis.f.calendar'), { className: 'sub' });
-    this.fWeather = kv(t('panel.vis.f.weather'), { className: 'sub' });
-    this.fSnow = kv(t('panel.vis.f.snow'), { className: 'sub' });
-    this.fPrice = kv(t('panel.vis.f.price'), { className: 'sub' });
-    this.factorsTitle = el('div', { class: 'kv-group', text: t('panel.vis.factors') });
-    root.append(section(t('panel.vis.attendance'), [
-      el('div', { class: 'kvs' }, [this.kVis.root, this.kExpected.root, this.kGuests.root, this.kBest.root,
-        this.factorsTitle, this.fRep.root, this.fCal.root, this.fWeather.root, this.fSnow.root, this.fPrice.root]),
-      el('div', { class: 'hint', text: t('panel.vis.factorsHint') }),
-    ]));
 
     // satisfaction + queues (lift model KPIs: waits, turned away, missed returns, comfortable capacity)
     this.kMood = kv(t('panel.station.mood'), { className: 'strong' });
@@ -375,24 +395,10 @@ export class StationPanel {
     }
     if (this.repNote.textContent !== note) this.repNote.textContent = note;
 
-    // attendance
+    // attendance: why this many visitors (live breakdown; the bars follow the player's changes)
     this.kVis.set(fmtNumber(td.visitors));
     this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, td.visitors)));
-    const d = g.simulation?.demand;
-    const mult = (v) => (typeof v === 'number' && isFinite(v) ? `×${v.toFixed(2).replace('.', ',')}` : '—');
-    const tone = (row, v) => { row.val.style.color = typeof v === 'number' ? (v > 1.04 ? 'var(--good)' : v < 0.96 ? 'var(--bad)' : '') : ''; };
-    for (const r of [this.kExpected, this.kGuests, this.factorsTitle, this.fCal, this.fWeather, this.fSnow, this.fPrice]) (r.root || r).hidden = !d;
-    // reputation factor of the demand (0.3 + 0.7 R/100), shown relative to an average (50 %) reputation
-    const repF = (DEMAND.REP_BASE + DEMAND.REP_WEIGHT * R / 100) / (DEMAND.REP_BASE + DEMAND.REP_WEIGHT * 0.5);
-    this.fRep.set(mult(repF)); tone(this.fRep, repF);
-    if (d) {
-      this.kExpected.set(fmtNumber(d.visitors || 0));
-      this.kGuests.set(fmtNumber(d.lodgingGuests || 0));
-      this.fCal.set(mult(d.calendar)); tone(this.fCal, d.calendar);
-      this.fWeather.set(mult(d.weatherFactor)); tone(this.fWeather, d.weatherFactor);
-      this.fSnow.set(mult(d.snowFactor)); tone(this.fSnow, d.snowFactor);
-      this.fPrice.set(mult(d.priceFactor)); tone(this.fPrice, d.priceFactor);
-    }
+    this._upWhy(g);
 
     // satisfaction + queues (stats.today.lift may be missing -> 0)
     this.kMood.set(mood != null ? fmtPct(mood / 100) : '—');
@@ -413,6 +419,64 @@ export class StationPanel {
     const good = topFeedback(g, 'compliment', td.compliments, 6);
     const fsig = bad.map((e) => e.key + e.count).join() + '|' + good.map((e) => e.key + e.count).join();
     if (fsig !== this._fbSig) { this._fbSig = fsig; this._renderFeedback(bad, good); }
+  }
+
+  /** "why N visitors?" block: weakest lever, demand by level, one bar per demand factor */
+  _upWhy(g) {
+    const b = demandBreakdown(g);
+    if (!b) return;
+    const title = t('insight.why.title', { n: fmtNumber(b.visitors) });
+    if (this.whyTitle.textContent !== title) this.whyTitle.textContent = title;
+    const w = b.weakest;
+    const wTxt = !b.total ? t('insight.weak.empty') : w ? w.text : t('insight.weak.none');
+    const wTxtEl = this.whyWeak.lastChild;
+    if (wTxtEl.textContent !== wTxt) wTxtEl.textContent = wTxt;
+    const ok = b.total > 0 && !w;
+    this.whyWeak.className = `advice-item ${ok ? 'good' : 'warn'}`;
+    this.whyWeak.firstChild.textContent = ok ? '\u2713' : '!';
+    this.lvlGauge.set(b.levels.map((o) => 1 - o));
+
+    const seen = new Set();
+    for (const f of b.factors) {
+      seen.add(f.id);
+      let it = this._dmItems[f.id];
+      if (!it) {
+        const lab = el('span', { class: 'dm-lab', text: t(`insight.f.${f.id}`) });
+        const br = bar({ className: 'thin' });
+        const val = el('span', { class: 'dm-val' });
+        const row = el('div', { class: 'dm-row' }, [lab, br.root, val]);
+        it = this._dmItems[f.id] = { row, bar: br, val, lab };
+      }
+      if (it.row.parentNode !== this.dmRows || it.row !== this.dmRows.children[seen.size - 1]) this.dmRows.append(it.row);
+      // weather / time of season / event are out of the player's hands: a neutral colour, no alarm
+      const ext = f.id === 'weather' || f.id === 'calendar' || f.id === 'event';
+      const col = ext ? EXT_COL : f.bonus ? (f.on === false ? TODO_COL : OK_COL) : f.ratio >= 0.8 ? OK_COL : f.ratio >= 0.55 ? '#f0a63a' : '#e0605e';
+      it.bar.set(f.ratio, col);
+      const v = f.id === 'renown' && !f.on
+        ? t('insight.f.renownTodo', { km: fmtKm(b.total / 1000), ref: fmtKm(DEMAND.SIZE_REF_M / 1000) })
+        : fmtMult(f.v);
+      if (it.val.textContent !== v) it.val.textContent = v;
+      it.row.classList.toggle('ext', ext);
+      it.row.classList.toggle('weak', !!w && w.id === f.id);
+      it.row.title = t(`insight.tip.${f.id}`);
+    }
+    for (const id in this._dmItems) if (!seen.has(id)) this._dmItems[id].row.remove();
+
+    const d = g.simulation?.demand;
+    this.kExpected.root.hidden = !d;
+    this.kGuests.root.hidden = !d || !(d.lodgingGuests > 0);
+    if (d) {
+      this.kExpected.set(fmtNumber(d.visitors || 0));
+      this.kGuests.set(fmtNumber(d.lodgingGuests || 0));
+    }
+    // the player changed something since the morning (pistes, price, services...): what next week would look like
+    const diff = b.live - b.visitors;
+    this.kLive.root.hidden = !b.hasMorning || Math.abs(diff) < Math.max(3, b.visitors * 0.03);
+    if (!this.kLive.root.hidden) {
+      this.kLive.set(t('insight.why.liveVal', { n: fmtNumber(b.live) }));
+      this.kLive.val.style.color = diff > 0 ? 'var(--good)' : 'var(--bad)';
+    }
+    this.kMarket.set(fmtNumber(b.market));
   }
 
   // ------------------------------------------------------------------ refresh

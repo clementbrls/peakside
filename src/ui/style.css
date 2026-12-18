@@ -606,7 +606,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   .tb-label { font-size: 12px; }
 }
 
-.ui-tip { position: fixed; z-index: 300; max-width: 320px; padding: 8px 12px; border-radius: 12px; background: rgba(40, 48, 84, .94); color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.35; box-shadow: 0 6px 20px rgba(30, 40, 80, .3); pointer-events: none; }
+.ui-tip { position: fixed; z-index: 300; max-width: 320px; white-space: pre-line; padding: 8px 12px; border-radius: 12px; background: rgba(40, 48, 84, .94); color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.35; box-shadow: 0 6px 20px rgba(30, 40, 80, .3); pointer-events: none; }
 
 /* ---------- compact tool panels (A): docked bottom-left, never over the toolbar / its flyouts ---------- */
 .toolbar { z-index: 35; }
@@ -1159,3 +1159,53 @@ html { -webkit-tap-highlight-color: transparent; }
   .tb-menu .tb-art { flex: none; height: 52px; }
   .modal { max-height: calc(94vh / var(--ui-zoom, 1)); }
 }
+
+/* ======================================================================================================
+   Systems made visible (src/ui/demandView.js): demand by level, "why N visitors?", thresholds, mood overlay
+   ====================================================================================================== */
+.kv[hidden], .kv-group[hidden], .prow[hidden] { display: none; }   /* kit rows hidden by the panels (display: flex beats [hidden]) */
+/* level gauges: four bars in the level colours, height = what that level lacks (HUD chip: tiny; panel: labelled) */
+.lvl-gauge { display: inline-flex; align-items: flex-end; gap: 2px; height: 20px; margin-left: 1px; }
+.lvl-gauge .lg-track { position: relative; display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 3px; background: rgba(120, 135, 180, .16); overflow: hidden; }
+.lvl-gauge .lg-track > b { display: block; width: 100%; height: 6%; border-radius: 3px; transition: height .4s ease, opacity .4s; }
+.lvl-gauge.big { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; height: auto; width: 100%; margin: 2px 0 4px; }
+.lvl-gauge.big .lg-col { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.lvl-gauge.big .lg-track { width: 22px; height: 46px; border-radius: 7px; }
+.lvl-gauge.big .lg-track > b { border-radius: 7px; }
+.lvl-gauge.big .lg-lab { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lvl-gauge.big .lg-val { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+@media (max-width: 560px) { .chip-visitors .lvl-gauge { height: 18px; } .chip-visitors .lvl-gauge .lg-track { width: 4px; } }
+
+/* "why N visitors?": one compact row per factor (label | bar | multiplier) */
+.dm-why .advice-item { margin-bottom: 8px; }
+.dm-rows { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 6px; }
+.dm-row { display: grid; grid-template-columns: minmax(84px, 34%) 1fr auto; align-items: center; gap: 8px; font-size: 14px; }
+.dm-row .dm-lab { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-row .dm-val { font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; font-size: 13px; }
+.dm-row.ext .dm-lab { color: var(--muted); }
+.dm-row.weak .dm-lab { color: #c9771d; }
+.dm-sub { font-size: 12.5px; font-weight: 800; color: var(--muted); margin: 8px 0 2px; text-transform: uppercase; letter-spacing: .02em; }
+
+/* thresholds (renown, lift fleet): progress row + one-line hint */
+.th-row { margin-top: 8px; }
+.th-row .hint { margin-top: 3px; }
+
+/* night card: top complaint / compliment lines */
+.nc-fb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; line-height: 1.25; padding: 5px 8px; border-radius: 10px; }
+.nc-fb.bad { background: rgba(224, 96, 94, .12); }
+.nc-fb.good { background: rgba(79, 174, 123, .14); }
+.nc-fb span { flex: 1; min-width: 0; }
+.nc-fb .btn { flex: none; padding: 3px 8px; font-size: 12px; border-radius: 9px; }
+.advice-item .ad-show { margin-left: auto; flex: none; padding: 2px 9px; font-size: 12.5px; border-radius: 9px; align-self: center; }
+.legend-top { display: flex; align-items: center; gap: 6px; font-weight: 700; line-height: 1.3; margin-bottom: 6px; }
+.legend-top span { flex: 1; min-width: 0; }
+.legend-top .btn { flex: none; padding: 2px 8px; font-size: 12px; border-radius: 9px; }
+.legend-top[hidden] { display: none; }
+.night-card.aside { right: auto; left: 12px; }
+.night-card.aside .nc-ringbox { opacity: .45; }
+/* phone: the info sheet takes the bottom of the screen, so the held card shrinks to its title and buttons, up top */
+@media (max-width: 760px) {
+  .night-card.aside { right: auto; left: calc(6px + env(safe-area-inset-left)); bottom: auto; top: calc(104px + env(safe-area-inset-top)); }
+  .night-card.aside .nc-net, .night-card.aside .nc-stats, .night-card.aside .nc-fb { display: none; }
+}
+@media (max-height: 500px) and (min-width: 761px) { .night-card.aside { right: auto; left: calc(6px + env(safe-area-inset-left)); } }

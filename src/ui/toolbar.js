@@ -6,9 +6,10 @@ import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, liftFleetFactor } from '../config/balance.js';
 import * as THREE from 'three';
-import { fmtAlt, fmtAltRange, modalCount } from './kit.js';
+import { fmtAlt, fmtAltRange, modalCount, topFeedback, feedbackPlace, showPlace } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
 import { uiPx } from './uiScale.js';
+import { MOOD_STOPS } from '../sim/skiers.js';
 import { isCompact } from './layout.js';
 
 // keyboard hints in the tooltips only where there is a keyboard-ish pointer (not on phones / tablets)
@@ -60,7 +61,7 @@ const TOOLS = [
   { id: 'zones', icon: 'zones', tool: 'zones', optional: true },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
 ];
-const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }, { id: 'patrol', icon: 'patrol' }];
+const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }, { id: 'patrol', icon: 'patrol' }, { id: 'mood', icon: 'mood' }];
 const SVG_ATTR = 'class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
@@ -402,7 +403,7 @@ export class Toolbar {
   _setOverlay(mode) {
     for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].classList.toggle('active', mode === def.id);
     this._syncMore();
-    this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' || mode === 'patrol' ? mode : null);
+    this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' || mode === 'patrol' || mode === 'mood' ? mode : null);
     this._altProbe(mode === 'alt');
   }
 
@@ -468,6 +469,16 @@ export class Toolbar {
       const B = PATROL.COVER_BANDS_MIN;
       const sw = [['fast', '#5cb85c', B[0]], ['ok', '#f2c94c', B[1]], ['slow', '#f08a4b', B[2]], ['none', '#e05a5a', B[2]]];
       kids.push(el('div', { class: 'legend-list' }, sw.map(([id, c, n]) => el('div', { class: 'legend-row' }, [el('i', { style: { background: c } }), el('span', { text: t(`ui.legend.patrol.${id}`, { n }) })]))));
+    } else if (mode === 'mood') {
+      // live counts of the skiers on the slopes by mood + the week's top complaint (camera to it when it has a place)
+      // same scale as the jackets (skiers.js MOOD_STOPS: red 30, yellow 55, green 80 over 0..100)
+      const grad = MOOD_STOPS.map(([m, c]) => `${c} ${m}%`).join(', ');
+      this._moodRows = ['bad', 'ok', 'good'].map((id) => ({ id, lab: el('span') }));
+      this._moodTop = el('div', { class: 'legend-top', hidden: true });
+      this._moodSig = '';
+      kids.push(el('div', { class: 'legend-scale', style: { background: `linear-gradient(90deg, ${grad})` } }),
+        el('div', { class: 'legend-ticks' }, this._moodRows.map((r) => r.lab)), this._moodTop);
+      this._refreshMood();
     } else if (mode === 'snow') {
       kids.push(el('div', { class: 'legend-scale' }));
       kids.push(el('div', { class: 'legend-ticks' }, ['bad', 'mid', 'good', 'great'].map((x) => el('span', { text: k(x) }))));
@@ -479,7 +490,28 @@ export class Toolbar {
     this.legendEl.replaceChildren(...kids);
   }
 
+  /** 'mood' legend: counts by mood and the top complaint, refreshed every second while it is open */
+  _refreshMood() {
+    clearTimeout(this._moodTimer);
+    if (this._legendMode !== 'mood' || !this.legendEl) return;
+    const g = this.game, n = [0, 0, 0];
+    for (const a of g.skiers?.agents || []) if (a.active && a.vis) n[a.mood >= 62 ? 2 : a.mood >= 38 ? 1 : 0]++;   // ui/kit.js moodKind
+    this._moodRows.forEach((r, i) => { const tx = t(`ui.legend.mood.${r.id}`, { n: n[i] }); if (r.lab.textContent !== tx) r.lab.textContent = tx; });
+    const top = topFeedback(g, 'complaint', g.state.stats.today.complaints, 1)[0];
+    const sig = top ? `${top.key}|${top.text}` : '';
+    if (sig !== this._moodSig) {
+      this._moodSig = sig;
+      const place = top && feedbackPlace(g, { key: top.key });
+      const kids = top ? [el('span', { text: t('ui.legend.mood.top', { text: top.text }) })] : [];
+      if (place) kids.push(el('button', { class: 'btn btn-small', type: 'button', text: t('tutorial.showMe'), onclick: () => showPlace(g, place) }));
+      this._moodTop.replaceChildren(...kids);
+      this._moodTop.hidden = !top;
+    }
+    this._moodTimer = setTimeout(() => this._refreshMood(), 1000);
+  }
+
   dispose() {
+    clearTimeout(this._moodTimer);
     for (const off of this._offs) off();
     window.removeEventListener('pointerdown', this._outside);
     window.removeEventListener('keydown', this._esc, true);
