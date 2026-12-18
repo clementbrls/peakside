@@ -181,7 +181,7 @@ export function showMainMenu(root, h) {
     col.append(el('button', { class: `btn menu-btn${last ? ' menu-second' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { mpHost = false; view = 'new'; render(); } }));
     const row = [
       h.onContinue ? el('button', { class: 'btn menu-btn menu-third', text: t('ui.menu.load'), onclick: () => { mpHost = false; view = 'load'; error = ''; render(); } }) : null,
-      h.onJoin ? el('button', { class: 'btn menu-btn menu-third', onclick: () => { view = 'mp'; error = ''; render(); } }, [el('span', { html: icon('users', 17) }), el('span', { text: t('net.menu.title') })]) : null,
+      h.onJoin ? el('button', { class: 'btn menu-btn menu-third', onclick: () => { view = 'mp'; error = ''; render(); } }, [el('span', { html: icon('users', 17) }), el('span', { text: t('net.menu.title') }), el('span', { class: 'beta-tag beta-corner', text: t('net.beta') })]) : null,
     ].filter(Boolean);
     if (row.length) col.append(el('div', { class: `menu-row n${row.length}` }, row));
     card.append(col);
@@ -307,8 +307,9 @@ export function showMainMenu(root, h) {
     card.classList.remove('menu-home');
     card.append(el('div', { class: 'menu-head' }, [
       el('button', { class: 'btn', text: `← ${t('panel.back')}`, onclick: () => { view = 'home'; render(); } }),
-      el('h2', { class: 'menu-h2', text: t('net.menu.title') }),
+      el('h2', { class: 'menu-h2' }, [el('span', { text: t('net.menu.title') }), el('span', { class: 'beta-tag', text: t('net.beta') })]),
     ]));
+    card.append(el('p', { class: 'dim net-beta-note', text: t('net.betaNote') }));
     const prof = loadProfile();
     const name = el('input', { type: 'text', class: 'seed-input net-name-input', maxlength: '16', value: prof.name, placeholder: t('net.menu.namePh'), 'aria-label': t('net.menu.name') });
     const needName = () => { if (name.value.trim()) return true; error = t('net.err.name'); render(); return false; };

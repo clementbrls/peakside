@@ -43,7 +43,9 @@ export function readMsg(data) {
 export async function openPeer(id) {
   const Peer = await loadPeer();
   return new Promise((resolve, reject) => {
-    const peer = id ? new Peer(id, { debug: 1 }) : new Peer({ debug: 1 });
+    // debug 0: a guest probes every host generation of the room at once, the ones that do not answer are expected
+    // failures (PeerJS would log each as a console error); real errors still come through the 'error' events
+    const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
     let done = false;
     const timer = setTimeout(() => fail(Object.assign(new Error('timeout'), { type: 'network' })), 12000);
     function fail(e) {

@@ -5,7 +5,10 @@ import { EventBus } from '../core/events.js';
 import { MAX_PLAYERS, PLAYER_COLORS } from './profile.js';
 import { openPeer, connectTo, findHost, hostPeerId, randomCode, sendMsg, readMsg } from './transport.js';
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
+/** this build of the game: the file name of this module (hashed by the production build, so it changes with any
+ *  release); host and guests must run the same one, or their states would drift apart (dev server: same name for all) */
+export const BUILD = String(import.meta.url || '').replace(/[?#].*$/, '').split('/').pop();
 const HEARTBEAT_MS = 2000;
 const TIMEOUT_MS = 10000;
 const RECONNECT_MS = 25000;
@@ -90,7 +93,7 @@ export class Session extends EventBus {
   _slotOf(conn) { for (const [sl, c] of this.conns) if (c === conn) return sl; return -1; }
 
   _onHello(conn, m) {
-    if (m.v !== PROTOCOL) { sendMsg(conn, { t: 'reject', reason: 'version' }); setTimeout(() => conn.close(), 500); return; }
+    if (m.v !== PROTOCOL || (m.b || '') !== BUILD) { sendMsg(conn, { t: 'reject', reason: 'version' }); setTimeout(() => conn.close(), 500); return; }
     const used = new Set(this.players.map((p) => p.slot));
     let slot = -1;
     // a returning player (host migration, reconnect) keeps its slot when it is free
@@ -160,7 +163,7 @@ export class Session extends EventBus {
       };
       const off = () => { clearTimeout(timer); conn.off('data', onData); };
       conn.on('data', onData);
-      sendMsg(conn, { t: 'hello', v: PROTOCOL, name: this.profile.name, color: this.profile.color, slot: rejoin ? this.slot : undefined, rejoin, hasState: rejoin });
+      sendMsg(conn, { t: 'hello', v: PROTOCOL, b: BUILD, name: this.profile.name, color: this.profile.color, slot: rejoin ? this.slot : undefined, rejoin, hasState: rejoin });
     });
   }
 

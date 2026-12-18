@@ -1048,6 +1048,11 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .net-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
 .net-swatch { width: 28px; height: 28px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
 .net-swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+/* multiplayer is labelled beta (menu entry, Multiplayer screen, room panel) */
+.beta-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; line-height: 1.5; }
+.beta-corner { position: absolute; top: -8px; right: -6px; margin: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+.menu-third:has(.beta-corner) { position: relative; overflow: visible; }
+.net-beta-note { font-size: 12.5px; margin: 0 0 10px; }
 .net-box { border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
 .net-box h3 { margin: 0 0 4px; font-size: 17px; }
 .net-box p { margin: 0 0 8px; }

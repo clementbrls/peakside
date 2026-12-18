@@ -2,6 +2,8 @@
 export default {
   'net.slot': 'Multijoueur (auto)',
   'net.menu.title': 'Multijoueur',
+  'net.beta': 'Bêta',
+  'net.betaNote': 'Bêta : la connexion passe par un serveur de rencontre public, et marche mieux quand tout le monde a la même version du jeu.',
   'net.menu.name': 'Pseudo',
   'net.menu.namePh': 'Ton pseudo',
   'net.menu.color': 'Couleur',
@@ -21,7 +23,7 @@ export default {
   'net.err.version': 'L’hôte n’a pas la même version du jeu : mettez-le à jour tous les deux (bouton « Mettre à jour » du menu, ou rechargez la page).',
   'net.err.offline': 'Hors ligne : le multijoueur demande une connexion internet. Le jeu en solo marche sans.',
   'net.err.bad-state': 'La partie reçue est illisible.',
-  'net.err.network': 'Connexion impossible. Vérifie ta connexion internet et réessaie.',
+  'net.err.network': 'Connexion impossible au serveur de rencontre. Vérifie ta connexion internet ou réessaie dans un moment.',
   'net.err.hostFailed': 'Impossible d’ouvrir la partie en ligne (serveur de rencontre injoignable).',
   'net.toast.hosting': 'Partie ouverte : code {code}',
   'net.toast.joined': '{name} a rejoint la partie',
