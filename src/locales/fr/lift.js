@@ -43,6 +43,7 @@ export default {
   'lift.tip.slope': 'Pente moy.',
   'lift.tip.throughput': '{n} skieurs/min',
   'lift.tip.cost': 'Coût',
+  'lift.tip.upkeep': 'Entretien', 'lift.tip.upkeepVal': '{cost} / semaine',
   'lift.tip.trees': 'Arbres coupés',
   'lift.tip.pylons': 'Pylônes',
   'lift.tool.pickBottom': 'Cliquez pour placer une gare',

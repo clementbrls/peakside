@@ -4,7 +4,7 @@ import { el, fmtMoneyShort, isTyping } from './dom.js';
 import { icon, itemArt } from './icons.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
-import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, liftFleetFactor } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, LIFT_UPKEEP, liftFleetFactor } from '../config/balance.js';
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange, modalCount, topFeedback, feedbackPlace, showPlace } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
@@ -26,7 +26,8 @@ const liftItem = (id, fleet = 1) => {
   return {
     id, cost: L.cost, stars: L.stars,
     rows: [[t('ui.card.flow'), `${perH(L)}/h`], [t('ui.card.maxLen'), `${dispM(L.maxLen)} m`], [t('ui.card.maxRise'), `${dispM(L.maxRise)} m`], [t('ui.card.comfort'), stars4(L.comfort)]],
-    more: [[t('ui.card.upkeep'), perDay(L.upkeep * fleet)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM / dispScale())}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
+    // upkeep follows the length (balance.liftUpkeep): the card gives it at the reference length, the tool for the real one
+    more: [[t('ui.card.upkeepAt', { len: dispM(LIFT_UPKEEP.REF_LEN[id] || 0) }), perDay(L.upkeep * fleet)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM / dispScale())}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
   };
 };
 const buildingItem = (id) => {

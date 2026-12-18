@@ -33,6 +33,7 @@ export default {
   'piste.tip.cost': 'Coût',
   'piste.tip.costDelta': 'Supplément',
   'piste.tip.trees': 'Arbres abattus : {n}',
+  'piste.tip.groom': 'Damage : {cost}/sem.',
   // le « mur » : le passage soutenu le plus raide (zébré sur l’aperçu), qui décide de la couleur
   'piste.tip.wall': 'Mur (zébré) : {pct} % sur {len}',
   'piste.reclassified': 'Le classement des pistes a changé (le passage le plus raide décide) : {n} piste(s) ont changé de couleur.',

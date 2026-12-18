@@ -39,7 +39,7 @@ export default {
   'econ.exp.buildingUpkeep': 'Building upkeep',
   'econ.exp.grooming': 'Grooming',
   'econ.exp.snowmaking': 'Snowmaking',
-  'econ.exp.loan': 'Loan repayments',
+  'econ.exp.loan': 'Loan principal repaid',
   'econ.exp.interest': 'Interest',
   'econ.exp.heli': 'Rescue helicopter',
 

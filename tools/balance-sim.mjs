@@ -1,5 +1,5 @@
 // Peakside — aggregate balance simulator (no agents).
-// Usage: node tools/balance-sim.mjs [--verbose] [--map petitbois] [--seasons 6] [--runs 5]
+// Usage: node tools/balance-sim.mjs [--verbose] [--map petitbois] [--seasons 6] [--runs 5] [--flat-lift-upkeep]
 //        node tools/balance-sim.mjs --travel 2,2,2   (balance.js TRAVEL lift,ski,walk speed scales; same as --set TRAVEL.X=..)
 //        node tools/balance-sim.mjs --events [compare|engaged|ignore] [--seasons 3]   (F4 daily events: compares a
 //        season without events, a player who answers every event, and one who ignores them)
@@ -26,7 +26,10 @@ const RUNS = +opt('runs', 5);
 const ONLY = opt('map', null);
 const EV_MODE = (() => { const i = argv.indexOf('--events'); if (i < 0) return null; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : 'compare'; })();
 let CUR_EV_MODE = null;               // set per run by eventsReport()
-const STARTER = +opt('starter', 0);   // --starter N : only the first N plan items, no reactive buying (checks the GDD season-1 targets)
+const STARTER = +opt('starter', 0);
+// --flat-lift-upkeep: the old flat lift upkeep (LIFTS[type].upkeep whatever the length) to compare with liftUpkeep()
+const FLAT_LIFT_UPKEEP = flag('flat-lift-upkeep');
+const liftUp = (l) => (FLAT_LIFT_UPKEEP ? B.LIFTS[l.type].upkeep : B.liftUpkeep(l.type, l.len));   // --starter N : only the first N plan items, no reactive buying (checks the GDD season-1 targets)
 const TRAVEL0 = { ...B.TRAVEL };      // configured travel scales: ESTIMATED_RIDES_PER_VISITOR holds at these (travelGain)
 // Experiments without editing the config:  --set DEMAND.OFFER_EXP=0.85 --set maps.petitbois.market=200
 for (let i = 0; i < argv.length; i++) {
@@ -256,14 +259,14 @@ function investorsNight(S) {
 function connected(S) { const c = [0, 0, 0, 0]; for (const p of S.pistes) c[p.d] += p.len; return c; }
 function dailyFixed(S) {
   let c = B.BUILDINGS.home.upkeep;
-  let lu = 0; for (const l of S.lifts) lu += B.LIFTS[l.type].upkeep;
+  let lu = 0; for (const l of S.lifts) lu += liftUp(l);
   c += lu * B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) c += B.BUILDINGS[t].upkeep * S.blds[t];
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
   return c + area * B.PISTE.GROOM_COST_PER_M2;
 }
 function maxDebt(S) { return B.LOANS.MAX_DEBT_BASE + B.LOANS.MAX_DEBT_PER_STAR * S.stars; }
-function debt(S) { return S.loans.reduce((s, l) => s + l.remaining / (1 + B.LOANS.FLAT_INTEREST), 0); }
+function debt(S) { return S.loans.reduce((s, l) => s + (l.free ? 0 : l.remaining / (1 + B.LOANS.FLAT_INTEREST)), 0); }
 
 function buyPhase(S, plan) {
   const map = S.map;
@@ -589,7 +592,7 @@ function simDay(S, plan, st) {
 
   // --- costs
   let upLift = 0, upB = B.BUILDINGS.home.upkeep;
-  for (const l of S.lifts) upLift += B.LIFTS[l.type].upkeep;
+  for (const l of S.lifts) upLift += liftUp(l);
   upLift *= B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) upB += B.BUILDINGS[t].upkeep * S.blds[t];
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
@@ -599,7 +602,8 @@ function simDay(S, plan, st) {
   for (const ln of S.loans) {
     const pay = Math.min(ln.daily, ln.remaining);
     ln.remaining -= pay; ln.days--;
-    interest += pay * B.LOANS.FLAT_INTEREST / (1 + B.LOANS.FLAT_INTEREST); loanPay += pay - pay * B.LOANS.FLAT_INTEREST / (1 + B.LOANS.FLAT_INTEREST);
+    const fi = ln.free ? 0 : B.LOANS.FLAT_INTEREST;   // free: --instal what-if (construction paid in instalments)
+    interest += pay * fi / (1 + fi); loanPay += pay - pay * fi / (1 + fi);
   }
   S.loans = S.loans.filter((l) => l.remaining > 1 && l.days > 0);
   const rev = ticket + food + rental + school + lodging;
@@ -731,7 +735,7 @@ function paybackTable(map, runs) {
     const cost = liftCost(map, t, len);
     // marginal: carries 70 % of its capacity worth of visitors, bottleneck assumed
     const carried = (liftRides(t) * 0.7) / (RIDES * planGain);
-    row(`${t} ${len.toFixed(0)}m`, cost, carried * revPerVisitor - B.LIFTS[t].upkeep);
+    row(`${t} ${len.toFixed(0)}m`, cost, carried * revPerVisitor - liftUp({ type: t, len }));
   }
   const N = visDay;
   const eat = (t) => N * (t === 'cafe' ? EAT_CAFE_ALONE : EAT_RESTAURANT) * B.BUILDINGS[t].price;
@@ -835,6 +839,12 @@ function eventsReport() {
 // first lift, food, rental, blue, school, chair, visitors, profitable season, ★2) and a loan in season 2 like the
 // scripted player. A "stall" = consecutive weeks where the next unlocked item is out of reach. Waiting for a star
 // (item locked) is reported apart: it has a goal on screen. Real time: one week = TIME.DAY_SECONDS at x1.
+// Per season (mean of runs): purchases, weeks waiting for cash / for a star, mean weekly operating result, cost of the
+// item waited for in weeks of that result, lowest / highest cash. What-ifs (analysis only, nothing in the game):
+//   --borrow        the player also takes the bank's loan whenever the next item is out of reach (the game offers it in
+//                   the "not enough money" toast), if the weekly repayment stays <= half the recent weekly result
+//   --instal W      lifts over 50 k are paid 25 % at once and the rest over W weeks without interest
+//   --set ...       any balance number (e.g. --set LIFTS.chair2.cost=22000 --set DEMAND.VISITOR_FLOOR=0.1)
 const PACE = flag('pace');
 function paceRun(map, seed, nSeasons) {
   const rng = mulberry32(seed);
@@ -843,6 +853,8 @@ function paceRun(map, seed, nSeasons) {
   S.evRng = mulberry32((Math.imul(seed, 2654435761) ^ 0x5bd1e995) >>> 0);
   const plan = PLANS[map.id];
   const done = new Set(), log = [];
+  const BORROW = flag('borrow'), INSTAL = +opt('instal', 0);
+  const opHist = [];
   const reward = (id) => { if (done.has(id)) return 0; done.add(id); const m = B.MISSIONS.find((x) => x.id === id); const r = Math.round((m ? m.reward : 0) * (map.rewardScale || 1)); S.money += r; return r; };
   const missions = (vis) => {
     let r = 0;
@@ -871,9 +883,20 @@ function paceRun(map, seed, nSeasons) {
       if (itemStars(it) > S.stars) continue;
       seen++;
       const cost = itemCost(map, it);
-      if (S.money - cost < 2 * dailyFixed(S)) continue;
+      const inst = INSTAL > 0 && it.k === 'lift' && cost > 50000;
+      const upfront = inst ? 0.25 * cost : cost;
+      if (S.money - upfront < 2 * dailyFixed(S)) {
+        // --borrow: the smallest bank loan that covers the gap, if the ceiling and the weekly result allow it
+        const recent = opHist.length ? opHist.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, opHist.length) : 0;
+        const gap = upfront + 2 * dailyFixed(S) - S.money;
+        const amt = BORROW ? B.LOANS.AMOUNTS.find((a) => a >= gap) : 0;
+        if (!amt || debt(S) + amt > maxDebt(S) + 0.5 || amt * (1 + B.LOANS.FLAT_INTEREST) / B.LOANS.DURATION_DAYS > 0.5 * recent) continue;
+        const rem = amt * (1 + B.LOANS.FLAT_INTEREST); S.money += amt; S.loans.push({ remaining: rem, daily: rem / B.LOANS.DURATION_DAYS, days: B.LOANS.DURATION_DAYS });
+        got.push('loan ' + fmt(amt));
+      }
       seen--;
-      S.money -= cost; S.bought.add(i); got.push(itemName(it));
+      S.money -= upfront; S.bought.add(i); got.push(itemName(it) + (inst ? ' (instal.)' : ''));
+      if (inst) S.loans.push({ free: true, remaining: cost - upfront, daily: (cost - upfront) / INSTAL, days: INSTAL });
       if (it.k === 'lift') { S.lifts.push({ type: it.type, len: it.len, access: !!it.access }); for (const [d, len] of it.pistes) S.pistes.push({ d, len }); }
       else if (it.k === 'bld') addBld(S, it.type);
       else if (it.k === 'land') S.land = (S.land || 0) + it.n;
@@ -900,7 +923,8 @@ function paceRun(map, seed, nSeasons) {
     if (got0.length) log.push({ wk, s, d: 0, got: got0, money: S.money });
     for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) {
       S.day = day; wk++;
-      const v0 = st.visitors; simDay(S, plan, st);
+      const v0 = st.visitors, n0 = S.seasonNet; simDay(S, plan, st);
+      const op = S.seasonNet - n0; opHist.push(op);
       const vis = st.visitors - v0;
       const rw = missions(vis);
       if (day === B.TIME.SEASON_WEEKS && S.seasonNet > 0) reward('profitableSeason');
@@ -908,7 +932,7 @@ function paceRun(map, seed, nSeasons) {
       // the next planned item waits for a star: a player with cash adds lifts / km (the stars need km too)
       if (!got.length && !nextOpen() && nextAny()) { const n0 = S.built.length; if (extraLift(S)) got.push(...S.built.slice(n0)); }
       const nx = nextOpen(), na = nextAny();
-      log.push({ wk, s, d: day, got, money: S.money, vis, rw, waitFor: !got.length && nx ? itemName(nx) + ' ' + fmt(itemCost(map, nx)) : null, locked: !got.length && !nx && na ? itemName(na) + ' ★' + itemStars(na) : null, stars: S.stars });
+      log.push({ wk, s, d: day, got, money: S.money, vis, rw, op, waitCost: !got.length && nx ? itemCost(map, nx) : 0, waitFor: !got.length && nx ? itemName(nx) + ' ' + fmt(itemCost(map, nx)) : null, locked: !got.length && !nx && na ? itemName(na) + ' ★' + itemStars(na) : null, stars: S.stars, debt: debt(S) });
     }
   }
   return log;
@@ -919,10 +943,11 @@ function paceReport() {
   for (const map of MAPS) {
     if (ONLY && map.id !== ONLY) continue;
     if (!PLANS[map.id]) continue;
-    const stalls = [], firstHour = [], lockedW = [], gaps = [];
+    const stalls = [], firstHour = [], lockedW = [], gaps = [], allLogs = [];
     let sample = null;
     for (let r = 0; r < runs; r++) {
       const log = paceRun(map, 1000 + r * 7919, nS);
+      allLogs.push(log);
       if (!sample) sample = log;
       let cur = 0, longest = 0, cash1h = 0, lk = 0;
       for (const e of log) {
@@ -939,6 +964,16 @@ function paceReport() {
     console.log(`longest stretch with nothing affordable: ${stalls.map((w) => w + ' wk').join(', ')}  (= up to ${Math.max(...stalls) * WEEK_MIN} min at x1, ${Math.max(...stalls) * WEEK_MIN / 4} min at x4)`);
     console.log(`longest run of weeks without a purchase, per season (S1/S2/...): ${gaps.map((g) => g.join('/')).join(', ')}`);
     console.log(`weeks waiting for cash within the first hour at x1 (15 weeks): ${firstHour.join(', ')}; weeks waiting for a star: ${lockedW.join(', ')}`);
+    console.log('  season | buys | wk waiting cash | wk waiting ★ | op. result/wk | item waited for = weeks of result | cash min / max | debt end');
+    for (let ss = 1; ss <= nS; ss++) {
+      const per = allLogs.map((lg) => lg.filter((e) => e.s === ss && e.d > 0));
+      const mean = (f) => avg(per.map(f));
+      const buys = mean((es) => es.filter((e) => e.got.some((x) => !x.startsWith('loan'))).length);
+      const wc = mean((es) => es.filter((e) => e.waitFor).length), wl = mean((es) => es.filter((e) => e.locked).length);
+      const op = mean((es) => avg(es.map((e) => e.op)));
+      const ratio = mean((es) => { const w = es.filter((e) => e.waitFor); return w.length ? avg(w.map((e) => e.waitCost / Math.max(1000, op))) : 0; });
+      console.log(`  S${ss}     | ${buys.toFixed(1).padStart(4)} | ${wc.toFixed(1).padStart(15)} | ${wl.toFixed(1).padStart(12)} | ${fmt(op).padStart(13)} | ${ratio ? ratio.toFixed(1) : '-'} | ${fmt(mean((es) => Math.min(...es.map((e) => e.money))))} / ${fmt(mean((es) => Math.max(...es.map((e) => e.money))))} | ${fmt(mean((es) => es[es.length - 1].debt))}`);
+    }
     if (VERBOSE || ONLY) for (const e of sample) {
       const what = e.got.length ? 'BUY ' + e.got.join(', ') : e.waitFor ? '  … waiting for ' + e.waitFor : e.locked ? '  … next is locked: ' + e.locked : '  (plan done)';
       console.log(`  S${e.s} w${String(e.d).padStart(2)} t=${String(Math.round(e.wk * WEEK_MIN)).padStart(3)}min  cash ${fmt(e.money).padStart(7)}  vis ${String(e.vis ?? '-').padStart(4)}${e.rw ? '  +mission ' + fmt(e.rw) : ''}  ${what}`);

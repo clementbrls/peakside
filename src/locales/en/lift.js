@@ -39,6 +39,7 @@ export default {
   'lift.tip.slope': 'Avg slope',
   'lift.tip.throughput': '{n} skiers/min',
   'lift.tip.cost': 'Cost',
+  'lift.tip.upkeep': 'Upkeep', 'lift.tip.upkeepVal': '{cost} / week',
   'lift.tip.trees': 'Trees cut',
   'lift.tip.pylons': 'Pylons',
   'lift.tool.pickBottom': 'Click to place a station',

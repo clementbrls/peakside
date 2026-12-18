@@ -57,16 +57,18 @@ L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de p
 
 ## 4. Remontées
 
-| Type | Coût | €/m | Entretien/j | Débit | Vitesse | Long. max | Dénivelé max | Étoiles | Notes |
+| Type | Coût | €/m | Entretien/sem. (long. de réf.) | Débit | Vitesse | Long. max | Dénivelé max | Étoiles | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| Tapis roulant | 2,5 k | 30 | 40 | 1/s | 2,5 m/s | 120 m | 20 m | 0 | pente ≤ 25 %, débutants |
-| Téléski | 12 k | 55 | 200 | 0,83/s | 6,5 | 700 | 220 | 0 | débutants le détestent |
-| Télésiège 2 | 32 k | 95 | 450 | 1/s | 6 | 1000 | 330 | ★1 | fermé par tempête |
-| TSD 4 | 105 k | 185 | 1100 | 1,54/s | 10 | 1400 | 450 | ★2 | fermé par tempête |
-| TSD 6 | 200 k | 270 | 1900 | 2,3/s | 10 | 1700 | 550 | ★3 | fermé par tempête |
-| Télécabine 8 | 270 k | 320 | 2400 | 2,67/s | 12 | 2600 | 900 | ★4 | ouvert par tempête, le plus confortable |
+| Tapis roulant | 2,5 k | 30 | 60 (80 m) | 1/s | 2,5 m/s | 120 m | 20 m | 0 | pente ≤ 25 %, débutants |
+| Téléski | 12 k | 55 | 300 (550 m) | 0,83/s | 6,5 | 700 | 220 | 0 | débutants le détestent |
+| Télésiège 2 | 32 k | 95 | 675 (800 m) | 1/s | 6 | 1000 | 330 | ★1 | fermé par tempête |
+| TSD 4 | 105 k | 185 | 1650 (1000 m) | 1,54/s | 10 | 1400 | 450 | ★2 | fermé par tempête |
+| TSD 6 | 200 k | 270 | 2850 (1200 m) | 2,3/s | 10 | 1700 | 550 | ★3 | fermé par tempête |
+| Télécabine 8 | 270 k | 320 | 3600 (1500 m) | 2,67/s | 12 | 2600 | 900 | ★4 | ouvert par tempête, le plus confortable |
 
 Les limites (longueur entre gares et dénivelé) obligent à enchaîner les remontées pour monter les grandes faces ; pendant la pose, l'aperçu affiche « longueur / max » et « dénivelé / max » et la gare amont s'arrête d'elle-même à la limite. Les valeurs de référence sont dans `src/config/balance.js` (LIFTS).
+
+**Entretien selon la longueur** (déc. 2026) : comme le prix, l'entretien d'une remontée suit sa longueur. La moitié est fixe (gares, moteur, personnel), l'autre moitié proportionnelle à la longueur (câble, pylônes, véhicules, énergie) : entretien = base × (0,5 + 0,5 × longueur / longueur de référence), la base étant donnée dans le tableau pour la longueur de référence (`LIFT_UPKEEP`, `liftUpkeep()`). Un TS2 de 300 m coûte ~465 €/sem., un de 1000 m ~760 € (mètres de jeu, comme le tableau ; l'interface affiche les mètres réels, ×1,5). Les longueurs de référence sont les longueurs moyennes des plans de `tools/balance-sim.mjs` : une station typique paie la même chose qu'avant (Petit Bois, remontées courtes : entretien des remontées −15 %, charges totales −4 à −8 % ; L'Aiguille / Trois Hameaux, remontées longues : +7 à +8 %, charges totales +2 à +3 % ; ailleurs ~0 ; 19 PASS). La pose affiche l'entretien de la remontée tracée ; la carte de la barre d'outils le donne à la longueur de référence. Les pistes suivaient déjà leur taille : le damage se paie au m² (longueur × largeur), la neige de culture aussi, les filets au mètre ; la pose d'une piste affiche maintenant son damage par semaine.
 
 Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longueur, pente, garde au sol, coût, arbres). Pylônes générés automatiquement. File d'attente visible en bas ; panneau info : file, attente moyenne, montées du jour, ouvrir/fermer, supprimer (remboursement 50 %).
 
@@ -123,7 +125,9 @@ Comportement : Accueil → forfait (humeur selon prix vs prix juste) → locatio
 ## 7. Économie
 
 **Recettes** : forfaits (prix réglable 0–120 €), restauration (multiplicateur 0,6–1,8), location, école, **taxe de séjour** (4 € par client et par nuit, ×(1 + 0,1 × étoiles)) et part des hébergements en partenariat (12 € par client). Les clients des hébergements d'investisseurs achètent en plus forfaits et repas comme tout skieur ; il n'y a plus de prix des nuitées ni d'entretien d'hébergement.
-**Dépenses** : construction, entretien quotidien des remontées (**économies d'échelle** au-delà de 15 remontées : l'entretien de chacune × (15 / remontées)^0,3, soit ×0,69 à 52 remontées ; le total continue de croître) et des bâtiments, damage (0,015 €/m² par nuit), neige de culture (0,012 €/m² par nuit d'utilisation), mensualités de prêt, découvert.
+**Dépenses** : construction, entretien hebdomadaire des remontées (selon la longueur, voir §4 ; **économies d'échelle** au-delà de 15 remontées : l'entretien de chacune × (15 / remontées)^0,3, soit ×0,69 à 52 remontées ; le total continue de croître) et des bâtiments, damage (0,0225 €/m² par semaine), neige de culture (0,018 €/m² par semaine d'utilisation), mensualités de prêt, découvert.
+
+**Résultat affiché** (déc. 2026, comme une vraie comptabilité) : le « résultat de la semaine » (HUD à côté de la trésorerie, Finances, rapport de nuit, bilan de saison) est le **résultat d'exploitation** = recettes d'exploitation − charges courantes (entretien, damage, neige de culture, intérêts des prêts et du découvert). Les **constructions et le terrain** sont des investissements, le **capital des prêts** remboursé et les **emprunts reçus** du financement, les **primes** (objectifs, étoiles) une recette exceptionnelle : ils sont listés à part (« Investissements et financement », avec la variation de trésorerie) et jamais dans le résultat. Les charges courantes de la semaine sont prélevées pendant la nuit qui la termine et comptées dans le rapport de cette même semaine ; pendant la journée, le HUD et Finances les comptent déjà (« Charges de cette nuit (estim.) », ainsi que la taxe de séjour de la nuit) : le chiffre de la journée part en négatif le matin et arrive au résultat du rapport le soir (écart de quelques dizaines d'euros, la neige de culture dépendant du froid de la nuit). L'infobulle de la trésorerie détaille investissements, remboursements, emprunts et primes de la semaine.
 
 **Fréquentation journalière** :
 ```

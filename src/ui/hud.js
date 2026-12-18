@@ -150,7 +150,7 @@ export class Hud {
   }
 
   _refreshStatic() {
-    this.money.title = t('ui.hud.moneyBank');
+    this.money.title = t('ui.hud.moneyBank'); this._cache.moneyTip = null;   // refresh() adds the week's figures
     this.visitors.title = `${t('ui.hud.visitorsOpen')}\n${t('insight.hud.gauge')}`;
     this.rep.title = t('ui.hud.reputationOpen');
     this.speedBtns.forEach((b, i) => {
@@ -222,11 +222,24 @@ export class Hud {
     const g = this.game, s = g.state, tm = s.time, c = g.clock;
     this._set('money', this.moneyVal, fmtMoney(Math.round(this._shown ?? s.money)));
     this.moneyVal.classList.toggle('neg', (this._shown ?? s.money) < 0);
-    const rev = Object.values(s.stats.today.revenue).reduce((a, b) => a + b, 0);
-    const exp = Object.values(s.stats.today.expenses).reduce((a, b) => a + b, 0);
-    const delta = Math.round(rev - exp);
+    // the week's OPERATING result (revenue - running costs), like the night report: construction, land and loan
+    // repayments are investments, shown apart in the tooltip (and the finance panel), never in this figure
+    const fl = g.economy?.todayFlows ? g.economy.todayFlows() : { net: 0, invest: 0, financing: 0, grants: 0, cash: 0 };
+    const delta = Math.round(fl.net);
     this._set('delta', this.moneyDelta, delta === 0 ? '' : fmtMoney(delta, { sign: true }));
     this.moneyDelta.classList.toggle('neg', delta < 0);
+    const tip = [t('ui.hud.moneyBank'), t('ui.hud.moneyNet', { net: fmtMoney(delta, { sign: true }) })];
+    if (fl.pending >= 1) tip.push(t('ui.hud.moneyPending', { amount: fmtMoney(-Math.round(fl.pending), { sign: true }) }));
+    if (Math.abs(fl.invest) >= 1) tip.push(t('ui.hud.moneyInvest', { amount: fmtMoney(-Math.round(fl.invest), { sign: true }) }));
+    if (Math.abs(fl.financing) >= 1) tip.push(t('ui.hud.moneyLoan', { amount: fmtMoney(-Math.round(fl.financing), { sign: true }) }));
+    if (Math.abs(fl.grants) >= 1) tip.push(t('ui.hud.moneyGrant', { amount: fmtMoney(Math.round(fl.grants), { sign: true }) }));
+    if (fl.borrowed >= 1) tip.push(t('ui.hud.moneyBorrowed', { amount: fmtMoney(Math.round(fl.borrowed), { sign: true }) }));
+    const tipS = tip.join('\n');
+    if (this._cache.moneyTip !== tipS) {
+      this._cache.moneyTip = tipS;
+      if (this.money.dataset.tip != null) this.money.dataset.tip = tipS;   // hovered: the bubble owns the text (_initTooltips)
+      else this.money.title = tipS;
+    }
 
     let timeStr = c.formatTime();
     if (tm.phase === 'night') timeStr = t('ui.night');

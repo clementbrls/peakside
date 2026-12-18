@@ -5,7 +5,7 @@
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
 // Keyboard: Enter builds to the candidate / the point under the mouse (edit mode: applies the move); Esc cancels.
 import * as THREE from 'three';
-import { LIFTS, PISTE, BUILDINGS, TRAVEL, LIFT_TREE_CORRIDOR } from '../../config/balance.js';
+import { LIFTS, PISTE, BUILDINGS, TRAVEL, LIFT_TREE_CORRIDOR, liftUpkeep, liftFleetFactor } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 
@@ -191,6 +191,11 @@ export class LiftTool {
       rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / (def.speed * TRAVEL.LIFT_SPEED_SCALE))));
       rows.push(this._row(t(this.editId != null ? 'lift.tip.extraCost' : 'lift.tip.cost'), fmtMoney((this.editId != null ? r.extra : r.cost) + (r.landCost || 0)), r.affordable ? null : '#e0605e'));
       if (r.landCost > 0) rows.push(this._row(t('zones.row.land'), fmtMoney(r.landCost)));
+      {
+        // weekly upkeep of THIS lift (half fixed, half by length: balance.liftUpkeep), with the fleet it would join
+        const n = g.state.lifts.length + (this.editId != null ? 0 : 1);
+        rows.push(this._row(t('lift.tip.upkeep'), t('lift.tip.upkeepVal', { cost: fmtMoney(liftUpkeep(this.type, r.length) * liftFleetFactor(n)) })));
+      }
       if (r.trees > 0) rows.push(this._row(t('lift.tip.trees'), fmtNumber(r.trees)));
       if (r.pylons.length) rows.push(this._row(t('lift.tip.pylons'), String(r.pylons.length)));
       const { bottom, top } = this.prev;

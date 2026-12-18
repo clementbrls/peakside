@@ -92,7 +92,7 @@ export const TRAVEL = {
   WALK_SPEED_SCALE: 2,
 };
 
-// Lift types. interval = seconds between carriers, seats per carrier.
+// Lift types. interval = seconds between carriers, seats per carrier. upkeep = per week at LIFT_UPKEEP.REF_LEN (liftUpkeep()).
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
 export const LIFTS = {
   carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
@@ -285,6 +285,38 @@ export const LIFT_FLEET = { FREE_UPTO: 15, EXP: 0.3 };
 export function liftFleetFactor(n) {
   const F = LIFT_FLEET;
   return n > F.FREE_UPTO ? Math.pow(F.FREE_UPTO / n, F.EXP) : 1;
+}
+
+// Lift upkeep by length (Dec. 2026): LIFTS[type].upkeep is the weekly upkeep of a lift of REF_LEN[type] m; half of it is
+// fixed (stations, drive, staff: FIXED), the other half follows the length (cable, towers, carriers, energy). A short
+// chair costs less to run than a long one of the same type, as its price already does (costPerM). REF_LEN = the mean
+// length of each type in the balance-sim plans, so a typical resort pays what it paid with the old flat upkeep
+// (`node tools/balance-sim.mjs` vs `--flat-lift-upkeep`: lift upkeep -15 % at Petit Bois, short lifts; +7 to +8 % at
+// L'Aiguille / Trois Hameaux, long ones; ~0 elsewhere; total running costs within -8 % / +3 %).
+export const LIFT_UPKEEP = {
+  FIXED: 0.5,
+  REF_LEN: { carpet: 80, tbar: 550, chair2: 800, chair4: 1000, chair6: 1200, gondola: 1500 },
+};
+/**
+ * weekly upkeep of an open lift of `type`, `len` game m long (before liftFleetFactor and the closed-lift share)
+ * @param {string} type key of LIFTS
+ * @param {number} [len] 3D length between the stations (game m); unknown -> the reference length
+ */
+export function liftUpkeep(type, len) {
+  const def = LIFTS[type];
+  if (!def) return 0;
+  const ref = LIFT_UPKEEP.REF_LEN[type] || 0;
+  if (!(len > 0) || !ref) return def.upkeep;
+  return def.upkeep * (LIFT_UPKEEP.FIXED + (1 - LIFT_UPKEEP.FIXED) * len / ref);
+}
+/** 3D length (game m) of a lift state record from its runtime (`game.lifts`), else from its stations on the terrain */
+export function liftRecLength(game, l) {
+  const rt = game && game.lifts && game.lifts.getRuntime ? game.lifts.getRuntime(l.id) : null;
+  if (rt && rt.length > 0) return rt.length;
+  if (!l.a || !l.b) return 0;
+  const tr = game && game.terrain;
+  const dy = tr && tr.heightAt ? tr.heightAt(l.b.x, l.b.z) - tr.heightAt(l.a.x, l.a.z) : 0;
+  return Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z, dy);
 }
 
 /** daily upkeep of a building when open (patrol buildings: + / - PATROL.UPKEEP_PER_PATROLLER per patroller vs the default) */
