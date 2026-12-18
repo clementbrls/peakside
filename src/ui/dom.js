@@ -11,7 +11,11 @@ export function el(tag, attrs, children) {
     for (const [k, v] of Object.entries(attrs)) {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class' || k === 'className') node.className = v;
-      else if (k === 'style') { if (typeof v === 'string') node.style.cssText = v; else Object.assign(node.style, v); }
+      else if (k === 'style') {
+        if (typeof v === 'string') node.style.cssText = v;
+        // custom properties ('--c') need setProperty: Object.assign on a CSSStyleDeclaration silently drops them
+        else for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) node.style.setProperty(sk, sv); else node.style[sk] = sv; }
+      }
       else if (k === 'dataset') Object.assign(node.dataset, v);
       else if (k === 'html') node.innerHTML = v;
       else if (k === 'text') node.textContent = v;
