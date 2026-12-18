@@ -350,7 +350,7 @@ export const PRICES = {
 
 export const REPUTATION = {
   START: 40,
-  LERP: 0.12,                // R += (avgMood - R) * LERP each week
+  LERP: 0.07,                // R += (avgMood - R) * LERP each week (was 0.12: ★5 came within season 1, Dec. 2026)
   STARS_FROM_MISSIONS: true, // stars require map thresholds (see maps.js)
 };
 

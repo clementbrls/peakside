@@ -134,7 +134,7 @@ visiteurs  = marché × (0.1 + 0.9·attractivité) × facteurPrix × météo × 
 ```
 Comme l'élasticité dépasse 1, baisser le forfait rapporte plus (plus de skieurs et de dépenses) tant que facteurPrix n'a pas atteint son plafond, vers 70 % du prix juste : c'est le **prix conseillé** du panneau Finances (`economy.advisedTicketPrice`) ; plus bas, il ne vient personne de plus. Le prix juste reste la référence d'humeur des skieurs (forfait « donné » / « trop cher »). Monter au-dessus du prix conseillé sert à raccourcir les files. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
 
-**Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,12 chaque nuit.
+**Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,07 chaque nuit (de 40 à ~84, seuil de ★5, en ~2 saisons pour une station où l'on est bien).
 **Étoiles** (0–5) : seuils par carte combinant réputation, km de pistes reliées et record de visiteurs. Elles débloquent remontées/bâtiments.
 
 **Banque** : prêts 50 k / 150 k / 400 k / 1 M, plafond d'endettement 100 k + 150 k par étoile, 10 % d'intérêts fixes, remboursés en 30 semaines, soit 1,5 saison (prélèvement chaque semaine), remboursement anticipé possible.
