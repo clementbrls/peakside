@@ -71,7 +71,9 @@ export class HelicopterSystem {
       f.a = a; f.id = a.id; f.phase = PH_IN;   // already leaving: turns back
     } else f.queue.push({ a, id: a.id });
     g.economy.payFee(PATROL.HELI_COST, 'heli');   // unavoidable (like upkeep): may overdraw
-    s.reputation = Math.max(0, Math.round((s.reputation + PATROL.HELI_REPUTATION) * 100) / 100);
+    const crowd = Math.max(1, (s.stats && s.stats.today && s.stats.today.visitors) || 0);
+    const hit = PATROL.HELI_REPUTATION * Math.min(1, (PATROL.HELI_REP_REF || Infinity) / crowd);
+    s.reputation = Math.max(0, Math.round((s.reputation + hit) * 100) / 100);
     g.events.emit('toast', { text: t('patrol.heli.toast', { name: pisteName || '—', cost: fmtEuro(PATROL.HELI_COST) }), kind: 'bad' });
     g.events.emit('sfx', { name: 'heli' });
     return true;

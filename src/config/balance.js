@@ -174,7 +174,9 @@ export const PATROL = {
   HELI_FROM_MIN: 17 * 60,   // clock minutes: from then on (and until the night) stuck skiers are picked up at once
   HELI_SCALE: 2.5,          // model size (readable next to the buildings)
   HELI_COST: 1000,          // € per evacuated casualty (expense category 'heli')
-  HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)
+  HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)...
+  HELI_REP_REF: 300,        // ...up to this many skiers that day; above, x HELI_REP_REF / skiers (the accident RATE matters:
+                            // a real-size resort with no posts had ~11 evacuations a day, -5.5 at once vs ~+2 a night)
   HELI_SPEED: 90,           // m/s (sim time) cruising
   HELI_CLIMB: 10,           // m/s climbing / descending
   HELI_CRUISE: 70,          // m above the ground while cruising
