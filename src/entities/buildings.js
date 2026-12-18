@@ -286,7 +286,8 @@ export class BuildingSystem {
     }
     if (g.road && g.road.hitsRect(x, z, rot, hw, hd)) { res.reason = 'road'; return res; }
     const range = terrain.heightRange(x, z, def.w, def.d, rot);
-    if (range.max - range.min > BUILDING_MAX_HEIGHT_DELTA) { res.reason = 'slope'; return res; }
+    res.drop = range.max - range.min;
+    if (res.drop > (def.maxHeightDelta || BUILDING_MAX_HEIGHT_DELTA)) { res.reason = 'slope'; return res; }
     if (def.minAltitudeRatio && res.h < def.minAltitudeRatio * terrain.maxHeight) { res.reason = 'altitude'; return res; }
     for (const r of this._list) {
       if (rectsOverlap(x, z, rot, hw + BUILDING_GAP / 2, hd + BUILDING_GAP / 2, r.b.x, r.b.z, r.b.rot || 0, r.hw + BUILDING_GAP / 2, r.hd + BUILDING_GAP / 2)) {
@@ -379,6 +380,8 @@ export class BuildingSystem {
     s.buildings.push(b);
     // flatten + record the op so it is replayed on load
     const edit = { x, z, w: def.w + FLATTEN_PAD * 2, d: def.d + FLATTEN_PAD * 2, rot, h: Math.round(pv.h * 100) / 100 };
+    // steep ground (summit restaurant): a wider bank around the terrace, so it reads as a cut / fill, not a cliff
+    if (pv.drop > BUILDING_MAX_HEIGHT_DELTA) edit.fall = Math.round(pv.drop * 0.9 * 10) / 10;
     g.terrain.flatten(edit);
     s.terrainEdits.push(edit);
     if (g.trees) g.trees.removeInRect(x, z, def.w + TREE_PAD * 2, def.d + TREE_PAD * 2, rot);

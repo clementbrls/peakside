@@ -126,7 +126,7 @@ export const BUILDINGS = {
   home:       { cost: 0,      upkeep: 0,    w: 18, d: 14, stars: 0, unique: true, careBeds: 2, healMin: 120 },
   cafe:       { cost: 10000,  upkeep: 150,  w: 8,  d: 8,  stars: 0, capacity: 10, service: 5,  price: 6,  need: 'cold',   mood: 3 },
   restaurant: { cost: 40000,  upkeep: 525,  w: 16, d: 12, stars: 0, capacity: 30, service: 12, price: 18, need: 'hunger', mood: 5 },
-  summitRestaurant: { cost: 110000, upkeep: 1200, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55 },
+  summitRestaurant: { cost: 110000, upkeep: 1200, w: 18, d: 14, stars: 3, capacity: 40, service: 12, price: 26, need: 'hunger', mood: 10, minAltitudeRatio: 0.55, maxHeightDelta: 15 }, // built on a terrace: steep summits allowed
   rental:     { cost: 20000,  upkeep: 300,  w: 10, d: 8,  stars: 0, capacity: 15, service: 4,  price: 22, need: 'gear',   mood: 0 },
   school:     { cost: 35000,  upkeep: 675,  w: 12, d: 10, stars: 1, capacity: 20, service: 25, price: 45, need: 'lesson', mood: 10, reputationBonus: 3 },
   // Arrival base (procedural map, near the road only: `road` = max distance in m from the road centre line). `base`:

@@ -453,8 +453,8 @@ export class Terrain {
   }
 
   /** modifies this.heights only; returns affected vertex bounds */
-  _applyFlatten({ x, z, w, d, rot = 0, h }) {
-    const R = FLATTEN_FALLOFF;
+  _applyFlatten({ x, z, w, d, rot = 0, h, fall }) {
+    const R = fall || FLATTEN_FALLOFF; // fall: wider bank for a terrace on steep ground (saved with the edit)
     const ext = Math.hypot(w, d) / 2 + R + 1;
     const ix0 = Math.max(0, Math.floor((x - ext) / this.cell)), ix1 = Math.min(this.n, Math.ceil((x + ext) / this.cell));
     const iz0 = Math.max(0, Math.floor((z - ext) / this.cell)), iz1 = Math.min(this.n, Math.ceil((z + ext) / this.cell));
