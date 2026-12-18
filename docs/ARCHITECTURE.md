@@ -424,3 +424,7 @@ Natural snow depends on altitude; each piste's snow is natural snow plus a layer
 - `ui/pisteMap.js`: the data (`collectPisteMap`), the shared drawing helpers (labels with an occupancy grid, lift styles, badges, header/footer) and the top-down plan ("Dessus": hillshade, contours, forest raster, chunked so the main thread never blocks more than ~15 ms).
 - `ui/pisteMapModal.js` + `pisteMap.css`: the window (view switch, click-to-zoom and drag, PNG download, Web Share with a file / clipboard / download fallback). Read-only on the game; nothing is saved or synced.
 
+
+## Amendment: snowfall as a "snow globe" (`world/scenery.js`)
+- One `Points` (one draw call), 4 nested layers (`aLayer`, interleaved so the draw range keeps their proportions; buffer = 4 × the max preset's `snowParticles`, drawn = 4 × `_snowTotal`). Layer L lives on a fixed world cell `SNOW_CELL × SNOW_RATIO^L` (60 / 180 / 540 / 1620 m, the last × map size^0.6 on big maps), flake size and fall/wind speed scaled with it: a flake has a world position that never depends on the zoom. The cell is a slab around the camera target (0.3 h below, 0.7 h above), pulled a little towards the camera; flakes wrap only at its soft rim (fully transparent there), so a pan never pops a flake.
+- Zoom crossfades the layers by camera distance (`SNOW_FADE` × `SNOW_RATIO^L`), by density: a layer at weight w shows the flakes ranked below w, so about `_snowTotal` flakes show at any zoom. Fades: sub-pixel flakes (min size, no shimmer), near-lens blobs (> ~20 px), fog distance.
