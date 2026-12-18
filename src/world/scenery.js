@@ -46,32 +46,90 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-// Snowfall: a box that rides in front of the camera (so it fills the screen at any zoom) while each flake keeps a
-// fixed world position: flakes live on an endless world lattice that wraps inside the box, so panning does not drag them.
+// Snowfall: a snow globe. Flakes are WORLD-anchored and fill a thin slab hugging the terrain, so panning, zooming
+// and orbiting move them exactly like the ground under them (plus the small parallax of their height); nothing rides
+// with the camera and nothing is reshuffled by a zoom. Octave layers L = 0..SNOW_LMAX, each made for a view depth
+// d_L = SNOW_D0 x 2^L: a fixed world grid of cells (snowCell, ~SNOW_KAPPA x d_L), up to 4 flakes per cell, in a slab
+// SNOW_SLAB x d_L thick over the ground, flakes ~SNOW_FLAKE x d_L wide. Each flake fades in and out with its own view
+// depth (layer L is drawn 1/2..2 d_L away, crossfading with L+1), so screen density and flake size in pixels stay
+// about the same at every zoom and across a tilted view; zooming only changes opacities.
+// Nothing is stored per flake: each frame (at render time) the CPU lists, per layer, the grid cells covering the
+// visible part of its slab (frustum x depth band x ground heights) and hands out vertex ranges in one Points draw
+// call; the vertex shader turns gl_VertexID into (layer, cell, flake) and hashes the cell into the flake. A flake
+// only depends on its cell, so whichever vertex draws it, it stays put. Wind drifts each grid as a whole; flakes fall
+// through the slab and fade out on landing, then in again at its top.
+const SNOW_LMAX = 9, SNOW_D0 = 12, SNOW_KAPPA = 0.045, SNOW_SLAB = 0.08, SNOW_FLAKE = 0.005, SNOW_Q = 4096;
+// each octave out: SNOW_DENSER more flakes on screen (cells x 2^-0.15) and smaller ones (x 2^-0.1): fine snow far out
+const SNOW_DENSER = 0.15, SNOW_FINER = 0.1;
+/** cell size of layer L; `q` = flakes of the quality / flakes of the largest preset (fewer flakes: larger cells) */
+const snowCell = (L, q) => (SNOW_KAPPA * SNOW_D0 * 2 ** (L * (1 - SNOW_DENSER))) / Math.sqrt(q);
+const SNOW_OVERDRAW = 6; // vertices per flake of the quality budget (snowParticles): most listed cells are off screen or faded
+/** share of a layer's flakes kept at u = log2(view depth / d_L) (same formula in SNOW_VS) */
+const snowKept = (u, L) => (u < 0 ? (L === 0 ? 1 : Math.max(u + 1, 0)) : u < 1 ? 2 ** (-2 * u * (1 - SNOW_DENSER)) - u * 4 ** (SNOW_DENSER - 1) : 0);
+/** grazing views see the slab edge-on (flakes pile up on screen): thinned by the sine of the view's downward angle */
+const SNOW_VIEW_SIN = 0.8, SNOW_VIEW_MIN = 0.12;
+const snowView = (sn) => clamp(sn / SNOW_VIEW_SIN, SNOW_VIEW_MIN, 1);
 const SNOW_VS = /* glsl */ `
-uniform float uTime; uniform vec3 uCenter; uniform vec3 uBox; uniform float uSize; uniform float uSpeed; uniform float uWind; uniform float uPx;
-uniform float uFar;
-attribute float aSeed;
-varying float vFade;
+#define MAXL ${SNOW_LMAX + 1}
+uniform float uTime; uniform float uFall; uniform float uOpacity; uniform float uThin; uniform float uSize;
+uniform float uFocal; uniform float uDpr; uniform float uZMax; uniform float uNear; uniform float uMapSize;
+uniform float uFogNear; uniform float uFogFar; uniform float uCell;
+uniform int uLayers;
+uniform vec4 uLA[MAXL]; // first vertex, cells per row, flakes per cell + 8 x cell stride, layer
+uniform vec4 uLB[MAXL]; // world x, z of the first cell's corner, its hash column, row
+uniform sampler2D uGround; uniform float uGroundK; uniform float uGroundMax;
+varying float vAlpha;
+uint hsh(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float u01(uint x) { return float(x >> 8) * (1.0 / 16777216.0); }
+float ground(vec2 p) {
+  vec2 g = clamp(p * uGroundK, vec2(0.0), vec2(uGroundMax - 0.001));
+  ivec2 i = ivec2(g); vec2 f = g - vec2(i);
+  float a = texelFetch(uGround, i, 0).r, b = texelFetch(uGround, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(uGround, i + ivec2(0, 1), 0).r, d = texelFetch(uGround, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 void main() {
-  float k = 0.65 + 0.7 * aSeed;
-  vec3 drift = vec3(uWind * k * uTime + 2.0 * sin(uTime * 0.8 + aSeed * 40.0),
-                    -uSpeed * k * uTime,
-                    uWind * 0.45 * k * uTime + 2.0 * cos(uTime * 0.7 + aSeed * 31.0));
-  vec3 base = position * uBox + drift;                      // world lattice, falling and drifting
-  vec3 world = uCenter + (fract((base - uCenter) / uBox + 0.5) - 0.5) * uBox; // wrapped into the box around the camera
-  vec4 mv = viewMatrix * vec4(world, 1.0);
-  float depth = -mv.z;
+  int vid = gl_VertexID, j = 0;
+  for (int i = 1; i < MAXL; i++) if (i < uLayers && float(vid) >= uLA[i].x) j = i;
+  vec4 A = uLA[j], B = uLB[j];
+  int K = int(A.z) % 8, st = int(A.z) / 8, nx = int(A.y), local = vid - int(A.x);
+  int cell = local / K, k = local - cell * K, ix = (cell % nx) * st, iz = (cell / nx) * st;
+  int hx = (int(B.z) + ix) % ${SNOW_Q}, hz = (int(B.w) + iz) % ${SNOW_Q};
+  float L = A.w, dL = ${SNOW_D0.toFixed(1)} * exp2(L), c = uCell * exp2(L * ${(1 - SNOW_DENSER).toFixed(3)});
+  uint s = hsh(uint(hx) ^ hsh(uint(hz) ^ hsh(uint(k) + uint(L) * 7919u + 1u)));
+  float r1 = u01(s); s = hsh(s); float r2 = u01(s); s = hsh(s); float r3 = u01(s); s = hsh(s); float r4 = u01(s);
+  s = hsh(s); float r5 = u01(s); s = hsh(s); float r6 = u01(s); s = hsh(s); float r7 = u01(s); s = hsh(s); float r8 = u01(s);
+  vec2 p = B.xy + (vec2(float(ix), float(iz)) + vec2(r1, r2)) * c;
+  p += c * 0.3 * vec2(sin(uTime * (0.4 + 0.5 * r3) + 6.2832 * r4), cos(uTime * (0.35 + 0.5 * r4) + 6.2832 * r3));
+  float hn = fract(r6 - (6.0 + floor(r5 * 5.0)) * 0.125 * uFall); // height in the slab, falling (5 speeds)
+  vec3 w = vec3(p.x, ground(p) + hn * ${SNOW_SLAB} * dL, p.y);
+  vec4 mv = viewMatrix * vec4(w, 1.0);
+  float z = max(-mv.z, 1e-3);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(uSize * uPx / max(1.0, depth) * (0.7 + 0.6 * aSeed), 1.5, 14.0);
-  vFade = smoothstep(1.5, 8.0, depth) * (1.0 - smoothstep(uFar * 0.75, uFar, depth));
+  // share of the layer's flakes kept at this depth (snowKept): layer L alone at d_L, handing over to L+1 at 2 d_L
+  // (constant screen density; the finest layer also covers what is nearer), x snow intensity, x snowView.
+  // A flake shows when that share passes its rank: flakes 0..3 of a cell in turn, and below a quarter, first the
+  // cells on every 4th row / column, then every 2nd, then all (so a thin share only needs a sparse grid of cells)
+  float u = log2(z / dL);
+  float kept = u < 0.0 ? (L < 0.5 ? 1.0 : max(u + 1.0, 0.0)) : (u < 1.0 ? exp2(-2.0 * u * ${(1 - SNOW_DENSER).toFixed(3)}) - u * ${(4 ** (SNOW_DENSER - 1)).toFixed(4)} : 0.0);
+  float sn = (cameraPosition.y - w.y) / max(length(cameraPosition - w), 1e-3);
+  float phi = kept * uThin * clamp(sn / ${SNOW_VIEW_SIN.toFixed(2)}, ${SNOW_VIEW_MIN.toFixed(2)}, 1.0);
+  float cr = (hx % 4 == 0 && hz % 4 == 0) ? r7 / 16.0 : (hx % 2 == 0 && hz % 2 == 0) ? (1.0 + 3.0 * r7) / 16.0 : (1.0 + 3.0 * r7) / 4.0;
+  float a = clamp((phi / ((float(k) + cr) * 0.25 + 1e-4) - 1.0) * 4.0, 0.0, 1.0);
+  a *= smoothstep(0.0, 0.12, hn) * (1.0 - smoothstep(0.82, 1.0, hn)); // lands, then shows again at the top
+  vec2 e = smoothstep(vec2(0.0), vec2(2.0 * c), p) * smoothstep(vec2(0.0), vec2(2.0 * c), uMapSize - p);
+  a *= e.x * e.y * (1.0 - 0.5 * smoothstep(uFogNear, uFogFar, z)) * (1.0 - smoothstep(uZMax * 0.75, uZMax, z)) * smoothstep(uNear, uNear * 2.5, z);
+  float px = uSize * dL * exp2(-${SNOW_FINER.toFixed(3)} * L) * (0.7 + 0.6 * r8) * uFocal / z;
+  float sub = min(1.0, px / (1.5 * uDpr));
+  gl_PointSize = clamp(px, 1.5 * uDpr, 6.0 * uDpr);
+  vAlpha = a * sub * sub * uOpacity;
+  if (vAlpha < 0.01) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // clipped
 }`;
 const SNOW_FS = /* glsl */ `
-uniform float uOpacity;
-varying float vFade;
+varying float vAlpha;
 void main() {
   float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.18, d) * uOpacity * vFade;
+  float a = smoothstep(0.5, 0.3, d) * vAlpha;
   if (a < 0.02) discard;
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
@@ -94,7 +152,6 @@ export class Scenery {
     this._shadowHalf = 0;
     this._tmpA = new THREE.Color();
     this._tmpB = new THREE.Color();
-    this._snowCount = 0;
   }
 
   init() {
@@ -162,29 +219,31 @@ export class Scenery {
     scene.fog = new THREE.Fog(0xdff0ff, 380, 1800);
     scene.background = new THREE.Color(0xdff0ff);
 
-    // --- snowfall
+    // --- snowfall (see SNOW_VS): one Points object whose vertices only count (the shader builds the flakes)
     const N = Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // buffer for any quality, drawn: _snowTotal
-    const pos = new Float32Array(N * 3), seed = new Float32Array(N);
-    const r2 = mulberry32(31);
-    for (let i = 0; i < N; i++) {
-      pos[i * 3] = r2(); pos[i * 3 + 1] = r2(); pos[i * 3 + 2] = r2(); seed[i] = r2();
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    const g = new THREE.BufferGeometry(); // SNOW_OVERDRAW x the flakes: the cells listed are only partly on screen
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * SNOW_OVERDRAW * 3), 3));
+    const vec4s = () => Array.from({ length: SNOW_LMAX + 1 }, () => new THREE.Vector4());
     this.snowMat = new THREE.ShaderMaterial({
       vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false,
       uniforms: {
-        uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(120, 80, 120) },
-        uSize: { value: 1 }, uPx: { value: 600 }, uSpeed: { value: 14 }, uWind: { value: 2 }, uOpacity: { value: 0 }, uFar: { value: 200 },
+        uTime: { value: 0 }, uFall: { value: 0 }, uOpacity: { value: 0 }, uThin: { value: 1 }, uSize: { value: SNOW_FLAKE },
+        uFocal: { value: 600 }, uDpr: { value: 1 }, uZMax: { value: 1000 }, uNear: { value: 2 }, uMapSize: { value: game.map.size },
+        uFogNear: { value: 1e4 }, uFogFar: { value: 2e4 }, uLayers: { value: 0 }, uLA: { value: vec4s() }, uLB: { value: vec4s() },
+        uGround: { value: null }, uGroundK: { value: 1 }, uGroundMax: { value: 1 }, uCell: { value: 1 },
       },
     });
     this.snow = new THREE.Points(g, this.snowMat);
     this.snow.frustumCulled = false;
     this.snow.visible = false;
     this.snow.renderOrder = 5;
+    this.snow.onBeforeRender = (r, sc, camera) => this._snowLayout(camera); // the camera of this very frame
     this.group.add(this.snow);
     this._snowTotal = Math.min(N, q.snowParticles);
+    this._snowRef = N;
+    this._snowWind = [0, 0]; // wind drift of the flake grids, in d_L (layer L moves by this x d_L)
+    this._snowGround = null;  // {tex, data, R, bmin, bmax, B, version}
+    this.snowStats = { drawn: 0, layers: 0, zMax: 0 };
 
     scene.add(this.group);
     this.update(0.016, 0, true);
@@ -200,8 +259,7 @@ export class Scenery {
       s.mapSize.set(q.shadows, q.shadows);
       if (s.map) { s.map.dispose(); s.map = null; } // re-made at the new size on the next shadow pass
     }
-    const buf = this.snow.geometry.getAttribute('position').count;
-    this._snowTotal = Math.min(buf, q.snowParticles);
+    this._snowTotal = Math.min(this._snowRef, q.snowParticles);
   }
 
   dispose() {
@@ -211,6 +269,7 @@ export class Scenery {
       if (o.material) o.material.dispose();
     });
     this.sun?.shadow?.map?.dispose();
+    this._snowGround?.tex.dispose();
     this.game.scene.fog = null;
   }
 
@@ -338,25 +397,117 @@ export class Scenery {
     this.sun.target.updateMatrixWorld();
     this._shadowPass(dt);
 
-    // ---- snowfall
+    // ---- snowfall (the flake grids are laid out in _snowLayout, at render time, with that frame's camera)
     const sa = cur.snow;
     this.snow.visible = sa > 0.02;
     if (this.snow.visible) {
       const m = this.snowMat.uniforms;
-      // depth of snow in front of the camera: grows with zoom so a wide view still shows a snowy curtain
-      const far = clamp(dist * 0.45, 90, 420);
-      cam.getWorldDirection(_snowFwd);
+      // wind drift of every grid (layer L moves _snowWind x d_L: the same speed on screen at every zoom) and the fall
+      const w = cur.wind * 0.07 * dt;
+      this._snowWind[0] += w;
+      this._snowWind[1] += w * 0.45;
       m.uTime.value = this.t;
-      m.uFar.value = far;
-      m.uCenter.value.copy(cam.position).addScaledVector(_snowFwd, far * 0.5);
-      m.uBox.value.set(far * 1.2, far * 1.05, far * 1.2);
-      m.uSize.value = (0.55 + cur.wind * 0.15) * clamp(far / 140, 1, 2.2); // a bit bigger far out, so it still reads
-      m.uPx.value = game.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
-      m.uSpeed.value = 9 + cur.wind * 3;
-      m.uWind.value = cur.wind * 6;
+      m.uFall.value = (m.uFall.value + dt * (0.16 + 0.05 * cur.wind)) % 8; // 8 x the speed steps is a whole fall
+      m.uThin.value = 0.35 + 0.65 * sa; // intensity (the quality sets the cell size)
+      // fewer flakes on lower quality presets (larger cells): a bit larger, so the snowfall still reads
+      m.uSize.value = SNOW_FLAKE * (0.9 + 0.1 * cur.wind) * (this._snowRef / this._snowTotal) ** 0.25;
       m.uOpacity.value = clamp(sa * 1.1, 0, 0.9) * (1 - 0.3 * wNight);
-      this.snow.geometry.setDrawRange(0, Math.floor(this._snowTotal * (0.35 + 0.65 * sa)));
+      m.uFogNear.value = cur.near; m.uFogFar.value = cur.far;
     }
+  }
+
+  /** height texture of the ground for the snow slab + a 32 x 32 min / max grid, rebuilt when the terrain changes */
+  _snowGroundSync() {
+    const t = this.game.terrain;
+    const G = this._snowGround;
+    if (G && G.version === t.version) return G;
+    const size = t.size, V = t.V, R = Math.min(V, 1025);
+    const data = G && G.R === R ? G.data : new Float32Array(R * R);
+    if (R === V) data.set(t.heights);
+    else for (let iz = 0; iz < R; iz++) for (let ix = 0; ix < R; ix++) data[iz * R + ix] = t.heightAt((ix * size) / (R - 1), (iz * size) / (R - 1));
+    const B = 32, bmin = new Float32Array(B * B).fill(Infinity), bmax = new Float32Array(B * B).fill(-Infinity);
+    for (let iz = 0; iz < R; iz++) {
+      const bz = Math.min(B - 1, ((iz * B) / (R - 1)) | 0), bz0 = Math.max(0, Math.ceil((iz * B) / (R - 1)) - 1);
+      for (let ix = 0; ix < R; ix++) {
+        const h = data[iz * R + ix];
+        const bx = Math.min(B - 1, ((ix * B) / (R - 1)) | 0), bx0 = Math.max(0, Math.ceil((ix * B) / (R - 1)) - 1);
+        for (let a = bz0; a <= bz; a++) for (let b = bx0; b <= bx; b++) { // texels on a block edge count for both
+          const k = a * B + b;
+          if (h < bmin[k]) bmin[k] = h;
+          if (h > bmax[k]) bmax[k] = h;
+        }
+      }
+    }
+    let tex = G?.tex;
+    if (!tex || G.R !== R) {
+      tex?.dispose();
+      tex = new THREE.DataTexture(data, R, R, THREE.RedFormat, THREE.FloatType);
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+    }
+    tex.needsUpdate = true;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < B * B; i++) { lo = Math.min(lo, bmin[i]); hi = Math.max(hi, bmax[i]); }
+    this._snowGround = { tex, data, R, B, bmin, bmax, lo, hi, size, version: t.version };
+    const m = this.snowMat.uniforms;
+    m.uGround.value = tex; m.uGroundK.value = (R - 1) / size; m.uGroundMax.value = R - 1; m.uMapSize.value = size;
+    return this._snowGround;
+  }
+
+  /**
+   * Per frame, at render time: which grid cells of which layer to draw. For each layer, the part of the view it is
+   * drawn in (camera frustum x its depth band x the slab over the ground heights there) is bounded in x / z, its
+   * cells get a range of vertices. Over the vertex budget, the far end of the view is cut (faded) until it fits.
+   */
+  _snowLayout(camera) {
+    const m = this.snowMat.uniforms;
+    const G = this._snowGroundSync();
+    const r = this.game.renderer;
+    const tanV = Math.tan((camera.fov * Math.PI) / 360);
+    m.uFocal.value = r.domElement.height / (2 * tanV);
+    m.uDpr.value = r.getPixelRatio();
+    m.uNear.value = camera.near;
+    const budget = this._snowTotal * SNOW_OVERDRAW, thin = m.uThin.value, q = this._snowTotal / this._snowRef;
+    m.uCell.value = snowCell(0, q);
+    // up to the fog's end (flakes fade only halfway in fog: a storm still shows snow over a fogged-out map)
+    let zMax = Math.min(camera.far, Math.max(m.uFogFar.value, 1.6 * (this.game.cameraCtl?.distance ?? 0)));
+    let total = 0, n = 0;
+    for (let tries = 0; tries < 12; tries++) {
+      total = 0; n = 0;
+      for (let L = 0; L <= SNOW_LMAX && n <= SNOW_LMAX; L++) {
+        const dL = SNOW_D0 * 2 ** L, c = snowCell(L, q);
+        const z0 = L === 0 ? camera.near : Math.max(camera.near, dL / 2), z1 = Math.min(2 * dL, zMax);
+        if (z0 >= z1) continue;
+        const H = SNOW_SLAB * dL;
+        if (!_snowBox(camera, tanV, z0, z1, G.lo, G.hi + H)) continue;
+        _snowGroundRange(G, _sb[0], _sb[1], _sb[2], _sb[3]); // ground heights under that box
+        if (!_snowBox(camera, tanV, z0, z1, _sg[0], _sg[1] + H)) continue;
+        // the largest share of flakes kept in there (see the shader) -> flakes per cell / every 2nd or 4th cell only
+        const phi = snowKept(clamp(0, Math.log2(_sb[4] / dL), Math.log2(_sb[5] / dL)), L) * thin * snowView(_sb[6]);
+        if (phi <= 0) continue;
+        const K = phi > 0.25 ? Math.min(4, Math.ceil(4 * phi - 1e-6)) : 1, st = phi > 1 / 16 ? 1 : phi > 1 / 64 ? 2 : 4;
+        const pad = 0.3 * c; // flake wobble
+        const x0 = Math.max(_sb[0], 0) - pad, x1 = Math.min(_sb[1], G.size) + pad;
+        const q0 = Math.max(_sb[2], 0) - pad, q1 = Math.min(_sb[3], G.size) + pad;
+        if (x0 >= x1 || q0 >= q1) continue;
+        const per = SNOW_Q * c; // the flake hash repeats every SNOW_Q cells: drift of this grid, kept small
+        const ox = (this._snowWind[0] * dL) % per, oz = (this._snowWind[1] * dL) % per;
+        const cx0 = Math.floor(Math.floor((x0 - ox) / c) / st) * st, cz0 = Math.floor(Math.floor((q0 - oz) / c) / st) * st;
+        const nx = Math.floor((Math.floor((x1 - ox) / c) - cx0) / st) + 1, nz = Math.floor((Math.floor((q1 - oz) / c) - cz0) / st) + 1;
+        m.uLA.value[n].set(total, nx, K + 8 * st, L);
+        m.uLB.value[n].set(cx0 * c + ox, cz0 * c + oz, ((cx0 % SNOW_Q) + SNOW_Q) % SNOW_Q, ((cz0 % SNOW_Q) + SNOW_Q) % SNOW_Q);
+        total += nx * nz * K;
+        n++;
+      }
+      if (total <= budget) break;
+      zMax *= 0.8;
+    }
+    if (total > budget) total = budget; // (12 cuts: < 7 % of the depth left; not seen in practice)
+    m.uLayers.value = n;
+    m.uZMax.value = zMax;
+    this.snow.geometry.setDrawRange(0, total);
+    const st = this.snowStats;
+    st.drawn = total; st.layers = n; st.zMax = zMax;
   }
 
   /**
@@ -396,6 +547,58 @@ const _cB = new THREE.Color();
 const _fallbackTarget = new THREE.Vector3();
 const _sunVis = new THREE.Vector3();
 const _snap = new THREE.Vector3();
-const _snowFwd = new THREE.Vector3();
+const _sb = new Float64Array(7); // x0, x1, z0, z1, nearest / farthest view depth, steepest view (sin) of the last _snowBox
+const _sc = new Float64Array(32);
+const _sg = new Float64Array(2);
+const _SNOW_EDGES = [0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6, 3, 7];
+/**
+ * The camera frustum between view depths z0..z1, cut to heights y0..y1 (a convex solid): its x / z bounds, depth
+ * range and the steepest downward view onto it, into _sb. False if empty.
+ */
+function _snowBox(cam, tanV, z0, z1, y0, y1) {
+  const e = cam.matrixWorld.elements, tanH = tanV * cam.aspect;
+  for (let i = 0; i < 8; i++) {
+    const z = i < 4 ? z0 : z1, vx = (i & 1 ? 1 : -1) * z * tanH, vy = (i & 2 ? 1 : -1) * z * tanV;
+    _sc[i * 4] = e[0] * vx + e[4] * vy - e[8] * z + e[12];
+    _sc[i * 4 + 1] = e[1] * vx + e[5] * vy - e[9] * z + e[13];
+    _sc[i * 4 + 2] = e[2] * vx + e[6] * vy - e[10] * z + e[14];
+    _sc[i * 4 + 3] = z;
+  }
+  _sb[0] = _sb[2] = _sb[4] = Infinity; _sb[1] = _sb[3] = _sb[5] = -Infinity; _sb[6] = -1;
+  const add = (x, y, z, d) => {
+    if (x < _sb[0]) _sb[0] = x;
+    if (x > _sb[1]) _sb[1] = x;
+    if (z < _sb[2]) _sb[2] = z;
+    if (z > _sb[3]) _sb[3] = z;
+    if (d < _sb[4]) _sb[4] = d;
+    if (d > _sb[5]) _sb[5] = d;
+    const dx = x - e[12], dy = y - e[13], dz = z - e[14];
+    const sn = -dy / Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (sn > _sb[6]) _sb[6] = sn;
+  };
+  for (let i = 0; i < 32; i += 4) { const y = _sc[i + 1]; if (y >= y0 && y <= y1) add(_sc[i], y, _sc[i + 2], _sc[i + 3]); }
+  for (let k = 0; k < 24; k += 2) { // edges crossing the two planes
+    const a = _SNOW_EDGES[k] * 4, b = _SNOW_EDGES[k + 1] * 4, ya = _sc[a + 1], yb = _sc[b + 1];
+    for (let p = 0; p < 2; p++) {
+      const Y = p ? y1 : y0;
+      if ((ya - Y) * (yb - Y) >= 0 || ya === yb) continue;
+      const t = (Y - ya) / (yb - ya);
+      add(_sc[a] + (_sc[b] - _sc[a]) * t, Y, _sc[a + 2] + (_sc[b + 2] - _sc[a + 2]) * t, _sc[a + 3] + (_sc[b + 3] - _sc[a + 3]) * t);
+    }
+  }
+  return _sb[0] <= _sb[1];
+}
+/** min / max ground height (into _sg) over the world rectangle (blocks of the snow ground grid) */
+function _snowGroundRange(G, x0, x1, z0, z1) {
+  const B = G.B, k = B / G.size;
+  const bx0 = clamp(Math.floor(x0 * k), 0, B - 1), bx1 = clamp(Math.floor(x1 * k), 0, B - 1);
+  const bz0 = clamp(Math.floor(z0 * k), 0, B - 1), bz1 = clamp(Math.floor(z1 * k), 0, B - 1);
+  _sg[0] = Infinity; _sg[1] = -Infinity;
+  for (let a = bz0; a <= bz1; a++) for (let b = bx0; b <= bx1; b++) {
+    const i = a * B + b;
+    if (G.bmin[i] < _sg[0]) _sg[0] = G.bmin[i];
+    if (G.bmax[i] > _sg[1]) _sg[1] = G.bmax[i];
+  }
+}
 const _moonDir = new THREE.Vector3(-0.35, 0.72, -0.6).normalize();
 const _white = new THREE.Color(1, 1, 1);
