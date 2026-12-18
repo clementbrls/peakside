@@ -10,6 +10,13 @@ export default {
   'econ.loanRefused': 'The bank says no: debt ceiling is {max}. Earn stars to raise it.',
   'econ.loanRepaid': 'Loan repaid early ({amount}).',
   'econ.loanDone': 'Last instalment paid: loan cleared!',
+  'econ.loanStep': 'The bank lends in steps of {step}.',
+  'econ.borrow.risky': "The bank could lend it, but the repayments would exceed {pct} % of your weekly result: see the bank.",
+  'econ.borrow.burden': 'Repayments: {pay}/wk = {pct} % of your result',
+  'econ.borrow.burdenNone': 'Repayments: {pay}/wk (no reference week yet)',
+  'econ.borrow.burdenNeg': 'Repayments: {pay}/wk, while your recent result is negative',
+  'econ.borrow.burdenZero': 'No repayments running',
+  'econ.borrow.heavy': "Above {pct} % of the result, little will be left to invest for 30 weeks.",
 
   'econ.bank.title': 'Bank',
   'econ.bank.debt': 'Outstanding debt',
@@ -19,6 +26,9 @@ export default {
   'econ.bank.daily': '{amount} per week for {days} weeks',
   'econ.bank.noLoans': 'No loans. The resort is debt-free.',
   'econ.bank.interest': 'Flat 10 % interest, repaid over {n} weeks.',
+  'econ.bank.free': 'Custom amount',
+  'econ.bank.room': 'You can still borrow {amount}.',
+  'econ.bank.full': 'Debt ceiling reached: stars raise it.',
 
   'econ.fairPrice': 'Suggested price: {price} (fair price {fair})',
   'econ.fairPrice.hint': 'At the suggested price you draw the most skiers and earn the most. Dearer, skiers get scarce (shorter lines); cheaper, nobody more comes.',

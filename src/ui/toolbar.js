@@ -11,6 +11,7 @@ import { dispM, dispScale } from '../world/altitude.js';
 import { uiPx } from './uiScale.js';
 import { MOOD_STOPS } from '../sim/skiers.js';
 import { isCompact } from './layout.js';
+import { gapText, pinGoal, isGoal } from './goal.js';
 
 // keyboard hints in the tooltips only where there is a keyboard-ish pointer (not on phones / tablets)
 const KB = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
@@ -328,7 +329,7 @@ export class Toolbar {
       el('span', { class: 'tb-card-stats' }, it.rows.map(([k, v]) => el('span', { class: 'tb-stat' }, [el('span', { class: 'k', text: k }), el('span', { class: 'v', text: v })]))),
     ]);
     if (locked) card.title = t('ui.requiresStars', { n: it.stars });
-    const show = () => this._showDetail(it, name, locked);
+    const show = () => this._showDetail(it, name, locked, def.id);
     card.addEventListener('pointerenter', show);
     card.addEventListener('focus', show);
     card.onclick = () => {
@@ -344,13 +345,28 @@ export class Toolbar {
     return card;
   }
 
-  _showDetail(it, name, locked) {
+  _showDetail(it, name, locked, tool) {
     if (!this.detailEl) return;
+    const g = this.game;
     const extra = (it.more || []).filter(Boolean);
     const lines = [el('b', { text: name })];
     if (it.desc) lines.push(el('span', { class: 'tb-d-desc', text: it.desc }));
     if (locked) lines.push(el('span', { class: 'tb-d-lock', text: t('ui.requiresStars', { n: it.stars }) }));
     else if (extra.length) lines.push(el('span', { class: 'tb-d-stats' }, extra.map(([k, v]) => el('span', {}, [`${k} `, el('em', { text: v })]))));
+    // too expensive: what is missing and how long saving it takes (src/ui/goal.js); buildings / decorations have a fixed
+    // price, so they can be pinned as the goal (or borrowed) from here; a lift's price depends on its length (its tool)
+    const f = !locked && !g.state.sandbox && it.cost > 0 ? g.economy?.funding?.(it.cost) : null;
+    if (f) {
+      lines.push(el('span', { class: 'tb-d-gap', text: gapText(f) }));
+      if (tool !== 'lift') {
+        const target = { tool, type: it.id, cost: it.cost };
+        const pinned = isGoal(g, target);
+        lines.push(el('span', { class: 'tb-d-btns' }, [
+          f.loan && f.safe ? el('button', { class: 'btn btn-small btn-primary', text: t('goal.borrow', { amount: fmtMoneyShort(f.loan), weekly: fmtMoneyShort(f.loanWeekly) }), onclick: () => { this._closeMenu(); g.events.emit('bank:borrowAsk', { amount: f.loan }); } }) : null,
+          el('button', { class: 'btn btn-small', text: t(pinned ? 'goal.aimed' : 'goal.aim'), disabled: pinned, onclick: () => { pinGoal(g, target); this._showDetail(it, name, locked, tool); } }),
+        ]));
+      }
+    }
     this.detailEl.replaceChildren(...lines);
     this.detailEl.classList.add('on');
   }

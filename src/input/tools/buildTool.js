@@ -11,6 +11,7 @@ import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { el, fmtMoney } from '../../ui/dom.js';
 import { fmtAlt } from '../../ui/kit.js';
+import { gapText } from '../../ui/goal.js';
 import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
 import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
@@ -218,6 +219,14 @@ export class BuildTool {
     return el('div', { class: 'bt-row' }, [el('span', { text: label }), el('span', { class: bad ? 'bt-bad' : '', text: value })]);
   }
 
+  /** the building / decoration previewed when the player cannot pay it (src/ui/goal.js FundingCard); not the
+   *  investors' lodging deals */
+  fundingTarget() {
+    const pv = this.cur && this.cur.pv;
+    if (this._isLodging || !pv || !pv.valid || pv.affordable !== false) return null;
+    return { tool: this.kind, type: this.type, cost: pv.cost + (pv.landCost || 0) };
+  }
+
   _refreshTip() {
     const tip = this._tip, c = this.cur;
     if (!tip) return;
@@ -238,6 +247,10 @@ export class BuildTool {
       ];
       // land not owned yet, bought with the building (included in the cost above; src/sim/zones.js)
       if (pv.landCost > 0) rows.push(this._row(t('zones.row.land'), fmtMoney(pv.landCost)));
+      if (pv.valid && !pv.affordable && !this._isLodging) {
+        const f = this.game.economy?.funding?.(pv.cost + (pv.landCost || 0));   // "missing 77 k€ · ~6 weeks"
+        if (f) rows.push(el('div', { class: 'bt-desc bt-bad', text: gapText(f) }));
+      }
       this._altRow = this._row(t('building.tip.altitude'), '');
       rows.push(this._altRow);
       if (this._isDeco) {

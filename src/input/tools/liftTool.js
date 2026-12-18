@@ -13,6 +13,7 @@ import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 const STATION_W = { carpet: 3, tbar: 6, chair2: 9, chair4: 11, chair6: 13, gondola: 11 };
 const STATION_L = { carpet: 3, tbar: 4, chair2: 7, chair4: 9, chair6: 10, gondola: 13 };
 import { t, onLangChange } from '../../core/i18n.js';
+import { gapText } from '../../ui/goal.js';
 import { linkStatus } from '../../entities/networkMarkers.js';
 import { createUndoButton } from '../../core/undo.js';
 import { dispM } from '../../world/altitude.js';
@@ -155,6 +156,13 @@ export class LiftTool {
     return el('div', { style: { color: ok ? '#3f9a68' : '#d98a1f', fontSize: '12px', marginTop: '2px', maxWidth: '300px', whiteSpace: 'normal' }, text });
   }
 
+  /** the new lift previewed when the player cannot pay it (src/ui/goal.js FundingCard: gap, loan, "save for this") */
+  fundingTarget() {
+    const r = this.prev?.res;
+    if (this.editId != null || !this.a || !r || !r.valid || r.affordable !== false) return null;
+    return { tool: 'lift', type: this.type, cost: r.cost + (r.landCost || 0) };
+  }
+
   _refreshTip() {
     if (!this.tip) return;
     const def = LIFTS[this.type];
@@ -209,7 +217,10 @@ export class LiftTool {
         rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px', maxWidth: '300px', whiteSpace: 'normal' }, text: r.reason }));
         if (r.errAt) rows.push(el('div', { style: { color: '#7b86a6', fontSize: '12px', marginTop: '2px' }, text: t('lift.tool.problemHere') }));
       }
-      else if (!r.affordable) rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px' }, text: t('lift.reason.cantAfford') }));
+      else if (!r.affordable) {
+        const f = this.editId == null ? g.economy?.funding?.(r.cost + (r.landCost || 0)) : null;   // "missing 77 k€ · ~6 weeks"
+        rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px', maxWidth: '300px', whiteSpace: 'normal' }, text: f ? gapText(f) : t('lift.reason.cantAfford') }));
+      }
     }
     this.tip.replaceChildren(...rows);
   }

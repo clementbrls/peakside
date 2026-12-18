@@ -1234,6 +1234,7 @@ export class LiftSystem {
         }
         ev.emit('toast', { text: text || t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad', tier: 'news', important: true, group: 'sat', focus: { kind: 'lift', id: rt.rec.id } });
         ev.emit('sfx', { name: 'error-light' });
+        ev.emit('problem:new', { kind: 'saturated', key: `saturated:${rt.rec.id}`, id: rt.rec.id });   // src/sim/fastForward.js
       }
     }
   }

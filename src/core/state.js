@@ -104,6 +104,7 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
     terrainEdits: [],
     removedTrees: [],
     loans: [],
+    goal: null,          // pinned savings goal {tool, type, name, cost, base, notified} (economy.setGoal, src/ui/goal.js)
     missions: {},
     stats: {
       today: emptyDayStats(),
