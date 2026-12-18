@@ -9,6 +9,7 @@ import { ReportModal } from './reportModal.js';
 import { Fx } from './fx.js'; // F2 juice (floating money + star card)
 import { ThoughtFeed } from './thoughtFeed.js';
 import { EventCard } from './eventCard.js'; // F4 daily events card
+import { InvestorCard } from './investorCard.js'; // investor offers (src/sim/investors.js)
 import { FinancePanel } from './financePanel.js';
 import { BankPanel } from './bankPanel.js';
 import { StationPanel } from './stationPanel.js';
@@ -48,6 +49,7 @@ export class UISystem {
     this.fx = new Fx(game, this.root); // F2 juice
     this.feed = new ThoughtFeed(game, this.root);
     this.eventCard = new EventCard(game, this.root); // F4 daily events (cleans itself up with the root)
+    this.investorCard = new InvestorCard(game, this.root); // investor offers, stacked under the event card
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
     this.registerPanel('menu', () => this._pauseMenu());
     this.netChip = new NetChip(game, this.root); // multiplayer room chip (hidden in solo)

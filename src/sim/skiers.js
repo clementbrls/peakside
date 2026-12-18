@@ -337,7 +337,8 @@ export class SkierSystem {
     let moodBonus = 0;
     if (lodgeId) {
       const b = st.buildings.find((x) => x.id === lodgeId);
-      moodBonus = (b && BUILDINGS[b.type] && BUILDINGS[b.type].guestMood) || 0;
+      const inv = g.economy?.investors;
+      moodBonus = inv ? inv.guestMood(b) : (b && BUILDINGS[b.type] && BUILDINGS[b.type].guestMood) || 0;
     }
     const a = this.spawn(lodgeId ? { buildingId: lodgeId } : {}, { lodgeId, moodBonus });
     if (a) return a;

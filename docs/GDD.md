@@ -89,7 +89,10 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 | École de ski | 35 k | 450 | 20 | 45 € | débutants +10, réputation | ★1 |
 
 
-**Hébergements : construits par des investisseurs, pas par le joueur.** Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients) apparaissent tout seuls quand la station devient attractive. Ils ne coûtent rien au joueur (ni construction, ni entretien), ne sont pas démolissables (« Propriété d'investisseurs ») et il n'y a plus de bouton Hébergements dans la barre d'outils.
+**Hébergements : proposés par des investisseurs, placés par le joueur** (refonte déc. 2026). Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients). Quand la station devient attractive, un investisseur fait une **offre** : une carte dans la colonne de gauche (sous l'objectif et l'événement), jamais bloquante, avec les clients attendus et 3 semaines pour répondre. Le joueur choisit le **contrat** puis **place** le bâtiment lui-même (outil hébergement, fantôme posé d'avance sur un bon emplacement) à 250 m au plus d'un village :
+- **Clé en main** : gratuit, la station touche la taxe de séjour de ses clients (comme avant) ;
+- **Partenariat** : la station paie une part (chalet 10 k€, hôtel 30 k€, palace 60 k€) et touche en plus 12 € par client de ce bâtiment et par semaine (× WEEK_MONEY), amorti en ~2,3–2,6 saisons.
+**Skis aux pieds** : à 30 m (du bord) d'un départ de remontée ou d'une piste, ses clients ont +3 d'humeur, ce qui fait de l'emplacement un vrai choix. Refuser ou laisser expirer ne coûte rien : une autre offre vient après 3 semaines. Pas d'entretien, pas démolissables (« Propriété d'investisseurs »), pas de bouton Hébergements dans la barre d'outils.
 
 | Type | Conditions | Plafond (par étoiles ★1…★5) |
 |---|---|---|
@@ -97,7 +100,7 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 | Hôtel | ★2 et réputation ≥ 50 | 0 / 1 / 2 / 3 / 4 |
 | Palace | ★4 et réputation ≥ 70 | 0 / 0 / 0 / 1 / 2 |
 
-Règles (`INVESTORS` dans balance.js, évaluées chaque nuit après la réputation) : jamais pendant les 5 premiers jours de la 1re saison, au plus un bâtiment tous les 3 jours, 20 % de chance par nuit si la demande est forte (dernière occupation ≥ 40 % ou aucun hébergement), 6 % sinon. L'emplacement est cherché automatiquement en anneau autour de l'Accueil (26 → 250 m), près d'un nœud du réseau, hors pistes/remontées, terrain assez plat, de préférence près du village et des autres hébergements, porte tournée vers l'Accueil. Une annonce (toast + son) et une ligne du rapport de nuit signalent chaque ouverture ; le panneau Station affiche les lits et la condition du prochain investissement.
+Règles (`INVESTORS` dans balance.js, `src/sim/investors.js`, évaluées chaque nuit après la réputation) : jamais pendant les 5 premières semaines de la 1re saison, au plus un bâtiment placé toutes les 3 semaines, une offre à la fois, 35 % de chance par nuit. Un type n'est proposé que si ses lits se rempliraient au moins à moitié : les clients logés sont plafonnés à 25 % du marché, donc une fois les lits nombreux, les nouveaux resteraient vides et aucun investisseur ne vient (le panneau Station le dit). Une annonce (toast + son), une ligne du rapport de nuit et la carte signalent l'offre ; l'ouverture est fêtée (fanfare, confettis). En multijoueur, accepter / refuser passe par l'hôte (comme les prêts).
 
 Placement libre pour les autres bâtiments, rotation par 15°, terrain aplani automatiquement (différence de hauteur ≤ 5 m sous l'emprise). Un bâtiment est desservi avec la même règle que les pistes et remontées : un point du réseau (gare, départ/arrivée ou bord de piste) à ≤ 30 m du bord du bâtiment, ou l'Accueil à ≤ 110 m. Pendant la pose, une étiquette en direct et le chemin à pied l'indiquent ; un bâtiment non desservi porte l'étiquette « Non relié ». Les hébergements font apparaître leurs clients le matin à côté d'eux.
 Décorations (sapin, banc, lampadaire, bonhomme de neige, igloo, fanions) : bonus d'humeur dans un rayon, cumul plafonné.
@@ -120,7 +123,7 @@ Comportement : Accueil → forfait (humeur selon prix vs prix juste) → locatio
 
 ## 7. Économie
 
-**Recettes** : forfaits (prix réglable 0–120 €), restauration (multiplicateur 0,6–1,8), location, école, **taxe de séjour** (4 € par client et par nuit, ×(1 + 0,1 × étoiles)). Les clients des hébergements d'investisseurs achètent en plus forfaits et repas comme tout skieur ; il n'y a plus de prix des nuitées ni d'entretien d'hébergement.
+**Recettes** : forfaits (prix réglable 0–120 €), restauration (multiplicateur 0,6–1,8), location, école, **taxe de séjour** (4 € par client et par nuit, ×(1 + 0,1 × étoiles)) et part des hébergements en partenariat (12 € par client). Les clients des hébergements d'investisseurs achètent en plus forfaits et repas comme tout skieur ; il n'y a plus de prix des nuitées ni d'entretien d'hébergement.
 **Dépenses** : construction, entretien quotidien des remontées et bâtiments, damage (0,015 €/m² par nuit), neige de culture (0,012 €/m² par nuit d'utilisation), mensualités de prêt, découvert.
 
 **Fréquentation journalière** :

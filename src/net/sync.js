@@ -37,7 +37,7 @@ const LOCAL_ACTIONS = [
   ['economy', ['setTicketPrice']],
 ];
 const HOST_CALLS = [
-  ['economy', ['takeLoan', 'repayLoan']],
+  ['economy', ['takeLoan', 'repayLoan', 'acceptInvestorOffer', 'declineInvestorOffer']],
   ['dailyEvents', ['choose']],
 ];
 const SNAP_EVERY = 1;     // s

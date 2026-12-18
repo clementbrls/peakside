@@ -267,7 +267,8 @@ export class ReportModal {
           el('div', { class: 'sec-title', text: t('panel.report.investments') }),
           el('ul', { class: 'missions-done' }, invs.map((d) => el('li', {}, [
             el('span', { class: 'ck', html: icon('lodging', 16) }),
-            el('span', { class: 'mname', text: t('panel.report.investorLine', { name: d.name || t(`building.name.${d.type}`), beds: d.beds, guests: d.guests }) }),
+            el('span', { class: 'mname', text: d.offer ? t('panel.report.offerLine', { type: t(`building.name.${d.type}`).toLowerCase(), guests: d.guests })
+              : t('panel.report.investorLine', { name: d.name || t(`building.name.${d.type}`), beds: d.beds, guests: d.guests }) }),
           ]))),
         ]));
       }

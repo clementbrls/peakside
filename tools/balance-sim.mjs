@@ -226,7 +226,7 @@ for (const id in PLANS) { let n = 0; for (const it of PLANS[id]) if (it.k === 'l
 function newGame(map, rng) {
   return {
     map, rng, money: map.startMoney, rep: B.REPUTATION.START, stars: 0, bestDay: 0,
-    lifts: [], pistes: [], blds: {}, inv: { chalet: 0, hotel: 0, palace: 0 }, lastInvDay: -999, lastOcc: 0, loans: [], bought: new Set(), built: [],
+    lifts: [], pistes: [], blds: {}, inv: { chalet: 0, hotel: 0, palace: 0 }, partnerBeds: 0, partnerSpend: 0, lastInvDay: -999, lastOcc: 0, lastAttract: 0, lastMarket: 0, loans: [], bought: new Set(), built: [],
     wx: 'sunny', snowLen: 0, price: null, k: 1.0,
     season: 1, day: 1, seasonNet: 0,
     evMode: CUR_EV_MODE, evRng: null, evRecent: [], revHist: [], visHist: [], moodHist: [], evStats: {}, evDays: 0,
@@ -234,22 +234,26 @@ function newGame(map, rng) {
 }
 function addBld(S, t) { S.blds[t] = (S.blds[t] || 0) + 1; }
 function bedsOf(S) { return S.inv.chalet * B.BUILDINGS.chalet.beds + S.inv.hotel * B.BUILDINGS.hotel.beds + S.inv.palace * B.BUILDINGS.palace.beds; }
-// Investors (same rules as src/sim/investors.js): one new lodging at most every MIN_GAP_DAYS, weighted by type, free for the player.
+// Investor offers (same rules as src/sim/investors.js): a type is offered only when its beds would still fill
+// (LODGING.MAX_SHARE caps the guests); the scripted player accepts at once, in partnership when it keeps a reserve.
 function investorsNight(S) {
-  const I = B.INVESTORS, abs = (S.season - 1) * B.TIME.SEASON_WEEKS + S.day;
+  const I = B.INVESTORS, LG = B.LODGING, abs = (S.season - 1) * B.TIME.SEASON_WEEKS + S.day;
   if (abs <= I.GRACE_DAYS || abs - S.lastInvDay < I.MIN_GAP_DAYS) return;
-  const total = S.inv.chalet + S.inv.hotel + S.inv.palace;
+  const occ = Math.min(0.98, LG.OCCUPANCY_BASE + LG.OCCUPANCY_ATTRACT * S.lastAttract), cap = LG.MAX_SHARE * S.lastMarket, beds = bedsOf(S);
+  const fills = (ty) => { const nb = B.BUILDINGS[ty].beds; return Math.min((beds + nb) * occ, cap) - Math.min(beds * occ, cap) >= I.MIN_FILL * nb * occ; };
   const types = Object.keys(I.TYPES).filter((ty) => {
     const r = I.TYPES[ty];
-    return S.stars >= r.stars && S.rep >= r.rep && S.inv[ty] < r.caps[Math.min(S.stars, r.caps.length - 1)];
+    return S.stars >= r.stars && S.rep >= r.rep && S.inv[ty] < r.caps[Math.min(S.stars, r.caps.length - 1)] && fills(ty);
   });
   if (!types.length) return;
-  const high = total === 0 || S.lastOcc >= I.OCC_HIGH;
-  if (S.rng() >= (high ? I.CHANCE : I.CHANCE_LOW)) return;
+  if (S.rng() >= I.CHANCE) return;
   let tot = 0; for (const ty of types) tot += I.TYPES[ty].weight;
   let r = S.rng() * tot, pick = types[types.length - 1];
   for (const ty of types) { r -= I.TYPES[ty].weight; if (r <= 0) { pick = ty; break; } }
-  S.inv[pick]++; S.lastInvDay = abs; S.built.push('(inv)' + pick);
+  S.inv[pick]++; S.lastInvDay = abs;
+  const cost = I.PARTNER_COST[pick] || 0, partner = cost > 0 && S.money - cost >= 30000 + 2 * dailyFixed(S);
+  if (partner) { S.money -= cost; S.partnerSpend += cost; S.partnerBeds += B.BUILDINGS[pick].beds; }
+  S.built.push(`(inv)${pick}${partner ? '+' : ''}`);
 }
 function connected(S) { const c = [0, 0, 0, 0]; for (const p of S.pistes) c[p.d] += p.len; return c; }
 function dailyFixed(S) {
@@ -572,9 +576,11 @@ function simDay(S, plan, st) {
   const ticket = visitors * S.price * WM;
   // lodging income for the resort = tourist tax; the guests' own tickets/extras are already inside `visitors`
   const guests = closed ? 0 : d.lodgingGuests;
-  const lodging = guests * B.LODGING.TOURIST_TAX * (1 + B.LODGING.TAX_PER_STAR * S.stars) * WM;
+  const bedsNow = bedsOf(S);
+  const lodging = guests * B.LODGING.TOURIST_TAX * (1 + B.LODGING.TAX_PER_STAR * S.stars) * WM
+    + (bedsNow > 0 ? guests * (S.partnerBeds / bedsNow) * B.INVESTORS.PARTNER_PER_GUEST * WM : 0);
   const guestRev = lodging + (visitors > 0 ? guests * (S.price * WM + (food + rental + school) / visitors) : 0);
-  S.lastOcc = d.occupancy;
+  S.lastOcc = d.occupancy; S.lastAttract = d.attract; S.lastMarket = d.marketVisitors / Math.max(0.3, d.calendar || 1);
 
   // --- mood & reputation
   const mood = visitors > 0 ? moodModel(S, { ridesPerVisitor, wait, quality, pref, foodServed }) : null;
@@ -741,6 +747,8 @@ function paybackTable(map, runs) {
     const b = B.BUILDINGS[t];
     const guests = b.beds * occ;
     row(t + ' (investor)', 0, guests * (tax + revPerVisitor * 0.5));
+    // partnership: the share alone pays the resort's part back (target 1-3 seasons)
+    row(t + ' (partner share)', B.INVESTORS.PARTNER_COST[t], guests * B.INVESTORS.PARTNER_PER_GUEST * B.TIME.WEEK_MONEY);
   }
 }
 

@@ -135,7 +135,8 @@ export class StationPanel {
     if (inv) {
       const nx = inv.next;
       const txt = nx.kind === 'req' ? t('panel.station.nextInvest', { type: t(`building.name.${nx.type}`).toLowerCase(), stars: nx.stars, rep: nx.rep })
-        : nx.kind === 'cap' ? t('panel.station.investCap') : t('panel.station.investWatching');
+        : nx.kind === 'cap' ? t('panel.station.investCap') : nx.kind === 'offer' ? t('panel.station.investOffer', { type: t(`building.name.${nx.type}`).toLowerCase() })
+          : nx.kind === 'full' ? t('panel.station.investFull') : t('panel.station.investWatching');
       if (this.investNote.textContent !== txt) this.investNote.textContent = txt;
     }
 

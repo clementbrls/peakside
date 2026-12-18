@@ -1,8 +1,10 @@
 // BuildTool: places buildings / lodgings / decorations. Registered 3x by game.js as 'building', 'lodging',
 // 'decoration'; activate({type}). Ghost follows the cursor (green/red), R / Shift+R / Shift+wheel rotate by
 // 15 deg, left click places (stays in the tool), right click / Esc leaves. Tooltip + small options bar.
+// 'lodging' places the investors' pending offer (activate({type, deal})): one building, near a village, then back to
+// select; the ghost starts on a suggested spot (src/sim/investors.js).
 import * as THREE from 'three';
-import { BUILDINGS, DECORATIONS, PATROL } from '../../config/balance.js';
+import { BUILDINGS, DECORATIONS, PATROL, INVESTORS } from '../../config/balance.js';
 import { resortName } from '../../core/resort.js';
 import { liftTopNear } from '../../sim/patrol.js';
 import { t, onLangChange } from '../../core/i18n.js';
@@ -65,11 +67,14 @@ export class BuildTool {
     this._plane = null;
     this._tipKey = '';
     this._client = { x: 0, y: 0 };
+    this._pointer = false;    // the tip follows the cursor: hidden until the pointer moved (lodging starts on a spot)
     this._offs = [];
     this._wheel = (e) => this._onWheel(e);
   }
 
   get _isDeco() { return this.kind === 'decoration'; }
+  get _isLodging() { return this.kind === 'lodging'; }
+  get _inv() { return this.game.economy?.investors || null; }
   get _sys() { return this._isDeco ? this.game.decorations : this.game.buildings; }
   get _def() { return this._isDeco ? DECORATIONS[this.type] : BUILDINGS[this.type]; }
 
@@ -79,9 +84,16 @@ export class BuildTool {
     this._teardown();
     const type = opts.type || null;
     if (!type || !this._def0(type)) { this.game.tools.activate('select'); return; }
+    if (this._isLodging) {
+      const o = this._inv?.offer;
+      if (!o || o.type !== type) { this.game.tools.activate('select'); return; }
+      this.deal = opts.deal === 'partner' ? 'partner' : 'free';
+      this.guests = o.guests || 0;
+    }
     this.type = type;
     this.pending = null;
     this.cur = null;
+    this._pointer = false;
     this._active = true;
     this._buildGhost();
     this._buildTip();
@@ -93,6 +105,12 @@ export class BuildTool {
       g.events.on('money:changed', () => { this._tipKey = ''; this._refreshTip(); }),
       onLangChange(() => { this._buildBar(); this._tipKey = ''; this._refreshTip(); }),
     );
+    if (this._isLodging) {
+      // the offer lapsed or was taken (multiplayer): leave
+      this._offs.push(g.events.on('investor:offer', (e) => { if (!e || !e.offer) g.tools.activate('select'); }));
+      const sp = this._inv?._findSpot(type);
+      if (sp) { this.rot = sp.rot; this._evaluate(sp.x, sp.z); g.cameraCtl?.focus?.(sp.x, sp.z, 260); }
+    }
   }
 
   deactivate() { this._teardown(); }
@@ -176,12 +194,15 @@ export class BuildTool {
   _buildBar() {
     this._bar?.remove();
     this._btnUndo?.dispose?.();
-    this._btnUndo = createUndoButton(this.game);
+    this._btnUndo = this._isLodging ? null : createUndoButton(this.game);
     const def = this._def;
+    const lodge = this._isLodging;
+    const costText = lodge ? (this.deal === 'partner' ? t('investor.deal.partnerCost', { cost: fmtMoney(this._inv?.partnerCost(this.type) || 0) }) : t('investor.deal.free'))
+      : fmtMoney(def.cost);
     const mk = (cls, txt, fn, title) => el('button', { class: `btn ${cls}`, text: txt, title, onclick: (e) => { e.stopPropagation(); fn(); } });
     this._bar = el('div', { class: 'bt-bar' }, [
       el('span', { class: 'bt-name', text: this._nameOf() }),
-      el('span', { class: 'bt-cost', text: fmtMoney(def.cost) }),
+      el('span', { class: 'bt-cost', text: costText }),
       mk('', '↺', () => this._rotate(-1), t('building.opt.rotateLeft')),
       mk('', '↻', () => this._rotate(1), t('building.opt.rotateRight')),
       mk('btn-primary', t('building.opt.place'), () => this._placeAtGhost()),
@@ -198,18 +219,20 @@ export class BuildTool {
   _refreshTip() {
     const tip = this._tip, c = this.cur;
     if (!tip) return;
-    if (!c) { tip.style.display = 'none'; return; }
+    if (!c || !this._pointer) { tip.style.display = 'none'; return; }
     const pv = c.pv, def = this._def, s = this.game.state;
     const link = c.link;
     const liftTop = def.patrollers ? !!liftTopNear(this.game, c.x, c.z) : false;
-    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}|${liftTop}`;
+    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}|${liftTop}|${pv.skiIn}`;
     if (key !== this._tipKey) {
       this._tipKey = key;
       tip.replaceChildren();
       const rows = [
         el('div', { class: 'bt-title', text: this._nameOf() }),
         el('div', { class: 'bt-desc', text: t(this._isDeco ? `deco.desc.${this.type}` : `building.desc.${this.type}`) }),
-        this._row(t('building.tip.cost'), fmtMoney(pv.cost), !pv.affordable),
+        this._isLodging
+          ? this._row(t('investor.tip.deal'), this.deal === 'partner' ? t('investor.deal.partnerCost', { cost: fmtMoney(pv.cost) }) : t('investor.deal.free'), !pv.affordable)
+          : this._row(t('building.tip.cost'), fmtMoney(pv.cost), !pv.affordable),
       ];
       this._altRow = this._row(t('building.tip.altitude'), '');
       rows.push(this._altRow);
@@ -217,6 +240,10 @@ export class BuildTool {
         rows.push(this._row(t('deco.tip.mood'), `+${def.mood}`), this._row(t('deco.tip.radius'), `${dispM(def.radius)} m`));
         if (def.sign) rows.push(this._row(t('panel.sign.name'), resortName(s)));
         if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
+      } else if (this._isLodging) {
+        rows.push(this._row(t('building.tip.beds'), String(def.beds)), this._row(t('investor.tip.guests'), `~${this.guests}`));
+        if (def.guestMood) rows.push(this._row(t('building.tip.mood'), `+${def.guestMood}`));
+        rows.push(el('div', { class: pv.skiIn ? 'bt-link bt-good' : 'bt-desc', text: t(pv.skiIn ? 'investor.tip.skiIn' : 'investor.tip.skiInHow', { mood: INVESTORS.SKI_IN_MOOD }) }));
       } else {
         rows.push(this._row(t('building.tip.upkeep'), `${fmtMoney(def.upkeep)}${t('building.tip.perDay')}`));
         if (def.capacity) rows.push(this._row(t('building.tip.capacity'), String(def.capacity)));
@@ -260,7 +287,7 @@ export class BuildTool {
   }
 
   _evaluate(x, z) {
-    const pv = this._sys.preview(this.type, x, z, this.rot);
+    const pv = this._isLodging && this._inv ? this._inv.placeCheck(this.type, x, z, this.rot, this.deal) : this._sys.preview(this.type, x, z, this.rot);
     // same walking rule as pistes / lifts: live status + would-be footpath (not for decorations or the village)
     let link = null;
     if (!this._isDeco && this.type !== 'home') {
@@ -291,6 +318,12 @@ export class BuildTool {
   }
 
   _place(x, z) {
+    if (this._isLodging) {
+      const g = this.game;
+      const id = g.economy.acceptInvestorOffer(this.deal, x, z, this.rot);
+      if (id != null || g.net?.isGuest) g.tools.activate('select'); // a guest's answer goes to the host
+      return id;
+    }
     const id = this._sys.create(this.type, x, z, this.rot);
     this.pending = null;
     if (id !== null && id !== undefined && this._isDeco) {
@@ -305,7 +338,7 @@ export class BuildTool {
   // ------------------------------------------------------------------ tool interface
   onPointerMove(hit, ev) {
     if (!this._active) return;
-    if (ev) { this._client.x = ev.clientX; this._client.y = ev.clientY; }
+    if (ev) { this._client.x = ev.clientX; this._client.y = ev.clientY; this._pointer = true; }
     this._moveTo(hit);
   }
 
@@ -313,7 +346,7 @@ export class BuildTool {
     if (!this._active) return;
     if (ev && ev.button === 2) { this.game.tools.activate('select'); return; }
     if (!hit) return;
-    if (ev) { this._client.x = ev.clientX; this._client.y = ev.clientY; }
+    if (ev) { this._client.x = ev.clientX; this._client.y = ev.clientY; this._pointer = true; }
     const touch = ev && (ev.pointerType === 'touch' || ev.pointerType === 'pen');
     if (touch) {
       // first tap = position the ghost, second tap on (nearly) the same spot = place

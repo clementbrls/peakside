@@ -324,14 +324,23 @@ export const LODGING = {
   TAX_PER_STAR: 0.1,
 };
 
-// External investors build lodging on their own when the resort is attractive (src/sim/investors.js).
-// Evaluated every night; the player pays nothing and cannot demolish those buildings.
+// Investor offers (src/sim/investors.js, Dec. 2026): when the resort is attractive and guests would still fill new beds,
+// an investor offers a lodging (card, never blocking). The player places it near a village and picks the contract:
+// turnkey (free, tourist tax only) or partnership (pays a share, earns per guest). Not demolishable.
 export const INVESTORS = {
   GRACE_DAYS: 5,           // never during the first weeks of the very first season
-  MIN_GAP_DAYS: 3,         // at most one new building per this many weeks
-  CHANCE: 0.2,             // per night when eligible and demand is high (or no lodging yet)
-  CHANCE_LOW: 0.06,        // per night when eligible but the existing beds are not full
-  OCC_HIGH: 0.4,           // last occupancy considered "high demand"
+  MIN_GAP_DAYS: 3,         // weeks between two placed lodgings
+  CHANCE: 0.35,            // per night when a type is eligible and its beds would fill
+  OFFER_DAYS: 3,           // weeks to place an offer before it lapses
+  COOLDOWN_DAYS: 3,        // weeks before the next offer after one was declined or lapsed (no penalty)
+  MIN_FILL: 0.5,           // offer a type only when its new beds would welcome >= this share of what they could hold
+  PLACE_RADIUS: 250,       // m from a village (its door): lodging stays in the village
+  SKI_IN_RADIUS: 30,       // m from a lift bottom or a piste (edge of the building): "ski-in ski-out"
+  SKI_IN_MOOD: 3,          // + mood of the guests of a ski-in lodging
+  // partnership: the resort pays this share of the building and earns PARTNER_PER_GUEST per guest of it per week
+  // (x WEEK_MONEY like any revenue); ~2-2.5 seasons to pay back at the usual occupancy (GDD: 1-3 seasons)
+  PARTNER_COST: { chalet: 10000, hotel: 30000, palace: 60000 },
+  PARTNER_PER_GUEST: 12,
   // type -> requirements and caps by stars (index = stars 0..5)
   TYPES: {
     chalet: { stars: 1, rep: 40, weight: 3, caps: [0, 2, 3, 4, 5, 6] },

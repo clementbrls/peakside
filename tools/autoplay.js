@@ -80,6 +80,14 @@ export async function autoplay(opts = {}) {
     // 'cap': the cheapest price that still draws the most skiers (demand factor capped at PRICE_FACTOR_MAX)
     else if (o.price === 'cap') g.economy.setTicketPrice(Math.round(g.economy.fairTicketPrice() * Math.pow(DEMAND.PRICE_FACTOR_MAX, -1 / DEMAND.PRICE_ELASTICITY)));
     const done = [];
+    // investor offer: placed on the suggested spot; partnership when it leaves the reserve, else turnkey
+    const inv = g.economy.investors, offer = inv && inv.offer;
+    if (offer) {
+      const sp = inv._findSpot(offer.type);
+      const deal = inv.partnerCost(offer.type) <= money() - reserve() - 30000 ? 'partner' : 'free';
+      if (sp && g.economy.acceptInvestorOffer(deal, sp.x, sp.z, sp.rot) != null) done.push(`${offer.type} (${deal})`);
+      else if (!sp) g.economy.declineInvestorOffer();
+    }
     const tried = new Set();   // missions already acted on this week (their check may need the night)
     let wanting = null;
     // ---- build phase (several actions per week)

@@ -51,7 +51,7 @@ export class EconomySystem {
     this._seasonSeen = -1;
     this._offs = [];
     this._rng05 = () => 0.5;
-    this.investors = new Investors(game); // builds lodging when the resort is attractive (night)
+    this.investors = new Investors(game); // offers lodging when the resort is attractive (night)
   }
 
   init() {
@@ -288,11 +288,13 @@ export class EconomySystem {
     const today = s.stats.today;
     const rev = today.revenue, exp = today.expenses;
 
-    // --- tourist tax: the only direct lodging income (lodging is built and run by investors)
+    // --- lodging income: the tourist tax of every guest, + the resort's share of its partnership lodging
     let d = this._demand;
     if (!d || this._demandKey !== s.time.season + ':' + s.time.day) d = computeDemand(this._demandInput(), balance, g.map, this._rng05);
     const tax = (d.lodgingGuests || 0) * LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (s.stars || 0));
     if (tax > 0) this.earn(Math.round(tax), 'lodging');
+    const share = this.investors ? this.investors.partnerIncome(d.lodgingGuests || 0) : 0;
+    if (share > 0) this.earn(Math.round(share), 'lodging');
 
     // --- upkeep
     let lifts = 0;
@@ -364,7 +366,7 @@ export class EconomySystem {
       s.reputation = Math.round(s.reputation * 100) / 100;
     }
 
-    // --- investors: may open a new lodging tonight (needs the fresh reputation)
+    // --- investors: may make an offer tonight (needs the fresh reputation)
     let investments = [];
     if (this.investors && typeof this.investors.evaluate === 'function') investments = this.investors.evaluate() || [];
 
@@ -480,6 +482,12 @@ export class EconomySystem {
 
   /** Can a loan of `amount` be taken now? */
   canBorrow(amount) { return amount > 0 && this.totalDebt() + amount <= this.maxDebt() + 0.5; }
+
+  /** accepts the investors' pending offer: places it (host call in multiplayer). @returns {number|null} building id */
+  acceptInvestorOffer(deal, x, z, rot) { return this.investors ? this.investors.accept(deal, x, z, rot) : null; }
+
+  /** declines the investors' pending offer (host call in multiplayer) */
+  declineInvestorOffer() { return this.investors ? this.investors.decline() : false; }
 
   /**
    * Takes a loan: cash in now, `principal x 1.10` repaid over 45 nights.

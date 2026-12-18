@@ -97,7 +97,7 @@ function migrateWeeks(s) {
   t.weeks = true;
   t.day = Math.max(1, Math.min(TIME.SEASON_WEEKS, Math.ceil(((t.day | 0) || 1) * TIME.SEASON_WEEKS / 30)));
   if (s.events) { s.events.recent = []; s.events.next = null; }
-  if (s.investors && typeof s.investors === 'object') s.investors.lastDay = -999;
+  if (s.investors && typeof s.investors === 'object') { s.investors.lastDay = -999; s.investors.offer = null; s.investors.cooldownUntil = -999; }
 }
 
 /**

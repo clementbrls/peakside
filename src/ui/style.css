@@ -850,6 +850,13 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .ev-mini:empty { display: none; }
 .ev-mini.ok { color: var(--good); }
 @media (prefers-reduced-motion: reduce) { .ev-card { animation: none; } }
+/* investor offer card (src/ui/investorCard.js): two contract buttons */
+.inv-card { z-index: 16; }
+.inv-deals { display: flex; flex-direction: column; gap: 6px; }
+.inv-deal { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; text-align: left; font-size: 13.5px; }
+.inv-deal span { font-size: 12px; font-weight: 700; opacity: .85; }
+.inv-deal[disabled] { opacity: .5; cursor: not-allowed; }
+.inv-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* ---- lift model (info panel lift view, report) */
 .lv-role { margin: 4px 0 8px; padding: 8px 10px; border-radius: 12px; background: rgba(108, 140, 255, .08); display: flex; flex-direction: column; gap: 6px; }

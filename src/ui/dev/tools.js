@@ -596,26 +596,18 @@ export class DevTools {
   }
 
   /**
-   * An investor builds a lodging now: same code path as the nightly evaluation (spot search, buildings.create with
-   * {investor:true}, announcement) without the dice / grace / gap rules. type = 'chalet'|'hotel'|'palace'|null (any eligible)
+   * An investor offers a lodging now (card), without the dice / grace / gap / demand rules.
+   * type = 'chalet'|'hotel'|'palace'|null (any eligible)
    */
   investor(type) {
     const g = this.game, inv = g.economy?.investors;
     if (!inv) return null;
     const types = type ? [type] : inv.eligibleTypes();
     if (!types.length) return { error: 'noType' };
-    const rng = this.game.rng;
-    const counts = inv._lodgingCounts();
-    for (const ty of types) {
-      if (!INVESTORS.TYPES[ty] || !BUILDINGS[ty]) continue;
-      const spot = inv._findSpot(ty, rng);
-      if (!spot) continue;
-      const id = g.buildings.create(ty, spot.x, spot.z, spot.rot, { investor: true });
-      if (id == null) continue;
-      (this.s.investors || (this.s.investors = { lastDay: -999 })).lastDay = (this.s.time.season - 1) * TIME.SEASON_WEEKS + this.s.time.day;
-      return inv._announce(id, ty, counts, g.economy._demand);
-    }
-    return { error: 'noSpot' };
+    const ty = types.find((x) => INVESTORS.TYPES[x] && BUILDINGS[x]);
+    if (!ty) return { error: 'noType' };
+    const o = inv.makeOffer(ty);
+    return o ? { name: t(`building.name.${ty}`), beds: BUILDINGS[ty].beds, offer: o } : { error: 'noType' };
   }
 
   investorStatus() {

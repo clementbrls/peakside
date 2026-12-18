@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
@@ -607,6 +607,7 @@ function buildingView(g, id) {
   const kAlt = kv(t('building.tip.altitude'));
   kAlt.set(g.terrain ? fmtAlt(g.terrain.heightAt(b.x, b.z)) : '—');
   const kBeds = kv(t('panel.building.beds')), kNight = kv(t('panel.building.lastNight')), kNightRev = kv(t('panel.building.nightRevenue'));
+  const kDeal = kv(t('investor.tip.deal')), kSkiIn = kv(t('investor.info.skiIn'));
   const occBar = bar({ className: 'occ' });
   // ski patrol buildings: patrol post (patrollers, missions) / care (main patrol station, welcome center)
   const patrolPost = !!def.patrollers, care = !!def.careBeds;
@@ -640,7 +641,7 @@ function buildingView(g, id) {
     liftTopNote,
     care ? kvs([kBedsUsed, kQueue, kHealed]) : null,
     care ? careBar.root : null,
-    patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs([kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
+    patrolPost || b.type === 'patrolCenter' ? null : lodging ? kvs(investor ? [kDeal, kSkiIn, kBeds, kNight, kNightRev] : [kBeds, kNight, kNightRev]) : kvs([kVisits, kRev, kOcc]),
     lodging || patrolPost || b.type === 'patrolCenter' ? null : occBar.root,
     kvs(investor ? [kAlt] : [kAlt, kUp]),
     isHome || investor ? null : el('div', { class: 'sw-list' }, sOpen.root),
@@ -688,8 +689,13 @@ function buildingView(g, id) {
         const occ = g.economy?._demand?.occupancy;
         kBeds.set(String(def.beds));
         kNight.set(typeof occ === 'number' ? fmtPct(occ) : '—');
-        const tax = LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (g.state.stars || 0)) * TIME.WEEK_MONEY;
+        const partner = b.deal === 'partner';
+        const tax = LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (g.state.stars || 0)) * TIME.WEEK_MONEY
+          + (partner ? INVESTORS.PARTNER_PER_GUEST * TIME.WEEK_MONEY : 0);
         kNightRev.set(typeof occ === 'number' ? fmtMoney(Math.round(def.beds * occ * tax)) : '—');
+        kDeal.set(t(partner ? 'investor.deal.partnerShort' : 'investor.deal.freeTitle'));
+        const ski = !!g.economy?.investors?.isSkiIn?.(b);
+        kSkiIn.set(ski ? t('investor.info.skiInYes', { mood: INVESTORS.SKI_IN_MOOD }) : t('investor.info.skiInNo'));
       }
       const connected = g.graph?.isConnected?.('building', id);
       let key = 'open', cls = 'good';

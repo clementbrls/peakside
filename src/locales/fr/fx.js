@@ -5,7 +5,7 @@ export default {
   'fx.unlock.title': 'Station {stars} !',
   'fx.unlock.sub': 'Votre station gagne une étoile.',
   'fx.unlock.new': 'Nouveau !',
-  'fx.unlock.investor': 'construit par les investisseurs',
+  'fx.unlock.investor': 'proposé par les investisseurs',
   'fx.unlock.nothing': 'Plus de visiteurs, plus de renommée : continuez comme ça !',
   'fx.unlock.ok': 'Super !',
   'fx.night.title': 'Fin de la semaine {week}',

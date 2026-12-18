@@ -676,7 +676,7 @@ function investorsSection(c) {
       const r = tools.investor(sel.value || null);
       if (!r) say(T('inv.fail'));
       else if (r.error) say(T(`inv.err.${r.error}`));
-      else say(T('inv.built', { name: r.name, beds: r.beds }));
+      else say(T('inv.offered', { name: r.name, beds: r.beds }));
     })),
     note(T('inv.note')),
     kBeds.root, kElig.root, kNext.root,
@@ -689,7 +689,7 @@ function investorsSection(c) {
       kBeds.set(`${st.status.beds} (${st.status.buildings})`);
       kElig.set(st.eligible.map((id) => t(`ui.item.${id}`)).join(', ') || '-');
       const nx = st.status.next;
-      kNext.set(nx.kind === 'req' ? `${t(`ui.item.${nx.type}`)}: ${nx.stars}★ / ${nx.rep} %` : nx.kind === 'cap' ? T('inv.cap') : T('inv.watching'));
+      kNext.set(nx.kind === 'req' ? `${t(`ui.item.${nx.type}`)}: ${nx.stars}★ / ${nx.rep} %` : nx.kind === 'cap' ? T('inv.cap') : nx.kind === 'offer' ? T('inv.offer') : nx.kind === 'full' ? T('inv.full') : T('inv.watching'));
     },
   };
 }
