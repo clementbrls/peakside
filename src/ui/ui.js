@@ -15,6 +15,7 @@ import { FinancePanel } from './financePanel.js';
 import { BankPanel } from './bankPanel.js';
 import { StationPanel } from './stationPanel.js';
 import { ObjectiveCard } from './objectiveCard.js'; // F1 objective card + "Montre-moi" hints
+import { Milestones } from './milestones.js'; // fanfare when the resort crosses a hidden threshold (renown, lift fleet)
 import { openSettings } from './settingsPanel.js';
 import { isDevEnabled, setDevEnabled, isDevHotkey } from './devMode.js'; // developer mode flag (the panel itself is loaded on demand)
 import { openModal, confirmModal, modalCount, closeAllModals } from './kit.js';
@@ -52,6 +53,7 @@ export class UISystem {
     this.feed = new ThoughtFeed(game, this.root);
     this.eventCard = new EventCard(game, this.root); // F4 daily events (cleans itself up with the root)
     this.investorCard = new InvestorCard(game, this.root); // investor offers, stacked under the event card
+    this.milestones = new Milestones(game);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
     this.registerPanel('menu', () => this._pauseMenu());
     this.netChip = new NetChip(game, this.root); // multiplayer room chip (hidden in solo)
@@ -251,6 +253,7 @@ export class UISystem {
   dispose() {
     window.removeEventListener('keydown', this._onKey, true);
     this.netChip?.dispose();
+    this.milestones?.dispose();
     this._unmountDev();
     this._offAuto?.();
     for (const off of this._offs || []) off();

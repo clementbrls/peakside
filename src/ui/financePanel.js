@@ -1,7 +1,8 @@
 // Finances dock panel: prices (ticket with "fair price" hint, food, lodging), today's running
 // figures, 30-day charts and the nightly upkeep summary.
 import { el, fmtMoney, fmtNumber } from './dom.js';
-import { kv, seg, slider, toggle, section, fmtSigned } from './kit.js';
+import { kv, seg, slider, toggle, section, fmtSigned, progressRow } from './kit.js';
+import { fleetState } from './demandView.js';
 import { createChart } from './chart.js';
 import { t } from '../core/i18n.js';
 import * as balance from '../config/balance.js';
@@ -88,7 +89,11 @@ export class FinancePanel {
     // ---- upkeep
     this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
     this.kUpTotal = kv(t('panel.fin.up.total'), { className: 'strong' });
-    body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') })]));
+    // lift fleet economies of scale (LIFT_FLEET.FREE_UPTO): progress towards the threshold, then the saving per lift
+    this.pFleet = progressRow(t('insight.fleet.title'));
+    this.fleetHint = el('div', { class: 'hint' });
+    this.fleetBox = el('div', { class: 'th-row' }, [this.pFleet.root, this.fleetHint]);
+    body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') }), this.fleetBox]));
 
     this._refreshPrices();
     this._chart(true);
@@ -178,6 +183,16 @@ export class FinancePanel {
       row.set(fmtMoney(vals[k]));
     }
     this.kUpTotal.set(fmtMoney(total));
+
+    // economies of scale: shown from half the threshold on (a handful of lifts does not need it)
+    const fl = fleetState(g);
+    this.fleetBox.hidden = fl.n < Math.ceil(fl.from / 2);
+    if (!this.fleetBox.hidden) {
+      this.pFleet.set(fl.on ? t('insight.fleet.on', { n: fl.n, pct: Math.round((1 - fl.factor) * 100) }) : t('insight.fleet.todo', { n: fl.n, from: fl.from }),
+        fl.on ? 1 : fl.n / fl.from, fl.on ? '#7cc9a0' : '#7fa3ff');
+      const h = t('insight.fleet.hint', { from: fl.from });
+      if (this.fleetHint.textContent !== h) this.fleetHint.textContent = h;
+    }
   }
 
   _chart(force) {

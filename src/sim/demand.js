@@ -77,6 +77,24 @@ export function sizeFactor(totalLen, map, balance, k = balance.DEMAND.SIZE_K) {
   return Math.min(D.SIZE_MAX || 2, 1 + k * Math.log(totalLen / ref));
 }
 
+/**
+ * Offer of each skier level (0..1, same saturation as computeOffer, which is their LEVEL_MIX-weighted sum).
+ * Display only (the "demand by level" gauges): 1 - offer = how much that level still lacks.
+ * @param {number[]} connected meters of connected pistes [green, blue, red, black]
+ * @returns {number[]} [beginner, intermediate, advanced, expert]
+ */
+export function levelOffers(connected, map, balance) {
+  const mix = balance.DEMAND.OFFER_MIX;
+  const ref = map.refLen > 0 ? map.refLen : 1000;
+  const out = [];
+  for (let l = 0; l < mix.length; l++) {
+    let len = 0;
+    for (let d = 0; d < 4; d++) len += (connected[d] || 0) * mix[l][d];
+    out.push(1 - Math.exp(-len / ref));
+  }
+  return out;
+}
+
 export function computeOffer(connected, map, balance) {
   const mix = balance.DEMAND.OFFER_MIX;
   const share = balance.LEVEL_MIX;

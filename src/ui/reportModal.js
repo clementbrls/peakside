@@ -3,7 +3,7 @@
 // game.simulation.startNextDay() / startNextSeason().
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { openModal, bar, faceSvg, moodColor, feedbackText, WEATHER_ICON, modalCount, fmtWeekDates } from './kit.js';
+import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates } from './kit.js';
 import { createChart } from './chart.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
@@ -77,6 +77,7 @@ export class ReportModal {
         el('span', { class: 'nc-st' }, [el('span', { html: icon('users', 18) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('fx.night.visitors') })]),
         el('span', { class: 'nc-st', style: { color: moodColor(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
       ]),
+      ...this._cardFeedback(r, () => card),
       el('div', { class: 'nc-btns' }, [
         el('button', { class: 'btn', type: 'button', text: t('fx.night.detail'), onclick: () => this._cardDetail(r) }),
         el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
@@ -86,7 +87,7 @@ export class ReportModal {
     root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') card.hover = true; });
     root.addEventListener('pointerleave', () => { card.hover = false; });
     card.timer = setInterval(() => {
-      if (card.hover || modalCount() > 0 || document.hidden) return;
+      if (card.hover || card.stay || modalCount() > 0 || document.hidden) return;
       card.left -= 0.1;
       if (card.left <= 0) { this._cardDone(); return; }
       prog.setAttribute('stroke-dashoffset', (C * (1 - card.left / T)).toFixed(2));
@@ -95,6 +96,45 @@ export class ReportModal {
     }, 100);
     this.card = card;
     this.parent.append(root);
+  }
+
+  /** the short report's two feedback lines: top complaint (with "Montre-moi" when it has a place) and top compliment */
+  _cardFeedback(r, getCard) {
+    const g = this.game, out = [];
+    const txt = (e, kind) => (e.text && e.text !== e.key ? e.text : feedbackText(g, kind, e.key));
+    const bad = (r.complaintsTop3 || []).find((c) => c && c.count > 0);
+    const good = (r.complimentsTop3 || []).find((c) => c && c.count > 0);
+    if (bad) {
+      const place = feedbackPlace(g, { key: bad.key });
+      out.push(el('div', { class: 'nc-fb bad', title: t('insight.report.complaint') }, [
+        el('span', { text: txt(bad, 'complaint') }),
+        // the card waits for "Continuer" once the player went to look
+        place ? el('button', { class: 'btn', type: 'button', text: t('tutorial.showMe'), onclick: () => { const c = getCard(); if (c) this._holdCard(c); showPlace(g, place); } }) : null,
+      ]));
+    }
+    if (good) out.push(el('div', { class: 'nc-fb good', title: t('insight.report.compliment') }, [el('span', { text: txt(good, 'compliment') })]));
+    return out;
+  }
+
+  /**
+   * "Montre-moi" in the full night report: closes it, flies to the place and puts the short night card back (held,
+   * no countdown) so that the next week still starts from its "Continuer" once the player has looked.
+   */
+  _showFrom(m, r, place) {
+    const seasonPending = this.queue.some((q) => q.type === 'season');
+    m.close();
+    if (!seasonPending && this.game.state.time.phase === 'night' && !this.current) {
+      this._showNightCard(r);
+      if (this.card) this._holdCard(this.card);
+    }
+    showPlace(this.game, place);
+  }
+
+  /** the player went to look at a place: the card waits for "Continuer" (no countdown) on the left, out of the
+   *  way of the info panel that opened on the right */
+  _holdCard(c) {
+    c.stay = true;
+    c.root.classList.add('aside');
   }
 
   _dismissCard() {
@@ -211,9 +251,9 @@ export class ReportModal {
       // ---- one or two things to fix (advice first, else top complaint), one positive line
       const tips = (g.simulation && g.simulation.nightAdvice) || [];
       const fixes = [];
-      for (const x of tips) if (x.kind !== 'good' && fixes.length < 2) fixes.push({ kind: x.kind, text: adviceText(x) });
+      for (const x of tips) if (x.kind !== 'good' && fixes.length < 2) fixes.push({ kind: x.kind, text: adviceText(x), place: feedbackPlace(g, { name: x.params?.name }) });
       if (!fixes.length) {
-        for (const e of (r.complaintsTop3 || []).filter((c) => c && c.count > 0).slice(0, 2)) fixes.push({ kind: 'warn', text: e.text && e.text !== e.key ? e.text : feedbackText(g, 'complaint', e.key) });
+        for (const e of (r.complaintsTop3 || []).filter((c) => c && c.count > 0).slice(0, 2)) fixes.push({ kind: 'warn', text: e.text && e.text !== e.key ? e.text : feedbackText(g, 'complaint', e.key), place: feedbackPlace(g, { key: e.key }) });
       }
       const goodTip = tips.find((x) => x.kind === 'good');
       const topComp = (r.complimentsTop3 || []).find((c) => c && c.count > 0);
@@ -221,7 +261,8 @@ export class ReportModal {
       const fixBox = el('div', { class: 'sec rp-fix' }, [
         el('div', { class: 'sec-title', text: t('ui.report.fix') }),
         fixes.length
-          ? el('ul', { class: 'advice-list' }, fixes.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: '!' }), el('span', { text: x.text })])))
+          ? el('ul', { class: 'advice-list' }, fixes.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: '!' }), el('span', { text: x.text }),
+            x.place ? el('button', { class: 'btn ad-show', type: 'button', text: t('tutorial.showMe'), onclick: () => this._showFrom(m, r, x.place) }) : null])))
           : el('div', { class: 'advice-item good' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: t('ui.report.fixNone') })]),
       ]);
       const nodes = [hero, stats];

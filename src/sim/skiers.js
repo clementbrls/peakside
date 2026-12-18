@@ -46,6 +46,18 @@ const PALETTE = [
   '#ff6b6b', '#ff9248', '#ffd23f', '#6fdc6f', '#2ec4b6', '#4cc9f0', '#5b86ff', '#a46bff', '#ff6fb5', '#ff7f6e',
   '#b8e336', '#00c2a8', '#ff4d8d', '#35a7ff', '#f7b32b', '#8ac926', '#e8505b', '#7a6bff', '#ff9ec4', '#3dd6a3',
 ].map((h) => new THREE.Color(h));
+// 'mood' overlay: jacket colour by mood (0..100), red <= 30 -> yellow 55 -> green >= 80 (ui/toolbar.js legend);
+// most skiers sit between 60 and 85, so the scale is spread there to show who is a bit less happy. Drawn x MOOD_SCALE.
+export const MOOD_STOPS = [[30, '#e8453c'], [55, '#f2c14e'], [80, '#3fbf6f']];
+const MOOD_LUT = Array.from({ length: 101 }, (_, m) => {
+  const S = MOOD_STOPS;
+  if (m <= S[0][0]) return new THREE.Color(S[0][1]);
+  for (let i = 1; i < S.length; i++) {
+    if (m <= S[i][0]) return new THREE.Color(S[i - 1][1]).lerp(new THREE.Color(S[i][1]), (m - S[i - 1][0]) / (S[i][0] - S[i - 1][0]));
+  }
+  return new THREE.Color(S[S.length - 1][1]);
+});
+const MOOD_SCALE = 1.6;
 const BUBBLE_MAX = 64;
 
 // ---- F2 juice: emote bubbles (atlas cells, see _initBubbles) -------------------------------------------------------
@@ -2168,15 +2180,18 @@ export class SkierSystem {
     const am = A.instanceMatrix.array, ac = A.instanceColor.array;
     const bm = B.instanceMatrix.array, bc = B.instanceColor.array;
     let nA = 0, nB = 0;
+    // 'mood' map overlay (toolbar "Humeur"): jackets take the mood colour, skiers drawn a bit bigger to be seen from afar
+    const moodOv = this.game.terrain?.overlay === 'mood';
+    const big = moodOv ? MOOD_SCALE : 1;
     for (const a of this.agents) {
       if (!a.active || !a.vis) continue;
       _e.set(a.pitch, a.yaw, a.roll, 'YXZ');
       _q.setFromEuler(_e);
-      const sc = SCALE * a.sz;
+      const sc = SCALE * a.sz * big;
       _p.set(a.x, a.y, a.z);
       _s.set(sc, sc * (a.state === ST_SKI ? 0.93 : 1), sc);
       _m.compose(_p, _q, _s);
-      const col = PALETTE[a.color];
+      const col = moodOv ? MOOD_LUT[Math.max(0, Math.min(100, Math.round(a.mood) || 0))] : PALETTE[a.color];
       if (a.sit) {
         _m.toArray(bm, nB * 16);
         bc[nB * 3] = col.r; bc[nB * 3 + 1] = col.g; bc[nB * 3 + 2] = col.b;

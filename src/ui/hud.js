@@ -7,6 +7,7 @@ import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
 import { FastForward } from '../sim/fastForward.js';
 import { uiPx } from './uiScale.js';
+import { levelGauge, levelNeeds } from './demandView.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
@@ -91,7 +92,10 @@ export class Hud {
 
     this.visitors = mk('chip-visitors', 'users');
     this.visVal = el('span', { class: 'val' });
-    this.visitors.append(this.visVal);
+    // demand by skier level (SimCity-like gauges): what each level still lacks (src/ui/demandView.js)
+    this.visGauge = levelGauge();
+    this._gaugeAcc = 99;
+    this.visitors.append(this.visVal, this.visGauge.root);
 
     this.rep = el('div', { class: 'chip chip-rep' });
     this.starsEl = el('span', { class: 'stars' });
@@ -147,7 +151,7 @@ export class Hud {
 
   _refreshStatic() {
     this.money.title = t('ui.hud.moneyBank');
-    this.visitors.title = t('ui.hud.visitorsOpen');
+    this.visitors.title = `${t('ui.hud.visitorsOpen')}\n${t('insight.hud.gauge')}`;
     this.rep.title = t('ui.hud.reputationOpen');
     this.speedBtns.forEach((b, i) => {
       const keys = i === 0 ? `${t('input.key.space')} / ${t('input.key.shift')}+1` : `${t('input.key.shift')}+${i + 1}`;
@@ -193,6 +197,7 @@ export class Hud {
   update(dt) {
     this._countUp(dt);
     this._acc += dt;
+    this._gaugeAcc += dt;
     if (this._acc < 0.2) return;
     this._acc = 0;
     this.refresh();
@@ -240,6 +245,7 @@ export class Hud {
 
     const present = g.skiers?.presentCount?.() ?? 0;
     this._set('vis', this.visVal, `${fmtNumber(present)} / ${fmtNumber(s.stats.today.visitors)}`);
+    if (this._gaugeAcc >= 1) { this._gaugeAcc = 0; this.visGauge.set(levelNeeds(g)); }
 
     const stars = s.stars | 0;
     this._set('stars', this.starsEl, [0, 1, 2, 3, 4].map((i) => starIcon(i < stars, 15)).join(''), true);
