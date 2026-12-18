@@ -1114,6 +1114,7 @@ html { -webkit-tap-highlight-color: transparent; }
   /* objective card (left) and the skier feed (right) under the HUD; toasts above them */
   .th-feed { top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); }
   .left-stack { left: calc(6px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); max-height: calc(100% - var(--hud-h, 44px) - 92px); }
+  .game-ui:has(.th-feed:not(.th-collapsed)) .left-stack { display: none; } /* phones: the open feed and the cards never share the screen */
   .obj-card { min-width: 0; max-height: calc(100% - var(--hud-h, 44px) - 92px); overflow-y: auto; scrollbar-width: thin; }
   .th-feed { right: calc(6px + env(safe-area-inset-right)); z-index: 24; }
   .th-feed.th-collapsed { width: auto; padding: 2px; border-radius: 14px; }
@@ -1135,8 +1136,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .chip .clock-date { display: none; }
   .clock-season { height: 6px; }
   .clock-season > .season-now { height: 8px; }
-  .obj-card { width: calc(calc(100vw / var(--ui-zoom, 1)) - 70px); max-width: 420px; }
-  .obj-card.collapsed { width: auto; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 70px); }
+  .obj-card { width: calc(calc(100vw / var(--ui-zoom, 1)) - 104px); max-width: 420px; }
+  .obj-card.collapsed { width: auto; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 104px); }
   .th-feed.th-shift { right: calc(6px + env(safe-area-inset-right)); }
   .legend-card { left: calc(6px + env(safe-area-inset-left)); width: auto; }
 }
@@ -1204,7 +1205,7 @@ html { -webkit-tap-highlight-color: transparent; }
 .legend-top .btn { flex: none; padding: 2px 8px; font-size: 12px; border-radius: 9px; }
 .legend-top[hidden] { display: none; }
 .night-card.aside { right: auto; left: 12px; }
-.game-ui:has(.legend-card) .night-card:not(.aside) { right: 282px; }
+.game-ui:has(.legend-card) .night-card:not(.aside) { right: 296px; }
 .night-card.aside .nc-ringbox { opacity: .45; }
 /* phone: the info sheet takes the bottom of the screen, so the held card shrinks to its title and buttons, up top */
 @media (max-width: 760px) {

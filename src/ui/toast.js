@@ -131,15 +131,20 @@ export class Toasts {
     if (!isCompact()) { this.root.style.removeProperty('--toast-top'); return; }
     const par = this.root.parentElement;
     if (!par) return;
-    const top = par.getBoundingClientRect().top;
-    let b = 0;
-    for (const sel of ['.left-stack', '.th-feed']) {
-      const n = par.querySelector(sel);
-      if (n && n.offsetParent !== null) b = Math.max(b, n.getBoundingClientRect().bottom);
-    }
+    const rect = par.getBoundingClientRect();
+    const measure = () => {
+      let b = 0;
+      for (const sel of ['.left-stack', '.th-feed']) {
+        const n = par.querySelector(sel);
+        if (n && n.offsetParent !== null) b = Math.max(b, n.getBoundingClientRect().bottom);
+      }
+      return b;
+    };
+    const max = rect.top + rect.height * 0.45;
+    let b = measure();
+    if (b > max) { this.game.events.emit('ui:needRoom'); b = measure(); } // the big cards fold: the toast must not sit on them
     if (!b) { this.root.style.removeProperty('--toast-top'); return; }
-    const max = par.getBoundingClientRect().height * 0.45;
-    this.root.style.setProperty('--toast-top', `${Math.min(uiPx(b - top) + 6, uiPx(max))}px`);
+    this.root.style.setProperty('--toast-top', `${uiPx(Math.min(b, max + rect.height * 0.2) - rect.top) + 6}px`);
   }
 
   _bump(node) {

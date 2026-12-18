@@ -78,6 +78,7 @@ export class ObjectiveCard {
         if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); }
       } else if (this._autoFolded) { this._autoFolded = false; this._setCollapsed(false, false); }
     }));
+    this._offs.push(g.events.on('ui:needRoom', () => { if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); } })); // a toast needs the room
     // phones: the objective card and the feed never are open together (they would overlap)
     this._offs.push(g.events.on('ui:feedOpened', () => { if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); } }));
     this._texts();

@@ -40,9 +40,12 @@ export class ThoughtFeed {
       game.events.on('select', (p) => this.root.classList.toggle('th-shift', !!p)),
       game.events.on('game:loaded', () => { this.ev.length = 0; this._dirty = true; this._sig = ''; }),
       game.events.on('journal:changed', () => this._journalChanged()),
+      game.events.on('ui:needRoom', () => { if (isCompact() && !this.collapsed) { this.collapsed = true; this._applyCollapsed(); } }),
       game.events.on('ui:objOpened', () => { if (isCompact() && !this.collapsed) { this.collapsed = true; this._applyCollapsed(); } }), // phones: not open together with the objective card
       onLangChange(() => { this._staticText(); this._sig = ''; this._dirty = true; if (this.mode === 'journal') this._renderJournal(); }),
     ];
+    // phones: a feed left open (saved choice) and the objective card would overlap
+    if (isCompact() && !this.collapsed) setTimeout(() => this.game.events.emit('ui:feedOpened'), 0);
     this._timer = setInterval(() => this._tick(), TICK_MS);
     this._tick();
     this._journalChanged();

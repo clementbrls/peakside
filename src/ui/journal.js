@@ -20,7 +20,7 @@ export class Journal {
       this.entries.unshift({ text, kind: kind || 'info', focus: focus || null, season: tm.season, week: tm.day, minutes: tm.minutes, n: 1 });
       if (this.entries.length > MAX) this.entries.length = MAX;
     }
-    this.unread++;
+    this.unread = Math.min(MAX, this.unread + 1);
     this._emit();
   }
 
