@@ -6,6 +6,7 @@ export default {
   'lift.type.chair4': 'Télésiège débrayable 4 places',
   'lift.type.chair6': 'Télésiège débrayable 6 places',
   'lift.type.gondola': 'Télécabine',
+  'lift.valleyToast': '{piste} est fermée faute de neige : les skieurs redescendent par {lift}.',
   // préfixes de nom (nom généré = « {type} {suffixe} »)
   'lift.prefix.carpet': 'Tapis',
   'lift.prefix.tbar': 'Téléski',

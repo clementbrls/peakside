@@ -41,7 +41,7 @@ export default {
   'panel.station.snowVal': '{village} cm in the village · {summit} cm at the summit',
 
   'panel.lift.length': 'Length', 'panel.lift.rise': 'Rise', 'panel.lift.throughput': 'Throughput',
-  'panel.lift.queue': 'Queue', 'panel.lift.wait': 'Estimated wait', 'panel.lift.rides': 'Rides this week',
+  'panel.lift.queue': 'Queue', 'panel.lift.wait': 'Estimated wait', 'panel.lift.rides': 'Rides this week', 'panel.lift.ridesDown': 'Rides down this week',
   'panel.lift.avgWait': 'Average wait', 'panel.lift.upkeep': 'Upkeep', 'panel.lift.open': 'Lift open',
   'panel.lift.refund': '50% refund',
 
@@ -182,6 +182,7 @@ export default {
   'panel.advice.badSnow': 'Poor snow on {name}: keep grooming on and wait for fresh snow.',
   'panel.advice.badSnowMaking': 'Poor snow on {name}: switch on snowmaking in its panel.',
   'panel.advice.badSnowGroom': 'Poor snow: switch grooming on for {name}.',
+  'panel.advice.pisteDryDown': '{name} is closed for lack of snow, but skiers ride {lift} down instead ({n} this week): no problem. Snowmaking would reopen it.',
   'panel.advice.pisteDry': '{name} is closed for lack of snow: switch on snowmaking in its panel or wait for a snowfall.',
   'panel.advice.pisteDryMaking': '{name} lacks snow despite the snow guns: wait for cold weather or a snowfall.',
   'panel.advice.snowLowBottom': 'The bottom of {name} is down to {cm} cm (vs {top} cm at the top): snowmaking protects low pistes.',

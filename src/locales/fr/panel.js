@@ -45,7 +45,7 @@ export default {
 
   // remontée
   'panel.lift.length': 'Longueur', 'panel.lift.rise': 'Dénivelé', 'panel.lift.throughput': 'Débit',
-  'panel.lift.queue': 'File d’attente', 'panel.lift.wait': 'Attente estimée', 'panel.lift.rides': 'Montées cette semaine',
+  'panel.lift.queue': 'File d’attente', 'panel.lift.wait': 'Attente estimée', 'panel.lift.rides': 'Montées cette semaine', 'panel.lift.ridesDown': 'Redescentes cette semaine',
   'panel.lift.avgWait': 'Attente moyenne', 'panel.lift.upkeep': 'Entretien', 'panel.lift.open': 'Remontée ouverte',
   'panel.lift.refund': 'remboursement de 50 %',
 
@@ -195,6 +195,7 @@ export default {
   'panel.advice.badSnow': 'Neige de mauvaise qualité sur {name} : gardez le damage activé et attendez de la neige fraîche.',
   'panel.advice.badSnowMaking': 'Neige de mauvaise qualité sur {name} : activez la neige de culture dans son panneau.',
   'panel.advice.badSnowGroom': 'Neige de mauvaise qualité : activez le damage sur {name}.',
+  'panel.advice.pisteDryDown': '{name} est fermée faute de neige, mais les skieurs redescendent par {lift} ({n} cette semaine) : pas de souci. La neige de culture la rouvrirait.',
   'panel.advice.pisteDry': '{name} est fermée faute de neige : activez la neige de culture dans son panneau ou attendez une chute.',
   'panel.advice.pisteDryMaking': '{name} manque de neige malgré les canons : attendez le froid ou une chute de neige.',
   'panel.advice.snowLowBottom': 'Le bas de {name} n’a plus que {cm} cm (contre {top} cm en haut) : la neige de culture protège les pistes basses.',

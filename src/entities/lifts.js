@@ -370,6 +370,7 @@ export class LiftSystem {
       rt.balks = 0; rt.switches = 0; rt.abandons = 0; rt.peakQueue = 0; rt.missedReturns = 0;
       rt.ridesDown = 0; rt.downWaitSum = 0; rt.peakDownQueue = 0;
     }
+    this._downToast = false;
   }
 
   /** copy the per-day queue statistics of a runtime being replaced (upgrade / move) */
@@ -1262,6 +1263,14 @@ export class LiftSystem {
     }
   }
 
+  /** first ride down of the week while a piste is closed for lack of snow: say the lift takes over (once a week) */
+  _toastValleyLift(rt) {
+    const p = this.game.state.pistes.find((q) => q.autoClosed);
+    if (!p) return;
+    this._downToast = true;
+    this.game.events.emit('toast', { text: t('lift.valleyToast', { piste: p.name || '', lift: rt.rec.name || '' }), kind: 'info' });
+  }
+
   /** riding down: up to `seats` skiers of the top line board a descending carrier (not a lap: own counters) */
   _boardDown(rt, skiers) {
     const n = Math.min(rt.def.seats, rt.downQueue.length);
@@ -1270,6 +1279,7 @@ export class LiftSystem {
       const sk = rt.downQueue.shift();
       const wait = this.simTime - (sk.queueEnterTime ?? this.simTime);
       rt.downWaitSum += wait; rt.ridesDown++;
+      if (!this._downToast) this._toastValleyLift(rt);
       day.downloads = (day.downloads || 0) + 1;
       sk.waitTime = wait;
       sk.queueLiftId = null;

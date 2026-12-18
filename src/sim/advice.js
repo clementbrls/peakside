@@ -149,7 +149,11 @@ export function computeAdvice(game, opts = {}) {
 
   // --- pistes closed for lack of snow (name them: that is WHERE to act)
   const dryClosed = st.pistes.filter((p) => p.autoClosed || (p.open !== false && (p.snowDepth ?? 99) < PISTE.CLOSE_BELOW_CM));
-  if (dryClosed.length) add(dryClosed[0].snowmaking ? 'pisteDryMaking' : 'pisteDry', 'warn', 71, { name: nameOf(dryClosed[0]) });
+  // a lift carries the skiers down instead (riding down, LIFTS[type].download): a "valley lift", fine -> info, not a warning
+  let downLift = null, downN = 0;
+  for (const l of st.lifts) { const n = g.lifts?.getRuntime?.(l.id)?.ridesDown || 0; if (n > downN) { downN = n; downLift = l; } }
+  if (dryClosed.length && downLift && !(today.lostSkiers > 0)) add('pisteDryDown', 'info', 66, { name: nameOf(dryClosed[0]), lift: nameOf(downLift), n: downN });
+  else if (dryClosed.length) add(dryClosed[0].snowmaking ? 'pisteDryMaking' : 'pisteDry', 'warn', 71, { name: nameOf(dryClosed[0]) });
   // snow by altitude: an open piste whose BOTTOM is thin (its top may be fine) -> snowmaking fixes the low part
   else {
     let thin = null;

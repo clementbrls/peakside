@@ -6,6 +6,7 @@ export default {
   'lift.type.chair4': 'Detachable 4-seat chairlift',
   'lift.type.chair6': 'Detachable 6-seat chairlift',
   'lift.type.gondola': 'Gondola',
+  'lift.valleyToast': '{piste} is closed for lack of snow: skiers ride {lift} down instead.',
   'lift.prefix.carpet': 'Carpet',
   'lift.prefix.tbar': 'T-bar',
   'lift.prefix.chair2': 'Chairlift',
