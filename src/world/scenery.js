@@ -46,50 +46,32 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-// Snowfall: a FIXED-size volume attached to the camera. Flakes live on a world-axis lattice (period SNOW_BOX m) in a
-// "snow space" that follows the camera; they wrap inside a cube SNOW_BOX wide centred SNOW_OFF m ahead of the lens
-// (rim fade) and show from 3 to SNOW_DEPTH m of snow-space depth (near / far fades). Nothing in it depends on the zoom,
-// so the screen looks the same at 20 m and at 1500 m, with the same flake count and sizes (pixels, from snow depth).
-// Moves: the snow-space camera follows the real one, lateral moves scaled so flakes pass with the parallax of the air
-// between lens and ground (SNOW_DEPTH / (0.85 dist)), moves along the view (zoom) damped to SNOW_ZOOM / dist (a wheel
-// step is a short glide through the snow, never a reshuffle); rotations are real (world axes). Rendering: each flake
-// is drawn along its own view ray, its snow depth [0, SNOW_DEPTH] mapped to [2.5 m, 85 % of the way to the ground
-// plane of the camera target]: the screen position is unchanged, but flakes stay in front of the terrain at any zoom.
-const SNOW_DEPTH = 150, SNOW_BOX = 210, SNOW_OFF = 80, SNOW_ZOOM = 45;
-// the cube must contain the view at any yaw / pitch, so only ~8 % of it is in view: drawn = SNOW_OVERDRAW x _snowTotal
-// (a bit more flakes in view than the old zoom-sized box with the same quality preset)
-const SNOW_OVERDRAW = 2.5;
+// Snowfall: a box that rides in front of the camera (so it fills the screen at any zoom) while each flake keeps a
+// fixed world position: flakes live on an endless world lattice that wraps inside the box, so panning does not drag them.
 const SNOW_VS = /* glsl */ `
-uniform float uTime; uniform vec3 uCam; uniform vec3 uFwd; uniform vec3 uSnow; uniform vec3 uFall;
-uniform float uBox; uniform float uOff; uniform float uDepth; uniform float uGround; uniform float uZMax;
-uniform float uSize; uniform float uPx; uniform float uDpr;
+uniform float uTime; uniform vec3 uCenter; uniform vec3 uBox; uniform float uSize; uniform float uSpeed; uniform float uWind; uniform float uPx;
+uniform float uFar;
 attribute float aSeed;
-varying float vFade; varying float vSize;
+varying float vFade;
 void main() {
   float k = 0.65 + 0.7 * aSeed;
-  vec3 wob = 2.0 * vec3(sin(uTime * 0.8 + aSeed * 40.0), 0.0, cos(uTime * 0.7 + aSeed * 31.0));
-  vec3 c = uFwd * uOff;
-  vec3 f = fract((position * uBox + uFall * k + wob - uSnow - c) / uBox + 0.5) - 0.5; // lattice wrapped in the cube
-  vec3 p = c + f * uBox;                       // flake from the lens, snow space (world axes, metres)
-  float z = dot(p, uFwd);                      // snow depth
-  float rim = 1.0 - smoothstep(0.42, 0.5, max(max(abs(f.x), abs(f.y)), abs(f.z)));
-  vFade = rim * smoothstep(3.0, 9.0, z) * (1.0 - smoothstep(uDepth * 0.7, uDepth, z));
-  if (vFade < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-  float zg = p.y < -0.001 ? z * uGround / -p.y : uZMax;   // depth of the target's ground plane along this ray
-  float zr = mix(2.5, max(min(0.85 * zg, uZMax), 3.0), z / uDepth);
-  gl_Position = projectionMatrix * (viewMatrix * vec4(uCam + p * (zr / z), 1.0));
-  float px = uSize * uPx / z * (0.7 + 0.6 * aSeed);
-  gl_PointSize = vSize = clamp(px, 2.0 * uDpr, 8.0 * uDpr);
-  vFade *= 1.0 - 0.35 * smoothstep(5.0 * uDpr, 14.0 * uDpr, px); // flakes close to the lens stay soft
+  vec3 drift = vec3(uWind * k * uTime + 2.0 * sin(uTime * 0.8 + aSeed * 40.0),
+                    -uSpeed * k * uTime,
+                    uWind * 0.45 * k * uTime + 2.0 * cos(uTime * 0.7 + aSeed * 31.0));
+  vec3 base = position * uBox + drift;                      // world lattice, falling and drifting
+  vec3 world = uCenter + (fract((base - uCenter) / uBox + 0.5) - 0.5) * uBox; // wrapped into the box around the camera
+  vec4 mv = viewMatrix * vec4(world, 1.0);
+  float depth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(uSize * uPx / max(1.0, depth) * (0.7 + 0.6 * aSeed), 1.5, 14.0);
+  vFade = smoothstep(1.5, 8.0, depth) * (1.0 - smoothstep(uFar * 0.75, uFar, depth));
 }`;
 const SNOW_FS = /* glsl */ `
 uniform float uOpacity;
-varying float vFade; varying float vSize;
+varying float vFade;
 void main() {
-  float r = 0.5 * vSize, d = length(gl_PointCoord - 0.5) * vSize; // pixels
-  // crisp 1 px rim for small flakes (a soft disc of 2 px would vanish), soft for the big ones
-  float a = clamp(r + 0.5 - d, 0.0, 1.0) * mix(1.0, smoothstep(r, 0.3 * r, d), smoothstep(3.0, 9.0, vSize));
-  a *= uOpacity * vFade;
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.18, d) * uOpacity * vFade;
   if (a < 0.02) discard;
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
@@ -181,7 +163,7 @@ export class Scenery {
     scene.background = new THREE.Color(0xdff0ff);
 
     // --- snowfall
-    const N = SNOW_OVERDRAW * Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // any quality; drawn: SNOW_OVERDRAW x _snowTotal
+    const N = Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // buffer for any quality, drawn: _snowTotal
     const pos = new Float32Array(N * 3), seed = new Float32Array(N);
     const r2 = mulberry32(31);
     for (let i = 0; i < N; i++) {
@@ -193,10 +175,8 @@ export class Scenery {
     this.snowMat = new THREE.ShaderMaterial({
       vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false,
       uniforms: {
-        uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, -1, 0) },
-        uSnow: { value: new THREE.Vector3() }, uFall: { value: new THREE.Vector3() },
-        uBox: { value: SNOW_BOX }, uOff: { value: SNOW_OFF }, uDepth: { value: SNOW_DEPTH }, uGround: { value: 100 }, uZMax: { value: 400 },
-        uSize: { value: 0.4 }, uPx: { value: 600 }, uDpr: { value: 1 }, uOpacity: { value: 0 },
+        uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(120, 80, 120) },
+        uSize: { value: 1 }, uPx: { value: 600 }, uSpeed: { value: 14 }, uWind: { value: 2 }, uOpacity: { value: 0 }, uFar: { value: 200 },
       },
     });
     this.snow = new THREE.Points(g, this.snowMat);
@@ -204,8 +184,7 @@ export class Scenery {
     this.snow.visible = false;
     this.snow.renderOrder = 5;
     this.group.add(this.snow);
-    this._snowTotal = Math.min(N / SNOW_OVERDRAW, q.snowParticles);
-    this._snowPrev = null; // last camera position seen by the snow space
+    this._snowTotal = Math.min(N, q.snowParticles);
 
     scene.add(this.group);
     this.update(0.016, 0, true);
@@ -221,7 +200,7 @@ export class Scenery {
       s.mapSize.set(q.shadows, q.shadows);
       if (s.map) { s.map.dispose(); s.map = null; } // re-made at the new size on the next shadow pass
     }
-    const buf = this.snow.geometry.getAttribute('position').count / SNOW_OVERDRAW;
+    const buf = this.snow.geometry.getAttribute('position').count;
     this._snowTotal = Math.min(buf, q.snowParticles);
   }
 
@@ -359,35 +338,24 @@ export class Scenery {
     this.sun.target.updateMatrixWorld();
     this._shadowPass(dt);
 
-    // ---- snowfall (see SNOW_VS): only a few uniforms per frame, the flakes move in the vertex shader
+    // ---- snowfall
     const sa = cur.snow;
     this.snow.visible = sa > 0.02;
-    const m = this.snowMat.uniforms;
-    cam.getWorldDirection(_snowFwd);
-    const prev = this._snowPrev;
-    if (!this.snow.visible || !prev || snap) {
-      (this._snowPrev ||= new THREE.Vector3()).copy(cam.position);
-      if (!this.snow.visible) m.uFall.value.set(0, 0, 0); // restart the fall phase (float precision)
-    } else {
-      const d = _snowD.subVectors(cam.position, prev), along = d.dot(_snowFwd);
-      const mLat = SNOW_DEPTH / (0.85 * Math.max(dist, 1)), mFwd = SNOW_ZOOM / Math.max(dist, 1);
-      const S = m.uSnow.value.addScaledVector(d, mLat).addScaledVector(_snowFwd, along * (mFwd - mLat));
-      S.set(S.x - Math.floor(S.x / SNOW_BOX) * SNOW_BOX, S.y - Math.floor(S.y / SNOW_BOX) * SNOW_BOX, S.z - Math.floor(S.z / SNOW_BOX) * SNOW_BOX);
-      prev.copy(cam.position);
-    }
     if (this.snow.visible) {
-      const wind = cur.wind * 6, speed = 9 + cur.wind * 3;
-      m.uFall.value.x += wind * dt; m.uFall.value.y -= speed * dt; m.uFall.value.z += wind * 0.45 * dt;
+      const m = this.snowMat.uniforms;
+      // depth of snow in front of the camera: grows with zoom so a wide view still shows a snowy curtain
+      const far = clamp(dist * 0.45, 90, 420);
+      cam.getWorldDirection(_snowFwd);
       m.uTime.value = this.t;
-      m.uCam.value.copy(cam.position);
-      m.uFwd.value.copy(_snowFwd);
-      m.uGround.value = Math.max(cam.position.y - tgt.y, 2);
-      m.uZMax.value = Math.max(dist * 1.3, 40);
-      m.uSize.value = 0.5 + cur.wind * 0.12;
+      m.uFar.value = far;
+      m.uCenter.value.copy(cam.position).addScaledVector(_snowFwd, far * 0.5);
+      m.uBox.value.set(far * 1.2, far * 1.05, far * 1.2);
+      m.uSize.value = (0.55 + cur.wind * 0.15) * clamp(far / 140, 1, 2.2); // a bit bigger far out, so it still reads
       m.uPx.value = game.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
-      m.uDpr.value = game.renderer.getPixelRatio?.() || 1;
+      m.uSpeed.value = 9 + cur.wind * 3;
+      m.uWind.value = cur.wind * 6;
       m.uOpacity.value = clamp(sa * 1.1, 0, 0.9) * (1 - 0.3 * wNight);
-      this.snow.geometry.setDrawRange(0, Math.floor(this._snowTotal * SNOW_OVERDRAW * (0.35 + 0.65 * sa)));
+      this.snow.geometry.setDrawRange(0, Math.floor(this._snowTotal * (0.35 + 0.65 * sa)));
     }
   }
 
@@ -429,6 +397,5 @@ const _fallbackTarget = new THREE.Vector3();
 const _sunVis = new THREE.Vector3();
 const _snap = new THREE.Vector3();
 const _snowFwd = new THREE.Vector3();
-const _snowD = new THREE.Vector3();
 const _moonDir = new THREE.Vector3(-0.35, 0.72, -0.6).normalize();
 const _white = new THREE.Color(1, 1, 1);
