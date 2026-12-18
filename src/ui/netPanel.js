@@ -42,7 +42,7 @@ export function openNetPanel(game, parent) {
     if (!net) {
       m.body.append(
         el('p', { text: t('net.panel.soloHint') }),
-        err ? el('div', { class: 'form-error', text: err }) : null,
+        ...(err ? [el('div', { class: 'form-error', text: err })] : []), // (a null child would print "null")
         el('div', { class: 'row-end' }, el('button', {
           class: 'btn btn-primary', text: busy ? t('net.panel.opening') : t('net.panel.open'), disabled: busy ? 'disabled' : undefined,
           onclick: () => {

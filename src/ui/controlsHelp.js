@@ -1,6 +1,6 @@
 // Controls help (keyboard, mouse, trackpad) + the wheel / trackpad choice, shown in the settings modal.
 // The bindings themselves live in src/input/camera.js (held camera keys, wheel, trackpad), src/input/tools.js
-// (R / N / U / P / Delete + each tool's onKey), src/ui/toolbar.js (number keys), src/ui/hud.js (Space, Shift+1..4),
+// (R / N / U / P / Delete + each tool's onKey), src/ui/toolbar.js (number keys, V / I / F), src/ui/hud.js (Space, Shift+1..4),
 // src/core/undo.js (Ctrl+Z), src/ui/kit.js (Enter / Esc in dialogs). Keep this list in sync with them.
 import { el } from './dom.js';
 import { seg } from './kit.js';
@@ -106,7 +106,7 @@ export function controlsHelp() {
       row(keys([sh, k('twoFingers')], [k('alt'), k('twoFingers')]), H('tpOrbit')),
     ]),
     ...group(H('actions'), [
-      row(keys('1 … 7'), H('tools')),
+      row(keys('1 … 6'), H('tools')),
       row(keys(k('enter')), H('validate')),
       row(keys(k('esc'), k('rightClick')), H('cancel')),
       row(keys('R', [sh, 'R'], [sh, k('wheel')]), H('rotateBuilding')),
@@ -119,6 +119,9 @@ export function controlsHelp() {
     ...group(H('game'), [
       row(keys(k('space')), H('pause')),
       row(keys([sh, '1 … 4']), H('speed')),
+      row(keys(code('KeyV')), H('views')),
+      row(keys(code('KeyI')), H('station')),
+      row(keys(code('KeyF')), H('finances')),
     ]),
   ]);
   const note = el('div', { class: 'kb-note', text: H('layoutNote') });

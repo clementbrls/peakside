@@ -1,10 +1,14 @@
-// Finances dock panel: prices (ticket with "fair price" hint, food, lodging), today's running
-// figures, 30-day charts and the nightly upkeep summary.
+// Finances dock panel, two tabs:
+// - Budget: prices (ticket with "fair price" hint, food, lodging), today's running figures, 30-day charts and the
+//   nightly upkeep summary;
+// - Bank: loans, debt and the savings goal (src/ui/bankPanel.js, mounted while its tab is shown).
+// Other sections can be appended to `this.budget` (the Budget tab's container).
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { kv, seg, slider, toggle, section, fmtSigned, progressRow } from './kit.js';
 import { fleetState } from './demandView.js';
 import { createChart } from './chart.js';
 import { t } from '../core/i18n.js';
+import { BankPanel } from './bankPanel.js';
 import * as balance from '../config/balance.js';
 import { priceFactor } from '../sim/demand.js';
 
@@ -13,6 +17,7 @@ const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging'];
 const CAP_KEYS = [['exp', 'build'], ['exp', 'loan'], ['rev', 'grant']]; // capital lines, kept apart from the running account
 const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'marketing', 'heli', 'interest'];
 const REFRESH = 0.5;
+const TABS = ['budget', 'bank'];
 
 const sum = (o) => { let s = 0; for (const k in o) s += o[k]; return s; };
 
@@ -23,15 +28,45 @@ export class FinancePanel {
     this.body = body;
     this._acc = REFRESH;
     this._histLen = -1;
-    this._tab = 'net';
+    this._chartTab = 'net';
+    this._tab = 'budget';
+    this.bank = null;
+    this.budget = el('div', { class: 'fin-budget' });
+    this.bankBox = el('div', { class: 'fin-bank', hidden: true });
+    this.tabs = seg(TABS.map((id) => ({ id, label: t(`fin.tab.${id}`) })), this._tab, (id) => this._show(id));
+    body.append(el('div', { class: 'station-tabs fin-tabs' }, [this.tabs]), this.budget, this.bankBox);
     this._build();
   }
 
   static titleKey() { return 'ui.panel.finances'; }
 
+  /** the visible tab id */
+  get tab() { return this._tab; }
+
+  /** shows a tab from outside (HUD cash chip, loan buttons: 'bank'): 'budget' | 'bank' */
+  setTab(id) {
+    if (!TABS.includes(id)) return;
+    this.tabs.setValue(id);
+    this._show(id);
+  }
+
+  _show(id) {
+    if (id === this._tab && (id !== 'bank' || this.bank)) return;
+    this._tab = id;
+    this.budget.hidden = id !== 'budget';
+    this.bankBox.hidden = id !== 'bank';
+    // the bank view lives only while its tab is shown
+    if (id === 'bank' && !this.bank) this.bank = new BankPanel(this.game, this.bankBox);
+    else if (id !== 'bank' && this.bank) { this.bank.dispose?.(); this.bank = null; this.bankBox.replaceChildren(); }
+    const sc = this.body.closest('.dock');
+    if (sc) sc.scrollTop = 0;
+    this._acc = REFRESH;
+    this.update(0);
+  }
+
   _build() {
     const g = this.game, s = g.state;
-    const body = this.body;
+    const body = this.budget;
 
     // ---- ticket
     this.ticketVal = el('span', { class: 'big-val' });
@@ -86,7 +121,7 @@ export class FinancePanel {
     ]));
 
     // ---- chart
-    const tabs = seg([{ id: 'net', label: t('econ.net') }, { id: 'rev', label: `${t('econ.revenue')} / ${t('econ.expenses')}` }, { id: 'vis', label: t('econ.visitors') }], this._tab, (id) => { this._tab = id; this._chart(true); });
+    const tabs = seg([{ id: 'net', label: t('econ.net') }, { id: 'rev', label: `${t('econ.revenue')} / ${t('econ.expenses')}` }, { id: 'vis', label: t('econ.visitors') }], this._chartTab, (id) => { this._chartTab = id; this._chart(true); });
     const chartBox = el('div', { class: 'chart-box' });
     body.append(section(t('panel.fin.history'), [el('div', { class: 'row-between' }, tabs), chartBox]));
     this.chart = createChart(chartBox, { height: 160 });
@@ -217,9 +252,9 @@ export class FinancePanel {
     const R = (h) => Math.round(sum(h.revenue || {}) - ((h.revenue && h.revenue.grant) || 0));
     const E = (h) => Math.round(sum(h.expenses || {}) - ((h.expenses && h.expenses.build) || 0) - ((h.expenses && h.expenses.loan) || 0));
     const money = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}${(a / 1e6).toFixed(1).replace('.', ',')}M` : a >= 1000 ? `${sg}${Math.round(a / 1000)}k` : `${sg}${Math.round(a)}`; };
-    if (this._tab === 'net') {
+    if (this._chartTab === 'net') {
       this.chart.setData({ labels, series: [{ name: t('econ.net'), data: hist.map((h) => Math.round(h.net || 0)), color: '#7fa3ff', type: 'bar', signed: true }], format: money });
-    } else if (this._tab === 'rev') {
+    } else if (this._chartTab === 'rev') {
       this.chart.setData({
         labels,
         series: [
@@ -234,6 +269,7 @@ export class FinancePanel {
   }
 
   update(dt) {
+    if (this.bank) { this.bank.update(dt); return; }
     this._acc += dt;
     if (this._acc < REFRESH) return;
     this._acc = 0;
@@ -243,6 +279,6 @@ export class FinancePanel {
     this._chart(false);
   }
 
-  dispose() { this.chart?.destroy(); }
+  dispose() { this.chart?.destroy(); this.bank?.dispose?.(); this.bank = null; }
 }
 

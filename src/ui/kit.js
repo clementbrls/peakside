@@ -107,6 +107,8 @@ export function openModal(parent, opts = {}) {
   const box = el('div', { class: `panel modal ${opts.className || ''}`, role: 'dialog' }, [head, body]);
   const root = el('div', { class: 'modal-backdrop' }, box);
   let closed = false;
+  // opened from a button of another modal (pause menu -> Settings): focus goes back to it on close (keyboard users)
+  const opener = document.activeElement?.closest?.('.modal') ? document.activeElement : null;
   const api = {
     root, box, body,
     setTitle(s) { titleEl.textContent = s; },
@@ -118,6 +120,7 @@ export function openModal(parent, opts = {}) {
       root.remove();
       opts.game?.ui?.hold?.(false);
       opts.onClose?.();
+      if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
       pumpWaiters();
     },
   };
