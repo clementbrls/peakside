@@ -1,0 +1,33 @@
+/* Piste map window (src/ui/pisteMapModal.js) and its opening button */
+.btn-pmap { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 2px 0 10px; color: var(--accent); }
+.btn-pmap .ico { flex: none; }
+/* the poster area takes what the window leaves (title, orientation, hint and buttons ~ 230 px) */
+.modal-pmap { --pmap-h: calc(96vh / var(--ui-zoom, 1) - 240px); }
+.modal.modal-pmap { width: min(calc(94vw / var(--ui-zoom, 1)), 1100px); max-width: min(calc(94vw / var(--ui-zoom, 1)), 1100px); max-height: calc(96vh / var(--ui-zoom, 1)); }
+.modal-pmap .panel-body { display: flex; flex-direction: column; gap: 8px; }
+.pmap-top { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.pmap-view {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 220px;
+  max-height: var(--pmap-h); overflow: hidden; border-radius: 12px; background: #eef2f9; cursor: zoom-in;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.pmap-view .pmap-canvas { display: block; max-width: 100%; max-height: var(--pmap-h); width: auto; height: auto; }
+.pmap-view.zoomed { display: block; overflow: auto; cursor: zoom-out; height: var(--pmap-h); touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.pmap-view.zoomed .pmap-canvas { max-width: none; max-height: none; width: calc(var(--pmap-w, 2000px) / 2); }
+.pmap-view.busy { cursor: progress; }
+.pmap-status { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px; font-weight: 800; color: var(--muted); }
+.pmap-spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--accent-soft); border-top-color: var(--accent); animation: pmapSpin .8s linear infinite; }
+.pmap-bar { width: 180px; height: 5px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
+.pmap-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+@keyframes pmapSpin { to { transform: rotate(360deg); } }
+.pmap-hint { margin-top: 0; text-align: center; font-size: 13px; }
+.pmap-actions { margin-top: 2px; }
+@media (max-width: 760px) {
+  .modal.modal-pmap { width: calc(96vw / var(--ui-zoom, 1)); max-width: calc(96vw / var(--ui-zoom, 1)); }
+  .modal-pmap .panel-body { padding: 6px 10px 12px; }
+  .pmap-actions .btn { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .pmap-spin { animation-duration: 2s; } }
+.pmap-top { align-items: center; }
+.pmap-lab { font-weight: 800; color: var(--muted); font-size: 14px; }
+.pmap-note { font-weight: 700; color: var(--muted); font-size: 13px; }

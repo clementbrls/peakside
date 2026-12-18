@@ -14,6 +14,7 @@ import { t } from '../core/i18n.js';
 import { LIFTS, BUILDINGS, DEMAND, REPUTATION } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
 import { dispLen } from '../world/altitude.js';
+import { pisteMapButton } from './pisteMapModal.js';
 
 const REFRESH = 1;
 const TABS = ['overview', 'objectives', 'visitors', 'domain'];
@@ -46,6 +47,7 @@ export class StationPanel {
     for (const k of TABS) this.views[k].hidden = k !== this._tab;
     outer.append(el('div', { class: 'station-tabs' }, [this.tabs]), ...TABS.map((k) => this.views[k]));
     this._buildOverview(this.views.overview);
+    this.views.overview.prepend(pisteMapButton(this.game)); // shareable piste map (src/ui/pisteMapModal.js)
     this._buildObjectives(this.views.objectives);
     this._buildVisitors(this.views.visitors);
   }
