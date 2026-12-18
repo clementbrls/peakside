@@ -301,8 +301,8 @@ export class WeatherSystem {
     this._snowChanged();
 
     // 5. announcements
-    if (this.isPowderDay()) game.events?.emit('toast', { text: t('weather.powderDay', { cm: snow }), kind: 'good' });
-    else if (w.today === 'storm') game.events?.emit('toast', { text: t('weather.stormToday'), kind: 'bad' });
+    if (this.isPowderDay()) game.events?.emit('toast', { text: t('weather.powderDay', { cm: snow }), kind: 'good', tier: 'news', important: true });
+    else if (w.today === 'storm') game.events?.emit('toast', { text: t('weather.stormToday'), kind: 'bad', tier: 'news', important: true });
     game.events?.emit('weather:changed', { today: w.today, forecast: w.forecast });
     return L;
   }

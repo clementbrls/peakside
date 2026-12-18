@@ -141,7 +141,7 @@ export class Investors {
         if (today >= inv.offer.expires) {
           inv.offer = null;
           inv.cooldownUntil = today + INVESTORS.COOLDOWN_DAYS;
-          g.events.emit('toast', { text: t('investor.offer.lapsed'), kind: 'info' });
+          g.events.emit('toast', { text: t('investor.offer.lapsed'), kind: 'info', tier: 'news', important: true });
           g.events.emit('investor:offer', { offer: null });
         }
         return out;
@@ -173,7 +173,7 @@ export class Investors {
     if (!BUILDINGS[type] || !INVESTORS.TYPES[type]) return null;
     const e = this.expectedGuests(type);
     inv.offer = { type, guests: e.guests, expires: absDay(s.time) + INVESTORS.OFFER_DAYS, n: (inv.offers = (inv.offers || 0) + 1) };
-    g.events.emit('toast', { text: t('investor.offer.toast', { type: t(`building.name.${type}`).toLowerCase() }), kind: 'good' });
+    g.events.emit('toast', { text: t('investor.offer.toast', { type: t(`building.name.${type}`).toLowerCase() }), kind: 'good', tier: 'log' });
     g.events.emit('sfx', { name: 'mission' });
     g.events.emit('investor:offer', { offer: inv.offer });
     return inv.offer;

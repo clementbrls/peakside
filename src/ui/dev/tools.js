@@ -390,7 +390,7 @@ export class DevTools {
     o._done.push(id);
     const name = t(`mission.${id}`, m.labelParams);
     g.events.emit('mission:done', { id, reward });
-    g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: `${reward} €` }) : t('mission.doneNoReward', { name }), kind: 'good' });
+    g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: `${reward} €` }) : t('mission.doneNoReward', { name }), kind: 'good', tier: 'log' });
     g.events.emit('sfx', { name: 'cash' });
     o._dirty = true;
     return id;

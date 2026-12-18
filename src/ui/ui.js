@@ -4,6 +4,7 @@ import { el, panel, isTyping } from './dom.js';
 import { Hud } from './hud.js';
 import { Toolbar } from './toolbar.js';
 import { Toasts } from './toast.js';
+import { Journal } from './journal.js'; // resort log (news that does not pop up)
 import { InfoPanel } from './infoPanel.js';
 import { ReportModal } from './reportModal.js';
 import { Fx } from './fx.js'; // F2 juice (floating money + star card)
@@ -43,16 +44,19 @@ export class UISystem {
     (game.uiRoot || document.getElementById('ui') || document.body).append(this.root);
     // the night-report preference is persisted separately from saves
     if (game.state.options) game.state.options.nightReport = getSettings().nightReport;
+    this.journal = game.journal = new Journal(game);
     this.toasts = new Toasts(game, this.root);
     this.hud = new Hud(game, this.root);
+    this.leftStack = el('div', { class: 'left-stack' }); // objective / event / investor cards stack here (no overlap)
+    this.root.append(this.leftStack);
     this.compass = new Compass(game, this.hud.root.lastElementChild || this.hud.root); // after the weather chip
     this.toolbar = new Toolbar(game, this.root);
     this.info = new InfoPanel(game, this.root);
     this.report = new ReportModal(game, this.root);
     this.fx = new Fx(game, this.root); // F2 juice
     this.feed = new ThoughtFeed(game, this.root);
-    this.eventCard = new EventCard(game, this.root); // F4 daily events (cleans itself up with the root)
-    this.investorCard = new InvestorCard(game, this.root); // investor offers, stacked under the event card
+    this.eventCard = new EventCard(game, this.leftStack, this.root); // F4 daily events (cleans itself up with the root)
+    this.investorCard = new InvestorCard(game, this.leftStack, this.root); // investor offers, stacked under the event card
     this.milestones = new Milestones(game);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
     this.registerPanel('menu', () => this._pauseMenu());
@@ -61,12 +65,21 @@ export class UISystem {
     this._offAuto = attachAutosave(game);
     this._offs = [
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
-      game.events.on('autosaved', () => game.events.emit('toast', { text: 'panel.autosaved', kind: 'info' })),
+      game.events.on('autosaved', () => this._flashSaved()),
       onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey, true);
     if (isDevEnabled()) this._mountDev(false); // developer mode (persisted / ?dev): nothing is loaded when it is off
+  }
+
+  /** autosave: no toast, the Menu button gets a small green dot for a moment */
+  _flashSaved() {
+    const tb = this.toolbar?.root;
+    if (!tb) return;
+    tb.classList.add('saved');
+    clearTimeout(this._savedT);
+    this._savedT = setTimeout(() => tb.classList.remove('saved'), 1500);
   }
 
   rebuildFromState() { this.hud?.refresh(); }
@@ -266,6 +279,9 @@ export class UISystem {
     this.hud?.dispose();
     this.toolbar?.dispose();
     this.toasts?.dispose();
+    clearTimeout(this._savedT);
+    this.journal?.dispose();
+    if (this.game.journal === this.journal) this.game.journal = null;
     closeAllModals();
     if (this.game.clock) this.game.clock.hold = false;
     this.root?.remove();

@@ -1,6 +1,11 @@
 // Thought feed (thoughtFeed) and in-world problem icons (problemIcons).
 export default {
   'feed.title': 'What skiers are saying',
+  'journal.title': 'Resort log',
+  'journal.open': 'Log: resort news',
+  'journal.empty': 'Nothing to report yet.',
+  'journal.week': 'W{n}',
+  'notify.group.sat': '{n} lifts are saturated — see the log',
   'feed.empty': 'Skiers have not said anything yet...',
   'feed.toggle': 'Show / hide the feed',
   'feed.go': 'See where it happens',

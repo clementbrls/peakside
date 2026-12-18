@@ -579,7 +579,6 @@ export class LiftSystem {
     this._pops.push({ id, t: 0 });
     this.celebrations?.inaugurate(rt.ax, rt.az, rt.dx, rt.dz);
     g.events.emit('sfx', { name: 'fanfare' });
-    g.events.emit('toast', { text: rec.type === 'gondola' ? 'fx.inaugurated.f' : 'fx.inaugurated.m', params: { name: rec.name }, kind: 'good' });
     g.skiers?.emoteNear?.(rt.ax, rt.az, 70, 'love', 8);
   }
 
@@ -1233,7 +1232,7 @@ export class LiftSystem {
           else if (val.unlockShare >= CHOICE.ACCESS_SHARE || val.unlockShareHome >= CHOICE.ACCESS_SHARE_HOME) sector = gr.sectorName(val.baseTop >= 0 && val.baseTop !== val.baseBottom ? val.baseTop : val.baseBottom);
           if (sector) text = t('lift.saturatedCritical', { name: rt.rec.name, sector, n: rt.queue.length });
         }
-        ev.emit('toast', { text: text || t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad' });
+        ev.emit('toast', { text: text || t('lift.saturated', { name: rt.rec.name, n: rt.queue.length }), kind: 'bad', tier: 'news', important: true, group: 'sat', focus: { kind: 'lift', id: rt.rec.id } });
         ev.emit('sfx', { name: 'error-light' });
       }
     }
@@ -1268,7 +1267,7 @@ export class LiftSystem {
     const p = this.game.state.pistes.find((q) => q.autoClosed);
     if (!p) return;
     this._downToast = true;
-    this.game.events.emit('toast', { text: t('lift.valleyToast', { piste: p.name || '', lift: rt.rec.name || '' }), kind: 'info' });
+    this.game.events.emit('toast', { text: t('lift.valleyToast', { piste: p.name || '', lift: rt.rec.name || '' }), kind: 'info', tier: 'news', important: true });
   }
 
   /** riding down: up to `seats` skiers of the top line board a descending carrier (not a lap: own counters) */

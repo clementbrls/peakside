@@ -4,17 +4,16 @@
 // Same look as the event card (.ev-card); self-contained: polls a few times per second, cleans itself up.
 import { el, fmtMoney } from './dom.js';
 import { t, onLangChange } from '../core/i18n.js';
-import { uiPx } from './uiScale.js';
 import { icon } from './icons.js';
 import { BUILDINGS, INVESTORS, LODGING, TIME } from '../config/balance.js';
 
 const COLOR = '#c98a3a';
 
 export class InvestorCard {
-  /** @param {object} game @param {HTMLElement} parent the game UI root */
-  constructor(game, parent) {
+  /** @param {object} game @param {HTMLElement} parent where the card is mounted (.left-stack) @param {HTMLElement} [uiRoot] the game UI root */
+  constructor(game, parent, uiRoot) {
     this.game = game;
-    this.parent = parent;
+    this.parent = uiRoot || parent;
     this.root = el('div', { class: 'ev-card inv-card', role: 'region', 'aria-live': 'polite' });
     this.root.hidden = true;
     this.root.style.setProperty('--ev-color', COLOR);
@@ -98,20 +97,13 @@ export class InvestorCard {
     r.replaceChildren(head, body);
   }
 
-  /** stacks under the event card, else under the objective card */
+  /** the left column (.left-stack) stacks the cards; not enough room left in it (small screens, an event card
+   *  open): fold into a pill (once per offer) */
   _sync() {
-    const pr = this.parent.getBoundingClientRect();
-    let top = 64;
-    const ev = this.parent.querySelector('.ev-card:not(.inv-card)');
-    const obj = this.parent.querySelector('.obj-card');
-    const above = ev && !ev.hidden && ev.offsetParent ? ev : obj && obj.offsetParent ? obj : null;
-    if (above) top = Math.round(uiPx(above.getBoundingClientRect().bottom - pr.top) + 8);
-    if (this._top !== top) { this._top = top; this.root.style.setProperty('--ev-top', `${top}px`); }
-    // not enough room above the toolbar (small screens, an event card open): fold into a pill (once per offer)
-    const o = this.inv?.offer, tb = this.parent.querySelector('.toolbar');
-    if (o && !this._min.has(o.n) && !this._autoMin?.has(o.n) && !this.root.hidden) {
-      const limit = tb && tb.offsetParent ? tb.getBoundingClientRect().top : pr.bottom;
-      if (this.root.getBoundingClientRect().bottom > limit - 4) {
+    const o = this.inv?.offer;
+    const stack = this.root.parentElement;
+    if (o && stack && !this._min.has(o.n) && !this._autoMin?.has(o.n) && !this.root.hidden) {
+      if (stack.scrollHeight > stack.clientHeight + 2) {
         (this._autoMin ||= new Set()).add(o.n);
         this._min.add(o.n);
         this.refresh(true);

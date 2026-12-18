@@ -90,11 +90,11 @@ export class NetSync {
       ev.on('season:end', (r) => { if (this.isHost && !this.applying) this.session.broadcast({ t: 'season', summary: r }); }),
       ev.on('day:start', () => { if (this.isHost && !this.applying) this._sendDay(); }),
       s.on('join', ({ player, rejoin }) => {
-        this._toast(rejoin ? 'net.toast.back' : 'net.toast.joined', { name: player.name });
+        this._toast(rejoin ? 'net.toast.back' : 'net.toast.joined', { name: player.name }, 'info', undefined, { tier: 'news', important: true });
         if (rejoin) this._sendFull(player.slot); // a migration: make sure that player has everything
       }),
-      s.on('leave', ({ player }) => { this._toast('net.toast.left', { name: player.name }); this.presence?.forget(player.slot); }),
-      s.on('migrating', ({ oldHost }) => this._toast('net.toast.hostGone', { name: oldHost ? oldHost.name : '?' }, 'bad')),
+      s.on('leave', ({ player }) => { this._toast('net.toast.left', { name: player.name }, 'info', undefined, { tier: 'news', important: true }); this.presence?.forget(player.slot); }),
+      s.on('migrating', ({ oldHost }) => this._toast('net.toast.hostGone', { name: oldHost ? oldHost.name : '?' }, 'bad', undefined, { tier: 'news', important: true })),
       s.on('role', ({ role }) => this._onRole(role)),
       s.on('lost', () => this._onLost()),
       s.on('roster', () => game.events.emit('net:roster', this.session.players)),
@@ -535,14 +535,14 @@ export class NetSync {
       this.pending.length = 0;
       this.acks = {};
       setIdSlot(this.slot);
-      this._toast('net.toast.youHost', {}, 'good');
+      this._toast('net.toast.youHost', {}, 'good', undefined, { tier: 'news', important: true });
       // a night was waiting for the old host: carry on from here
       const t = g.state.time;
       if (t.phase === 'night' && !g.ui?.report?.isOpen && !g.ui?.report?.card) g.simulation?.startNextDay?.();
       else if (t.phase === 'offseason' && !g.ui?.report?.isOpen) g.simulation?.startNextSeason?.();
     } else {
       const h = this.session.player(this.session.hostSlot);
-      this._toast('net.toast.newHost', { name: h ? h.name : '?' }, 'info');
+      this._toast('net.toast.newHost', { name: h ? h.name : '?' }, 'info', undefined, { tier: 'news', important: true });
     }
     g.events.emit('net:status', { role });
     g.events.emit('net:roster', this.session.players);
@@ -550,12 +550,12 @@ export class NetSync {
 
   _onLost() {
     const g = this.game;
-    this._toast('net.toast.lost', {}, 'bad');
+    this._toast('net.toast.lost', {}, 'bad', undefined, { tier: 'news', important: true });
     this.leave();
     if (g) g.events.emit('net:lost', {});
   }
 
-  speedRefused() { this._toast('net.toast.speedHost', {}, 'info'); }
+  speedRefused() { this._toast('net.toast.speedHost', {}, 'info', undefined, { tier: 'feedback' }); }
 
   // ------------------------------------------------------------------ feed ("big things only")
   _feedBefore() {
@@ -586,8 +586,9 @@ export class NetSync {
     if (d.dMoney && d.dMoney <= -BIG_SPEND) this._toast('net.feed.spend', { name, amount: fmtMoney(-d.dMoney) }, 'money', p.color);
   }
 
-  _toast(key, params, kind = 'info', color) {
-    this.game?.events.emit('toast', { text: key, params, kind, ...(color ? { color } : {}) });
+  /** `extra`: toast payload fields; default = Journal news (the feed lines about other players' spending...) */
+  _toast(key, params, kind = 'info', color, extra = { tier: 'news' }) {
+    this.game?.events.emit('toast', { text: key, params, kind, ...extra, ...(color ? { color } : {}) });
   }
 }
 

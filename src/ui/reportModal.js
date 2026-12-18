@@ -3,7 +3,7 @@
 // game.simulation.startNextDay() / startNextSeason().
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates } from './kit.js';
+import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates, whenNoModal } from './kit.js';
 import { createChart } from './chart.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
@@ -40,7 +40,7 @@ export class ReportModal {
     this._lastNight = key;
     if (this.game.state.options?.nightReport === false) {
       // no report: the night just passes (small toast); the season-end report still shows
-      this.game.events.emit('toast', { text: 'fx.night.passed', params: { net: fmtMoney(r.net || 0, { sign: true }) }, kind: (r.net || 0) >= 0 ? 'good' : 'info' });
+      this.game.events.emit('toast', { text: 'fx.night.passed', params: { net: fmtMoney(r.net || 0, { sign: true }) }, kind: (r.net || 0) >= 0 ? 'good' : 'info', tier: 'news', important: true });
       this._later(() => this._startNextDay(), 1200);
       return;
     }
@@ -79,6 +79,7 @@ export class ReportModal {
         el('span', { class: 'nc-st', style: { color: moodColor(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
       ]),
       ...this._cardFeedback(r, () => card),
+      ...this._cardSummary(r),
       el('div', { class: 'nc-btns' }, [
         el('button', { class: 'btn', type: 'button', text: t('fx.night.detail'), onclick: () => this._cardDetail(r) }),
         el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
@@ -114,6 +115,16 @@ export class ReportModal {
       ]));
     }
     if (good) out.push(el('div', { class: 'nc-fb good', title: t('insight.report.compliment') }, [el('span', { text: txt(good, 'compliment') })]));
+    return out;
+  }
+
+  /** the night card is the one night summary: today's event result and the missions done (no separate toasts) */
+  _cardSummary(r) {
+    const out = [];
+    const e = (r.events || [])[0];
+    if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(' : ') })]));
+    const n = (r.missionsDone || []).length;
+    if (n) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: t('ui.report.missionsDone', { n }) })]));
     return out;
   }
 
@@ -183,6 +194,17 @@ export class ReportModal {
   _next() {
     const item = this.queue.shift();
     if (!item) { this.current = null; return; }
+    if (modalCount() > 0) {
+      // another modal is open (pause menu, star unlock...): wait for it; `current` holds the place meanwhile
+      const ph = { waiting: true, close() { ph.cancelled = true; } };
+      this.current = ph;
+      whenNoModal(() => { if (!ph.cancelled && this.current === ph) this._open(item); });
+      return;
+    }
+    this._open(item);
+  }
+
+  _open(item) {
     try {
       this.current = item.type === 'night' ? this._showNight(item.data) : this._showSeason(item);
     } catch (e) {

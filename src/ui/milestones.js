@@ -36,7 +36,7 @@ export class Milestones {
     if (this._done.has(id)) return;
     this._done.add(id);
     const ev = this.game.events;
-    ev.emit('toast', { text, params, kind: 'good' });
+    ev.emit('toast', { text, params, kind: 'good', tier: 'news', important: true });
     ev.emit('sfx', { name: 'fanfare' });
   }
 

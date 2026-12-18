@@ -4,7 +4,6 @@
 // Self-contained: polls a few times per second and cleans itself up when the UI root goes away.
 import { el } from './dom.js';
 import { t, onLangChange } from '../core/i18n.js';
-import { uiPx } from './uiScale.js';
 
 const ICONS = {
   beginnerClub: '<circle cx="8" cy="6.5" r="2.4"/><circle cx="16.5" cy="9" r="2"/><path d="M4 20c.4-4 2-6.5 4-6.5s3.6 2.5 4 6.5"/><path d="M13 20c.3-3 1.6-4.8 3.5-4.8S19.7 17 20 20"/><path d="M2.5 21.5h19"/>',
@@ -30,11 +29,12 @@ function svg(id, size = 26) {
 export class EventCard {
   /**
    * @param {object} game
-   * @param {HTMLElement} parent the game UI root
+   * @param {HTMLElement} parent where the card is mounted (the left column, .left-stack)
+   * @param {HTMLElement} [uiRoot] the game UI root (has-event class, toolbar lookups); defaults to `parent`
    */
-  constructor(game, parent) {
+  constructor(game, parent, uiRoot) {
     this.game = game;
-    this.parent = parent;
+    this.parent = uiRoot || parent;
     this.root = el('div', { class: 'ev-card', role: 'region', 'aria-live': 'polite' });
     this.root.hidden = true;
     parent.append(this.root);
@@ -149,15 +149,9 @@ export class EventCard {
     this._barEl.style.width = `${Math.round(g.frac * 100)}%`;
   }
 
-  /** stacks the card under the objective card (left column), following its height as it folds / changes */
+  /** the left column (.left-stack) stacks the cards; this only flags that an event card is showing */
   _sync() {
     this.parent.classList.add('has-event');
-    const obj = this.parent.querySelector('.obj-card');
-    let top = 64;
-    if (obj && obj.offsetParent) {
-      top = Math.round(uiPx(obj.getBoundingClientRect().bottom - this.parent.getBoundingClientRect().top) + 8);   // #ui px (GUI scale)
-    }
-    if (this._top !== top) { this._top = top; this.root.style.setProperty('--ev-top', `${top}px`); }
   }
 
   dispose() {

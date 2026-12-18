@@ -381,7 +381,7 @@ export class EconomySystem {
       if (ln.remaining <= 0.5 || ln.daysLeft <= 0) {
         s.loans.splice(i, 1);
         s.missions.flag_loanRepaid = true;
-        ev.emit('toast', { text: t('econ.loanDone'), kind: 'good' });
+        ev.emit('toast', { text: t('econ.loanDone'), kind: 'good', tier: 'news' });
       }
     }
 
@@ -389,7 +389,7 @@ export class EconomySystem {
     if (s.money < 0) {
       const od = Math.ceil(-s.money * LOANS.OVERDRAFT_DAILY_RATE);
       this._charge(od, 'interest');
-      ev.emit('toast', { text: t('econ.overdraft', { amount: fmtEuro(od) }), kind: 'bad' });
+      ev.emit('toast', { text: t('econ.overdraft', { amount: fmtEuro(od) }), kind: 'bad', tier: 'news', important: true, ms: 9000 });
     }
 
     // --- reputation: R += (avg mood at departure (+school bonus) - R) * LERP

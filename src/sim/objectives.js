@@ -222,7 +222,7 @@ export class ObjectivesSystem {
       this._done.push(m.id);
       const name = t(`mission.${m.id}`, this._labelParams(m.id));
       g.events.emit('mission:done', { id: m.id, reward });
-      g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good' });
+      g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good', tier: 'log' });
       g.events.emit('sfx', { name: 'cash' });
     }
   }
@@ -241,12 +241,12 @@ export class ObjectivesSystem {
       const name = t(`mission.${m.id}`, this._labelParams(m.id));
       this._done.push(m.id);
       g.events.emit('mission:done', { id: m.id, reward });
-      g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good' });
+      g.events.emit('toast', { text: reward > 0 ? t('mission.done', { name, reward: formatReward(reward) }) : t('mission.doneNoReward', { name }), kind: 'good', tier: 'log' });
     }
     if (s.stars > starsBefore) {
       if (!s.sandbox) saveBestStars(s.mapId, s.stars);
       g.events.emit('stars:changed', { stars: s.stars });
-      g.events.emit('toast', { text: t('mission.starUp', { stars: s.stars }), kind: 'good' });
+      g.events.emit('toast', { text: t('mission.starUp', { stars: s.stars }), kind: 'good', tier: 'log' });
       g.events.emit('sfx', { name: 'cash' });
     } else if (ids.length) g.events.emit('sfx', { name: 'cash' });
   }
@@ -263,7 +263,7 @@ export class ObjectivesSystem {
       s.stars = stars;
       if (!s.sandbox) saveBestStars(s.mapId, stars);
       g.events.emit('stars:changed', { stars });
-      g.events.emit('toast', { text: t('mission.starUp', { stars }), kind: 'good' });
+      g.events.emit('toast', { text: t('mission.starUp', { stars }), kind: 'good', tier: 'log' });
       g.events.emit('sfx', { name: 'cash' });
     }
   }
