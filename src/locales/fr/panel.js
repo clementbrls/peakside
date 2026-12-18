@@ -27,6 +27,8 @@ export default {
   'panel.piste.perNight': '{cost} par semaine',
   'panel.piste.installCost': 'Installation : {cost}, puis {run} par semaine d’utilisation',
   'panel.piste.edit': 'Modifier le tracé',
+  'panel.piste.exposure': 'Exposition', 'panel.piste.exposure.north': '{dir} · à l’ombre, la neige tient', 'panel.piste.exposure.south': '{dir} · au soleil, la neige fond plus vite',
+  'panel.piste.exposure.side': '{dir}', 'panel.piste.exposure.flat': 'Replat',
   'panel.piste.refund': 'remboursement de 50 %',
   'panel.status.deadEnd': 'Sans issue',
   'panel.piste.unreachable': 'Inaccessible : son départ doit être près de l’arrivée d’une remontée (ou du village).',

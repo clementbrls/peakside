@@ -79,6 +79,16 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); font-weight: 700; font-size: 15px; white-space: nowrap;
 }
 .chip .stack { display: flex; flex-direction: column; line-height: 1.15; }
+/* compass (src/ui/compass.js): a round chip after the weather; the rose turns with the camera, click = north up */
+.hud .chip-compass { appearance: none; cursor: pointer; padding: 4px; width: 46px; flex: none; min-height: 40px; justify-content: center; color: var(--text); font: inherit; }
+.hud .chip-compass:hover { background: #f1f5ff; }
+.cp-rose { display: block; flex: none; width: 30px; height: 30px; will-change: transform; }
+.cp-rose svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cp-ring { fill: none; stroke: rgba(123, 134, 166, .45); stroke-width: 1.5; }
+.cp-ticks { stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
+.cp-n { fill: #e05a5a; }
+.cp-s { fill: #c3cbe0; }
+.cp-hub { fill: #fff; stroke: var(--muted); stroke-width: 1; }
 .chip .val { font-weight: 800; font-variant-numeric: tabular-nums; }
 .chip .val.neg { color: var(--bad); }
 .chip .delta { font-size: 13px; color: var(--good); font-weight: 700; min-height: 12px; }
@@ -491,6 +501,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .menu-foot { margin-top: 18px; gap: 10px 14px; }
 .menu-gear { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 15px; }
 .menu-lang { display: inline-flex; align-items: center; gap: 6px; }
+.menu-gh { text-decoration: none; }
 /* install / update: a small banner floating at the top of the title screen, not a menu entry */
 .menu-banner { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 0; right: 0; margin: 0 auto; width: fit-content; z-index: 2;
   display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100% - 24px)); padding: 7px 8px 7px 14px;

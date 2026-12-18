@@ -24,6 +24,8 @@ export default {
   'panel.piste.perNight': '{cost} per week',
   'panel.piste.installCost': 'Installation: {cost}, then {run} per week of use',
   'panel.piste.edit': 'Edit trace',
+  'panel.piste.exposure': 'Exposure', 'panel.piste.exposure.north': '{dir} · shady, the snow keeps', 'panel.piste.exposure.south': '{dir} · sunny, the snow melts faster',
+  'panel.piste.exposure.side': '{dir}', 'panel.piste.exposure.flat': 'Flat',
   'panel.piste.refund': '50% refund',
   'panel.status.deadEnd': 'Dead end',
   'panel.piste.unreachable': 'Unreachable: its start must be near a lift exit (or the village).',

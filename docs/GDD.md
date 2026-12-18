@@ -179,10 +179,10 @@ Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévi
 
 ## 9. Interface
 
-- Barre du haut : argent (+ variation du jour), date (Saison 2 · Jour 12 · Sam · 10:45 · Vacances de Noël), visiteurs présents/du jour, étoiles + réputation, météo + température, vitesses.
+- Barre du haut : argent (+ variation du jour), date (Saison 2 · Jour 12 · Sam · 10:45 · Vacances de Noël), visiteurs présents/du jour, étoiles + réputation, météo + température, vitesses. Une boussole (après la météo) tourne avec la caméra : l’aiguille rouge montre le nord, un clic remet le nord en haut (touche N). Elle sert à lire l’exposition : une face nord garde sa neige, une face sud la perd (voir Neige). La fiche d’une piste donne aussi son exposition (« Sud-Est · au soleil, la neige fond plus vite »), d’après l’orientation moyenne de ses pentes.
 - Barre d'outils en bas : Sélection, Pistes, Remontées, Bâtiments, Hébergements, Décor, Démolir | Calques (pente, neige) | Station (stats, objectifs), Finances (prix, graphiques), Banque, Menu (sauvegarder, charger, paramètres).
 - Panneaux d'info contextuels, toasts de notification, rapport de nuit (désactivable), bilan de saison.
-- Menu principal : Nouvelle partie (choix carte + bac à sable), Continuer, Charger, Paramètres (langue FR/EN, qualité, volumes), Crédits.
+- Menu principal : une action principale (Continuer, sinon Nouvelle partie), puis Nouvelle partie, Charger et Multijoueur ; en pied, Paramètres (langue, qualité, volumes, et les Crédits), la langue, un lien vers le code sur GitHub, « Jouable hors ligne ». Installer le jeu et la mise à jour prête s’affichent dans un petit bandeau en haut de l’écran, pas comme boutons du menu.
 - Mobile : contrôles tactiles basiques (1 doigt = déplacer, 2 doigts = zoom/rotation, tap = sélectionner), UI qui s'adapte ; la compatibilité complète viendra plus tard.
 
 ## 10. Audio (100 % généré, pas de fichiers)

@@ -16,6 +16,8 @@ export default {
   'ui.weather.sunny': 'Ensoleillé', 'ui.weather.cloudy': 'Nuageux', 'ui.weather.snow': 'Neige', 'ui.weather.storm': 'Tempête',
   'ui.speed.pause': 'Pause', 'ui.speed.x1': 'Vitesse x1', 'ui.speed.x2': 'Vitesse x2', 'ui.speed.x4': 'Vitesse x4',
   'ui.hud.money': 'Trésorerie',
+  'ui.hud.compass': 'Boussole : cliquez pour remettre le nord en haut (touche N)',
+  'ui.dir.n': 'Nord', 'ui.dir.ne': 'Nord-Est', 'ui.dir.e': 'Est', 'ui.dir.se': 'Sud-Est', 'ui.dir.s': 'Sud', 'ui.dir.sw': 'Sud-Ouest', 'ui.dir.w': 'Ouest', 'ui.dir.nw': 'Nord-Ouest',
   'ui.hud.moneyBank': 'Trésorerie : cliquez pour ouvrir la banque',
   'ui.hud.visitors': 'Skieurs présents / visiteurs de la semaine',
   'ui.hud.reputation': 'Étoiles et réputation',
@@ -44,6 +46,7 @@ export default {
   // menu
   'ui.menu.tagline': 'Construisez la station de ski de vos rêves',
   'ui.menu.newGame': 'Nouvelle partie', 'ui.menu.load': 'Charger',
+  'ui.menu.githubTip': 'Le code du jeu sur GitHub (nouvel onglet)',
   'ui.menu.continue': 'Continuer',
   'ui.menu.sandbox': 'Bac à sable',
   'ui.menu.sandboxHint': '5 M€ et tout débloqué',

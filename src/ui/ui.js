@@ -8,6 +8,7 @@ import { InfoPanel } from './infoPanel.js';
 import { ReportModal } from './reportModal.js';
 import { Fx } from './fx.js'; // F2 juice (floating money + star card)
 import { ThoughtFeed } from './thoughtFeed.js';
+import { Compass } from './compass.js'; // north / slope exposure, in the top bar
 import { EventCard } from './eventCard.js'; // F4 daily events card
 import { InvestorCard } from './investorCard.js'; // investor offers (src/sim/investors.js)
 import { FinancePanel } from './financePanel.js';
@@ -43,6 +44,7 @@ export class UISystem {
     if (game.state.options) game.state.options.nightReport = getSettings().nightReport;
     this.toasts = new Toasts(game, this.root);
     this.hud = new Hud(game, this.root);
+    this.compass = new Compass(game, this.hud.root.lastElementChild || this.hud.root); // after the weather chip
     this.toolbar = new Toolbar(game, this.root);
     this.info = new InfoPanel(game, this.root);
     this.report = new ReportModal(game, this.root);
@@ -241,6 +243,7 @@ export class UISystem {
 
   update(dt, simDt) {
     this.hud?.update(dt);
+    this.compass?.update();
     this.info?.update(dt);
     try { this.dock?.view?.update?.(dt); } catch (e) { if (!this._dockErr) { this._dockErr = true; console.error('[ui] dock update', e); } }
   }
@@ -256,6 +259,7 @@ export class UISystem {
     this.report?.dispose();
     this.fx?.dispose();
     this.feed?.dispose();
+    this.compass?.dispose();
     this.hud?.dispose();
     this.toolbar?.dispose();
     this.toasts?.dispose();
