@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { PISTE, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
+import { gapText } from '../../ui/goal.js';
 import { el, fmtMoney } from '../../ui/dom.js';
 import { seg, fmtAlt, fmtAltRange, fmtMeters } from '../../ui/kit.js';
 import { DIFF_COLORS } from '../../entities/pistes.js';
@@ -713,6 +714,15 @@ export class PisteTool {
     return this._dcol[d | 0] || this._dcol[0];
   }
 
+  /** the new piste previewed when the player cannot pay it (src/ui/goal.js FundingCard) */
+  fundingTarget() {
+    const res = this._lastRes;
+    if (this.editId != null || !res || !res.valid) return null;
+    const cost = res.cost + (res.landCost || 0);
+    if (this.game.economy.canAfford(cost)) return null;
+    return { tool: 'piste', type: null, name: t('goal.piste', { len: fmtMeters(res.length) }), cost };
+  }
+
   _updateTip(res, pts) {
     const g = this.game;
     const ev = this._ev;
@@ -747,6 +757,7 @@ export class PisteTool {
       if (res.difficulty > 0 && res.wall) wall = t('piste.tip.wall', { pct: Math.round(res.wall.slope * 100), len: fmtMeters(PISTE.WALL_LEN) });
       sub = parts.join(' · ');
       if (!res.valid && res.reason) warn = t(res.reason, res.reasonParams || undefined);
+      else if (res.valid && !afford && !edit) { const f = g.economy.funding(res.cost + land); if (f) warn = gapText(f); }   // "missing 77 k€ · ~6 weeks"
       // the connection status of both ends is shown on the map (rings + labels): only the reversal note here
       links = { s: null, e: null, rev: res.reversed };
     }

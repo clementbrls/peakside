@@ -96,10 +96,12 @@ export class EconomySystem {
       const over = this.game.state.money < 0;
       const toast = { text: over ? t('econ.overdrawn') : t('econ.cantAfford', { cost: fmtEuro(cost) }), kind: 'bad' };
       if (category === 'build') {
-        // offer the smallest loan that covers the shortfall (the player confirms it: src/ui/toast.js)
+        // offer the loan that covers the shortfall (rounded up to LOANS.STEP; the player confirms it: src/ui/toast.js),
+        // only while its repayments stay a safe share of the weekly result (the bank panel still lends above it)
         const loan = this.loanFor(cost - this.game.state.money);
-        if (loan) { toast.action = { label: t('econ.borrow.btn', { amount: fmtEuro(loan) }), event: 'bank:borrowAsk', amount: loan }; toast.ttl = 9000; }
-        else toast.text += ' ' + t(this.maxDebt() - this.totalDebt() < LOANS.AMOUNTS[0] - 0.5 ? 'econ.borrow.ceiling' : 'econ.borrow.tooBig');
+        if (loan && this.safeLoan(loan)) { toast.action = { label: t('econ.borrow.btn', { amount: fmtEuro(loan) }), event: 'bank:borrowAsk', amount: loan }; toast.ttl = 9000; }
+        else if (loan) toast.text += ' ' + t('econ.borrow.risky', { pct: Math.round(LOANS.SAFE_SHARE * 100) });
+        else toast.text += ' ' + t(this.loanRoom() < LOANS.STEP ? 'econ.borrow.ceiling' : 'econ.borrow.tooBig');
       }
       ev.emit('toast', toast);
       ev.emit('sfx', { name: 'error' });
@@ -476,6 +478,7 @@ export class EconomySystem {
       const od = Math.ceil(-s.money * LOANS.OVERDRAFT_DAILY_RATE);
       this._charge(od, 'interest');
       ev.emit('toast', { text: t('econ.overdraft', { amount: fmtEuro(od) }), kind: 'bad', tier: 'news', important: true, ms: 9000 });
+      ev.emit('problem:new', { kind: 'overdraft', key: 'overdraft' });   // "advance to the goal" stops (src/sim/fastForward.js)
     }
 
     // --- reputation: R += (avg mood at departure (+school bonus) - R) * LERP
@@ -601,14 +604,131 @@ export class EconomySystem {
     return d;
   }
 
-  /** Smallest loan offer (LOANS.AMOUNTS) that covers `need` euros and that the debt ceiling still allows, or 0. */
+  /** The loan that covers `need` euros (rounded up to LOANS.STEP) if the debt ceiling still allows it, or 0. */
   loanFor(need) {
-    for (const a of LOANS.AMOUNTS) if (a >= need && this.canBorrow(a)) return a;
-    return 0;
+    if (!(need > 0)) return 0;
+    const a = Math.ceil(need / LOANS.STEP - 1e-9) * LOANS.STEP;
+    return this.canBorrow(a) ? a : 0;
   }
 
-  /** Can a loan of `amount` be taken now? */
-  canBorrow(amount) { return amount > 0 && this.totalDebt() + amount <= this.maxDebt() + 0.5; }
+  /** Largest loan the ceiling still allows (a multiple of LOANS.STEP, 0 when full). */
+  loanRoom() { return Math.max(0, Math.floor((this.maxDebt() - this.totalDebt() + 0.5) / LOANS.STEP) * LOANS.STEP); }
+
+  /** Can a loan of `amount` be taken now? (any positive multiple of LOANS.STEP within the ceiling) */
+  canBorrow(amount) {
+    if (!(amount > 0) || Math.abs(amount / LOANS.STEP - Math.round(amount / LOANS.STEP)) > 1e-6) return false;
+    return this.totalDebt() + amount <= this.maxDebt() + 0.5;
+  }
+
+  // ------------------------------------------------------------------ pace: loan burden, time to save, goal
+  /** the last LOANS.REF_WEEKS weeks of the history (night reports) */
+  _refWeeks() { const h = this.game.state.stats.history || []; return h.slice(-LOANS.REF_WEEKS); }
+
+  /** mean weekly operating result (the night report's `net`, the HUD's measure) over the last LOANS.REF_WEEKS weeks,
+   *  null before the first week */
+  refWeeklyResult() {
+    const w = this._refWeeks();
+    return w.length ? w.reduce((a, h) => a + (h.net || 0), 0) / w.length : null;
+  }
+
+  /** mean weekly change of the cash from running the resort (operating result minus the loan principal repaid; mission
+   *  bonuses and constructions left out) over the last LOANS.REF_WEEKS weeks, null before the first week */
+  weeklyCashFlow() {
+    const w = this._refWeeks();
+    return w.length ? w.reduce((a, h) => a + (h.net || 0) - ((h.expenses && h.expenses.loan) || 0), 0) / w.length : null;
+  }
+
+  /** weekly repayment (principal + interest) of the current loans, plus a new loan of `extra` */
+  loanPayments(extra = 0) {
+    let p = 0;
+    for (const l of this.game.state.loans) p += Math.min(l.dailyPayment, l.remaining);
+    if (extra > 0) p += extra * (1 + LOANS.FLAT_INTEREST) / LOANS.DURATION_DAYS;
+    return p;
+  }
+
+  /**
+   * Loan burden: weekly repayments (current loans + a new loan of `extra`) / mean weekly operating result over the last
+   * LOANS.REF_WEEKS weeks. 0.25 = a quarter of the result goes to the bank. 0 with nothing to repay, Infinity when the
+   * recent result is <= 0, null before the first week (no reference yet).
+   * @param {number} [extra] principal of a loan being considered
+   * @returns {number|null}
+   */
+  loanBurden(extra = 0) {
+    const pay = this.loanPayments(extra);
+    if (!(pay > 0)) return 0;
+    const ref = this.refWeeklyResult();
+    if (ref == null) return null;
+    return ref > 0 ? pay / ref : Infinity;
+  }
+
+  /** colour band of a burden: 'ok' (<= 25 %), 'warn' (<= LOANS.SAFE_SHARE), 'bad', or null (no reference week) */
+  burdenLevel(b) { return b == null ? null : b <= 0.25 ? 'ok' : b <= LOANS.SAFE_SHARE ? 'warn' : 'bad'; }
+
+  /** may a loan of `amount` be OFFERED to the player (toast, build preview)? within the ceiling and the burden after it
+   *  stays <= LOANS.SAFE_SHARE (or is unknown: first week). The bank panel lends above it, with a warning. */
+  safeLoan(amount) {
+    if (!this.canBorrow(amount)) return false;
+    const b = this.loanBurden(amount);
+    return b == null || b <= LOANS.SAFE_SHARE;
+  }
+
+  /** weeks of saving at the recent pace before `cost` is affordable: 0 = now, Infinity = the cash does not grow,
+   *  null = no week played yet */
+  weeksToAfford(cost) {
+    const s = this.game.state;
+    if (this.canAfford(cost)) return 0;
+    const flow = this.weeklyCashFlow();
+    if (flow == null) return null;
+    if (!(flow > 0)) return Infinity;
+    return Math.max(1, Math.ceil((cost - s.money) / flow - 1e-9));
+  }
+
+  /**
+   * How a purchase the player cannot pay could be funded (build preview, toolbar card, goal chip).
+   * @param {number} cost euros
+   * @returns {null|{cost:number, gap:number, weeks:number|null, loan:number, loanWeekly:number, burden:number|null, safe:boolean}}
+   *   null when affordable now; `loan` 0 when the ceiling cannot cover the gap; `safe` = the loan may be offered
+   */
+  funding(cost) {
+    if (this.canAfford(cost)) return null;
+    const gap = Math.max(0, cost - this.game.state.money);
+    const loan = this.loanFor(gap);
+    return {
+      cost, gap, weeks: this.weeksToAfford(cost), loan,
+      loanWeekly: loan ? loan * (1 + LOANS.FLAT_INTEREST) / LOANS.DURATION_DAYS : 0,
+      burden: loan ? this.loanBurden(loan) : null, safe: !!loan && this.safeLoan(loan),
+    };
+  }
+
+  /**
+   * Pins a savings goal (one at a time, saved; personal in multiplayer: never in the snapshots).
+   * @param {{tool:string, type?:string|null, name?:string, cost:number}} g tool to reopen, item type, display name, price
+   */
+  setGoal(g) {
+    if (!g || !(g.cost > 0) || !g.tool) return null;
+    const s = this.game.state;
+    s.goal = { tool: g.tool, type: g.type || null, name: g.name || '', cost: Math.round(g.cost), base: this.goalCount(g.tool, g.type), notified: false };
+    this.game.events.emit('goal:changed', { goal: s.goal });
+    return s.goal;
+  }
+
+  /** unpins the savings goal */
+  clearGoal() {
+    const s = this.game.state;
+    if (!s.goal) return;
+    s.goal = null;
+    this.game.events.emit('goal:changed', { goal: null });
+  }
+
+  /** how many things of the goal's kind the resort has (the goal is done when one more exists) */
+  goalCount(tool, type) {
+    const s = this.game.state;
+    if (tool === 'piste') return s.pistes.length;
+    const list = tool === 'lift' ? s.lifts : tool === 'decoration' ? s.decorations : s.buildings;
+    let n = 0;
+    for (const o of list) if (!type || o.type === type) n++;
+    return n;
+  }
 
   /** accepts the investors' pending offer: places it (host call in multiplayer). @returns {number|null} building id */
   acceptInvestorOffer(deal, x, z, rot) { return this.investors ? this.investors.accept(deal, x, z, rot) : null; }
@@ -617,14 +737,14 @@ export class EconomySystem {
   declineInvestorOffer() { return this.investors ? this.investors.decline() : false; }
 
   /**
-   * Takes a loan: cash in now, `principal x 1.10` repaid over 45 nights.
-   * @param {number} amount principal (one of LOANS.AMOUNTS)
-   * @returns {object|null} the loan, or null when above the debt ceiling
+   * Takes a loan: cash in now, `principal x 1.10` repaid in equal weekly payments over LOANS.DURATION_DAYS (30) weeks.
+   * @param {number} amount principal: any positive multiple of LOANS.STEP (LOANS.AMOUNTS are the panel's presets)
+   * @returns {object|null} the loan, or null when above the debt ceiling (or not a multiple of LOANS.STEP)
    */
   takeLoan(amount) {
     const g = this.game, s = g.state;
     if (!this.canBorrow(amount)) {
-      g.events.emit('toast', { text: t('econ.loanRefused', { max: fmtEuro(this.maxDebt()) }), kind: 'bad' });
+      g.events.emit('toast', { text: amount > 0 && this.totalDebt() + amount <= this.maxDebt() + 0.5 ? t('econ.loanStep', { step: fmtEuro(LOANS.STEP) }) : t('econ.loanRefused', { max: fmtEuro(this.maxDebt()) }), kind: 'bad' });
       g.events.emit('sfx', { name: 'error' });
       return null;
     }

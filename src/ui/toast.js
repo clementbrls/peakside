@@ -11,6 +11,7 @@ import { isCompact } from './layout.js';
 import { uiPx } from './uiScale.js';
 import { fmtMoney } from './dom.js';
 import { LOANS } from '../config/balance.js';
+import { burdenInfo } from './goal.js';
 
 const LIFETIME = 3800;
 const NEWS_LIFETIME = 6000;
@@ -158,11 +159,16 @@ export class Toasts {
     const g = this.game, e = g.economy;
     if (!e || !e.canBorrow(amount)) return;
     const total = Math.round(amount * (1 + LOANS.FLAT_INTEREST));
-    confirmModal(this.root.parentElement || document.body, {
+    const m = confirmModal(this.root.parentElement || document.body, {
       title: t('econ.borrow.title', { amount: fmtMoney(amount) }), game: g, okText: t('econ.borrow.ok'),
       text: t('econ.borrow.text', { amount: fmtMoney(amount), total: fmtMoney(total), daily: fmtMoney(total / LOANS.DURATION_DAYS), days: LOANS.DURATION_DAYS }),
       onOk: () => { e.takeLoan(amount); },
     });
+    // what all the loans would take from the weekly result (warning only: the player decides)
+    const b = burdenInfo(g, amount);
+    const lines = [el('div', { class: `burden burden-${b.level || 'none'}`, text: b.text })];
+    if (b.level === 'bad') lines.push(el('div', { class: 'hint', text: t('econ.borrow.heavy', { pct: Math.round(LOANS.SAFE_SHARE * 100) }) }));
+    m.body.insertBefore(el('div', { class: 'burden-box' }, lines), m.body.lastElementChild);
   }
 
   _schedule(node, life = LIFETIME) {

@@ -10,6 +10,13 @@ export default {
   'econ.loanRefused': 'La banque refuse : plafond d\'endettement de {max}. Gagnez des étoiles pour l\'augmenter.',
   'econ.loanRepaid': 'Prêt remboursé par anticipation ({amount}).',
   'econ.loanDone': 'Dernière échéance versée : prêt soldé !',
+  'econ.loanStep': 'La banque prête par tranches de {step}.',
+  'econ.borrow.risky': "La banque pourrait prêter, mais les remboursements dépasseraient {pct} % de votre résultat : voyez la banque.",
+  'econ.borrow.burden': 'Remboursements : {pay}/sem. = {pct} % de votre résultat',
+  'econ.borrow.burdenNone': 'Remboursements : {pay}/sem. (pas encore de semaine de référence)',
+  'econ.borrow.burdenNeg': 'Remboursements : {pay}/sem., alors que votre résultat récent est négatif',
+  'econ.borrow.burdenZero': 'Aucun remboursement en cours',
+  'econ.borrow.heavy': "Au-delà de {pct} % du résultat, il restera peu pour investir pendant 30 semaines.",
 
   // Banque
   'econ.bank.title': 'Banque',
@@ -20,6 +27,9 @@ export default {
   'econ.bank.daily': '{amount} par semaine pendant {days} semaines',
   'econ.bank.noLoans': 'Aucun prêt en cours. La station est libre de dettes.',
   'econ.bank.interest': 'Intérêts fixes de 10 %, remboursés sur {n} semaines.',
+  'econ.bank.free': 'Montant libre',
+  'econ.bank.room': 'Vous pouvez encore emprunter {amount}.',
+  'econ.bank.full': "Plafond d'endettement atteint : les étoiles le relèvent.",
 
   // Finances
   'econ.fairPrice': 'Prix conseillé : {price} (prix juste {fair})',

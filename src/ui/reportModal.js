@@ -38,6 +38,8 @@ export class ReportModal {
     const key = `${r.season}:${r.day}`;
     if (key === this._lastNight) return; // may be emitted twice (economy + simulation)
     this._lastNight = key;
+    // "advance to the goal" chains the weeks: no card, its digest sums them up (src/sim/fastForward.js, ui/goal.js)
+    if (this.game.fastForward?.chaining) return;
     if (this.game.state.options?.nightReport === false) {
       // no report: the night just passes (small toast); the season-end report still shows
       this.game.events.emit('toast', { text: 'fx.night.passed', params: { net: fmtMoney(r.net || 0, { sign: true }) }, kind: (r.net || 0) >= 0 ? 'good' : 'info', tier: 'news', important: true });

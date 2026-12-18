@@ -294,7 +294,10 @@ export class WeatherSystem {
       p.quality = Math.round(q * 1000) / 1000;
 
       // automatic closing / reopening on the bottom depth
-      if (depth < PISTE.CLOSE_BELOW_CM && p.open !== false) { p.open = false; p.autoClosed = true; changed = true; }
+      if (depth < PISTE.CLOSE_BELOW_CM && p.open !== false) {
+        p.open = false; p.autoClosed = true; changed = true;
+        game.events?.emit('problem:new', { kind: 'snowClosed', key: `snowClosed:${p.id}`, id: p.id });   // src/sim/fastForward.js
+      }
       else if (p.autoClosed && depth >= PISTE.CLOSE_BELOW_CM + 5) { p.open = true; p.autoClosed = false; changed = true; }
     }
     if (changed) game.events?.emit('pistes:changed', { id: null });

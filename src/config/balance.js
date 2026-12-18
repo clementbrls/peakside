@@ -427,7 +427,10 @@ export const REPUTATION = {
 };
 
 export const LOANS = {
-  AMOUNTS: [50000, 150000, 400000, 1000000],
+  AMOUNTS: [50000, 150000, 400000, 1000000], // quick presets of the bank panel; any multiple of STEP can be borrowed
+  STEP: 10000,               // loans are taken in steps of 10 k (economy.loanFor rounds a shortfall up to it)
+  SAFE_SHARE: 0.4,           // loans are OFFERED (toast, build preview) only while the repayments stay <= 40 % of the result
+  REF_WEEKS: 5,              // weeks of history behind the "recent weekly result" (loan burden, savings goal ETA)
   MAX_DEBT_BASE: 100000, MAX_DEBT_PER_STAR: 180000,
   FLAT_INTEREST: 0.10,       // total repaid = principal * 1.10
   DURATION_DAYS: 30,         // weeks (1.5 season)

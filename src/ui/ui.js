@@ -25,6 +25,7 @@ import { t, onLangChange } from '../core/i18n.js';
 import { getMap } from '../config/maps.js';
 import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '../core/save.js';
 import { NetChip, openNetPanel } from './netPanel.js';
+import { FundingCard, openDigest } from './goal.js'; // build preview "missing X · ~N weeks" card, "advance to the goal" digest
 
 const DOCKS = { station: StationPanel, finances: FinancePanel, bank: BankPanel };
 
@@ -58,6 +59,7 @@ export class UISystem {
     this.eventCard = new EventCard(game, this.leftStack, this.root); // F4 daily events (cleans itself up with the root)
     this.investorCard = new InvestorCard(game, this.leftStack, this.root); // investor offers, stacked under the event card
     this.milestones = new Milestones(game);
+    this.funding = new FundingCard(game, this.root);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
     this.registerPanel('menu', () => this._pauseMenu());
     this.netChip = new NetChip(game, this.root); // multiplayer room chip (hidden in solo)
@@ -66,6 +68,7 @@ export class UISystem {
     this._offs = [
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
       game.events.on('autosaved', () => this._flashSaved()),
+      game.events.on('fastforward:digest', (d) => openDigest(game, this.root, d)),
       onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
     ];
     this._onKey = (e) => this._key(e);
@@ -278,6 +281,7 @@ export class UISystem {
     this.compass?.dispose();
     this.hud?.dispose();
     this.toolbar?.dispose();
+    this.funding?.dispose();
     this.toasts?.dispose();
     clearTimeout(this._savedT);
     this.journal?.dispose();

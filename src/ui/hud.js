@@ -9,6 +9,7 @@ import { snowDatum } from '../sim/snow.js';
 import { FastForward } from '../sim/fastForward.js';
 import { uiPx } from './uiScale.js';
 import { levelGauge, levelNeeds } from './demandView.js';
+import { GoalChip } from './goal.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -133,6 +134,7 @@ export class Hud {
 
     // "go to tonight": plays the rest of the day at full speed (src/sim/fastForward.js); hidden at night and for guests
     this.ff = new FastForward(this.game);
+    this.game.fastForward = this.ff;   // also "advance to the goal" (goal chip, bank panel)
     this.ffBtn = el('button', { class: 'speed-btn speed-ff', onclick: () => { this.ff.toggle(); this.game.events.emit('sfx', { name: 'click' }); }, html: icon('toEnd', 18) });
     this.speedWrap.append(this.ffBtn);
 
@@ -143,8 +145,11 @@ export class Hud {
     this._clickable(this.visitors, { panel: 'station', tab: 'visitors' });
     this._clickable(this.rep, { panel: 'station', tab: 'objectives' });
 
+    // pinned savings goal: a chip next to the cash (wide screens) + a bar along the cash chip (src/ui/goal.js)
+    this.goal = new GoalChip(this.game, this.money);
+
     this.root = el('div', { class: 'hud' }, [
-      el('div', { class: 'hud-group' }, [this.money, this.date]),
+      el('div', { class: 'hud-group' }, [this.money, this.goal.root, this.date]),
       el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
     ]);
     parent.append(this.root);
@@ -271,6 +276,8 @@ export class Hud {
     if (Math.abs(fl.financing) >= 1) tip.push(t('ui.hud.moneyLoan', { amount: fmtMoney(-Math.round(fl.financing), { sign: true }) }));
     if (Math.abs(fl.grants) >= 1) tip.push(t('ui.hud.moneyGrant', { amount: fmtMoney(Math.round(fl.grants), { sign: true }) }));
     if (fl.borrowed >= 1) tip.push(t('ui.hud.moneyBorrowed', { amount: fmtMoney(Math.round(fl.borrowed), { sign: true }) }));
+    this.goal.refresh();
+    if (s.goal) tip.push(this.goal.tipLine());
     const tipS = tip.join('\n');
     if (this._cache.moneyTip !== tipS) {
       this._cache.moneyTip = tipS;
@@ -318,6 +325,8 @@ export class Hud {
   dispose() {
     for (const off of this._offs) off();
     this.ff?.dispose();
+    if (this.game.fastForward === this.ff) this.game.fastForward = null;
+    this.goal?.dispose();
     this._ro?.disconnect();
     window.removeEventListener('keydown', this._onKey);
     if (this._tipRoot) {
