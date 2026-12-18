@@ -271,8 +271,14 @@ export class BuildingSystem {
       const lx = i & 1 ? hw : -hw, lz = i & 2 ? hd : -hd;
       if (!terrain.isInside(x + lx * cs + lz * sn, z - lx * sn + lz * cs, EDGE_MARGIN)) { res.reason = 'outside'; return res; }
     }
-    // land not bought yet (maps with zones, src/sim/zones.js); investors too
-    if (g.zones && !g.zones.rectOwned(x, z, def.w, def.d, rot)) { res.reason = 'land'; return res; }
+    // land (maps with zones, src/sim/zones.js): tiles not owned yet are bought with the building (res.land, cost
+    // apart); locked by stars = refused (res.landWhy says why). Investors bring their own land.
+    if (g.zones && g.zones.enabled && !inv) {
+      const land = g.zones.landForRect(x, z, def.w, def.d, rot);
+      if (land.locked) { res.reason = 'land'; res.landWhy = land.locked.text; return res; }
+      res.land = land; res.landCost = land.cost;
+      res.affordable = g.state.sandbox || g.state.money >= def.cost + land.cost;
+    }
     // road (procedural map, src/entities/road.js): nothing is built on it; a parking (def.road) must be beside it
     if (def.road) {
       if (!g.road || !g.road.enabled) { res.reason = 'noRoad'; return res; }
@@ -358,13 +364,15 @@ export class BuildingSystem {
     if (!pv.valid) {
       if (!inv) {
         const minAlt = Math.round(realAlt((def.minAltitudeRatio || 0) * g.terrain.maxHeight));
-        g.events.emit('toast', { text: t(`building.invalid.${pv.reason}`, { alt: `${minAlt} m` }), kind: 'bad' });
+        g.events.emit('toast', { text: t(`building.invalid.${pv.reason}`, { alt: `${minAlt} m`, why: pv.landWhy || '' }), kind: 'bad' });
         g.events.emit('sfx', { name: 'error' });
       }
       return null;
     }
     if (!inv && def.investor) return null; // lodging is investor-only
-    if (!inv && !g.economy.spend(def.cost, 'build')) return null;
+    const rc = !inv && g.zones ? g.zones.reserve(pv.land, def.cost) : null; // land not owned yet: bought with it
+    if (!inv && g.zones && !rc) return null;
+    if (!inv && !g.economy.spend(def.cost, 'build')) { g.zones?.settle(rc, false); return null; }
     const s = g.state;
     const b = { id: allocId(s), type, x, z, rot, open: true };
     if (inv) b.owner = 'investor';
@@ -382,6 +390,7 @@ export class BuildingSystem {
       g.events.emit('sfx', { name: 'build' });
       const bid = b.id;
       g.undo?.push({ kind: 'building', amount: def.cost, valid: () => this._recs.has(bid), undo: () => this.remove(bid, { refund: false }) });
+      g.zones?.settle(rc, true);
     }
     return b.id;
   }

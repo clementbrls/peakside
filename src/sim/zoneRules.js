@@ -1,4 +1,4 @@
-// Land-purchase rules (pure, Node-compatible: also used by tools/balance-sim.mjs). See src/sim/zones.js.
+// Land rules (pure, Node-compatible: also used by tools/balance-sim.mjs). See src/sim/zones.js.
 // Numbers: `zones` block of the map in src/config/maps.js.
 
 /** start tiles (indices) of a map with zones around its start village (map.startHome, else map.home) */
@@ -25,10 +25,23 @@ export function ringDistance(g, start, i) {
   return best;
 }
 
-/** stars needed to buy a tile at ring distance `ring` */
-export function tileStars(Z, ring) {
+/** stars needed to buy a tile at ring distance `ring` (glacier: at least Z.glacierStars) */
+export function tileStars(Z, ring, glacier = false) {
   const gate = Z.starGate || [0];
-  return gate[Math.min(Math.max(0, ring), gate.length - 1)] | 0;
+  const s = gate[Math.min(Math.max(0, ring), gate.length - 1)] | 0;
+  return glacier ? Math.max(s, Z.glacierStars | 0) : s;
+}
+
+/**
+ * Named star sector of a tile (what the build previews say when the land is locked): 'glacier' when the tile is mostly
+ * ice and that gate is the binding one, else by the stars of its ring ('near' 1, 'far' 2, 'remote' 3+); null if free.
+ * @returns {{key:string, stars:number}|null}
+ */
+export function tileSector(Z, ring, glacier = false) {
+  const stars = tileStars(Z, ring, glacier);
+  if (stars <= 0) return null;
+  if (glacier && stars > tileStars(Z, ring, false)) return { key: 'glacier', stars };
+  return { key: stars === 1 ? 'near' : stars === 2 ? 'far' : 'remote', stars };
 }
 
 /**
@@ -63,14 +76,14 @@ export function tileInterest(Z, vert) {
 }
 
 /**
- * Price of a tile (euros, rounded to 1 k, at least 1 k).
+ * Price of a tile (euros, rounded to 1 k, at least 1 k). Depends only on the place (skiable drop, snow), never on
+ * how much land the player already owns: a big domain pays its land at the same rate as a small one.
  * @param {object} Z map.zones
- * @param {number} bought tiles already bought (owned minus start tiles)
  * @param {number} vert vertical drop available in the tile (m)
  * @param {number} [snow] mean snow reliability of the tile 0..1 (1 = reliable snow: full price)
  */
-export function tilePrice(Z, bought, vert, snow = 1) {
-  const p = Z.basePrice * (1 + Z.growth * Math.max(0, bought)) * tileInterest(Z, vert) * snowPriceFactor(Z, snow);
+export function tilePrice(Z, vert, snow = 1) {
+  const p = Z.basePrice * tileInterest(Z, vert) * snowPriceFactor(Z, snow);
   return Math.max(1000, Math.round(p / 1000) * 1000);
 }
 

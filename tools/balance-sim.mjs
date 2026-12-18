@@ -212,15 +212,13 @@ for (const id in LEN) for (const type in LEN[id]) {
 function itemCost(map, it) {
   if (it.k === 'bld') return B.BUILDINGS[it.type].cost;
   if (it.k === 'snow') return B.PISTE.SNOWMAKING_COST_PER_M * it.len;
-  if (it.k === 'land') { let c = 0; for (let j = 0; j < it.n; j++) c += tilePrice(map.zones, (it.boughtBefore || 0) + j, it.vert); return c; }
+  if (it.k === 'land') return it.n * tilePrice(map.zones, it.vert); // flat per tile (never the land already owned)
   let c = liftCost(map, it.type, it.len);
   for (const [, len] of it.pistes) c += pisteCost(map, len);
   return c;
 }
 const itemStars = (it) => (it.k === 'bld' ? B.BUILDINGS[it.type].stars : it.k === 'lift' ? B.LIFTS[it.type].stars : it.k === 'land' ? it.stars : 0);
 const itemName = (it) => (it.k === 'bld' ? it.type : it.k === 'snow' ? 'snowmaking' : it.k === 'land' ? `land x${it.n}` : `${it.type}${it.len}m`);
-// land items: price depends on the plots already bought (plan order)
-for (const id in PLANS) { let n = 0; for (const it of PLANS[id]) if (it.k === 'land') { it.boughtBefore = n; n += it.n; } }
 
 // ---------------------------------------------------------------- simulation
 function newGame(map, rng) {
@@ -798,6 +796,7 @@ function eventsReport() {
   console.log(`Peakside — daily events (F4) check: ${RUNS} runs/map, ${nS} seasons, modes ${modes.join(' / ')}`);
   for (const map of MAPS) {
     if (ONLY && map.id !== ONLY) continue;
+    if (!PLANS[map.id]) { console.log(`\n(${map.id}: no scripted build plan, not simulated)`); continue; }
     console.log(`\n=== ${map.id} ===`);
     console.log('mode     | season net (S1 S2 S3...)              | money end | rep | ★   | event days');
     const per = {};

@@ -720,8 +720,10 @@ export class PisteTool {
       dot = DIFF_COLORS[res.difficulty] || dot;
       head = t(`piste.diff.${res.difficulty}`);
       if (cur && cur.kind) head += ` · ${t(`piste.snap.${cur.kind}`)}`;
-      const afford = g.economy.canAfford(res.cost);
-      main = `${fmtMeters(res.length)} · ${edit ? `${t('piste.tip.costDelta')} ` : ''}${fmtMoney(res.cost)}`;
+      const land = res.landCost || 0; // land not owned yet, bought with the piste (src/sim/zones.js)
+      const afford = g.economy.canAfford(res.cost + land);
+      main = `${fmtMeters(res.length)} · ${edit ? `${t('piste.tip.costDelta')} ` : ''}${fmtMoney(res.cost + land)}`;
+      if (land > 0) main += ` (${t('zones.tip.land', { price: fmtMoney(land) })})`;
       this.tipMain.style.color = afford ? 'var(--text)' : 'var(--bad)';
       const parts = [t('piste.tip.width', { w: dispM(this.width) })];
       const P = res.polyline;

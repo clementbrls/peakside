@@ -225,7 +225,7 @@ export class BuildTool {
     const pv = c.pv, def = this._def, s = this.game.state;
     const link = c.link;
     const liftTop = def.patrollers ? !!liftTopNear(this.game, c.x, c.z) : false;
-    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}|${liftTop}|${pv.skiIn}`;
+    const key = `${this.type}|${pv.valid}|${pv.reason}|${pv.affordable}|${s.stars}|${link ? link.text : ''}|${liftTop}|${pv.skiIn}|${pv.landCost || 0}|${pv.landWhy || ''}`;
     if (key !== this._tipKey) {
       this._tipKey = key;
       tip.replaceChildren();
@@ -234,8 +234,10 @@ export class BuildTool {
         el('div', { class: 'bt-desc', text: t(this._isDeco ? `deco.desc.${this.type}` : `building.desc.${this.type}`) }),
         this._isLodging
           ? this._row(t('investor.tip.deal'), this.deal === 'partner' ? t('investor.deal.partnerCost', { cost: fmtMoney(pv.cost) }) : t('investor.deal.free'), !pv.affordable)
-          : this._row(t('building.tip.cost'), fmtMoney(pv.cost), !pv.affordable),
+          : this._row(t('building.tip.cost'), fmtMoney(pv.cost + (pv.landCost || 0)), !pv.affordable),
       ];
+      // land not owned yet, bought with the building (included in the cost above; src/sim/zones.js)
+      if (pv.landCost > 0) rows.push(this._row(t('zones.row.land'), fmtMoney(pv.landCost)));
       this._altRow = this._row(t('building.tip.altitude'), '');
       rows.push(this._altRow);
       if (this._isDeco) {
@@ -266,7 +268,7 @@ export class BuildTool {
         ln.style.color = LEVEL_COLORS[link.level];
         rows.push(ln);
       }
-      if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`, { alt: fmtAlt((def.minAltitudeRatio || 0) * this.game.terrain.maxHeight) }) }));
+      if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`, { alt: fmtAlt((def.minAltitudeRatio || 0) * this.game.terrain.maxHeight), why: pv.landWhy || '' }) }));
       for (const r of rows) tip.append(r);
       tip.classList.toggle('bt-invalid', !pv.valid);
     }
