@@ -104,7 +104,7 @@ export class Toolbar {
       onLangChange(() => this._refreshLabels()),
       game.events.on('stars:changed', () => this._syncPatrolOverlay()),
       game.events.on('game:loaded', () => this._syncPatrolOverlay()),
-      onCompactChange(() => { this._setViews(false); this._setMore(false); this._refreshLabels(); }),
+      onCompactChange(() => this._layoutChanged()),
     ];
     this._outside = (e) => {
       if (this.openMenu && !this.root.contains(e.target)) this._closeMenu();
@@ -153,6 +153,10 @@ export class Toolbar {
       this._onTool(def, b);
     };
     window.addEventListener('keydown', this._digit);
+    // phone <-> wide switch (the media query's change event does not always fire, e.g. under device emulation)
+    this._compact = isCompact();
+    this._onResize = () => { if (isCompact() !== this._compact) this._layoutChanged(); };
+    window.addEventListener('resize', this._onResize);
     this._refreshLabels();
     this._syncPatrolOverlay();
     this._setOverlay(game.terrain?.overlay || 'none');
@@ -160,6 +164,11 @@ export class Toolbar {
     this._undoTimer = setInterval(() => this._syncActions(), 1000);
     this._syncOptional();
     this._syncActions();
+  }
+
+  _layoutChanged() {
+    this._compact = isCompact();
+    this._setViews(false); this._setMore(false); this._refreshLabels();
   }
 
   _syncActions() {
@@ -708,6 +717,7 @@ export class Toolbar {
     window.removeEventListener('pointerdown', this._outside);
     window.removeEventListener('keydown', this._esc, true);
     window.removeEventListener('keydown', this._digit);
+    window.removeEventListener('resize', this._onResize);
     clearInterval(this._undoTimer);
     this.legendEl?.remove();
     this._altProbe(false);
