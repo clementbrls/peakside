@@ -79,8 +79,8 @@ const EAT_RESTAURANT = 0.55, EAT_CAFE_ALONE = 0.4, EAT_CAFE_WITH_RESTO = 0.2;
 const FRICTION = -8;               // unmodelled mood friction (walking, crowds, bad turns...)
 
 const liftRides = (type) => (B.LIFTS[type].seats / B.LIFTS[type].interval) * OPEN_SECONDS * USABLE;
-const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.COST_PER_TREE * len * 0.5 * map.treeDensity * WIDTH / 40;
-const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.COST_PER_TREE * len * 16 * map.treeDensity / 60;
+const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.CLEAR_COST_PER_M2 * WIDTH * len * 0.5 * map.treeDensity; // forest share of the piste
+const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.CLEAR_COST_PER_M2 * 16 * len * map.treeDensity * 2 / 3; // 16 m corridor
 
 // ---------------------------------------------------------------- scripted build orders
 // piste lengths follow the lift length x ~1.3 (winding). [difficulty, length]

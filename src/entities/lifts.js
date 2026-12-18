@@ -361,7 +361,7 @@ export class LiftSystem {
     if (res.length < def.maxLen * 2) {
       res.trees = g.trees?.countInSegment ? g.trees.countInSegment(a.x, a.z, b.x, b.z, LIFT_TREE_CORRIDOR) : 0;
     }
-    res.cost = Math.round(def.cost + res.length * def.costPerM + res.trees * PISTE.COST_PER_TREE);
+    res.cost = Math.round(def.cost + res.length * def.costPerM + res.trees * (g.trees?.costPerTree || 0));
     res.affordable = g.economy?.canAfford ? g.economy.canAfford(res.cost) : true;
 
     if (!terr.isInside(a.x, a.z, MAP_MARGIN) || !terr.isInside(b.x, b.z, MAP_MARGIN)) fail('lift.reason.outside');

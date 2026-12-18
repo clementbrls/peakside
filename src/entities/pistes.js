@@ -427,7 +427,7 @@ export class PisteSystem {
     res.analysis = an;
 
     if (countTrees) res.trees = g.trees.countInPolyline(this._treePts(poly, n), w / 2) || 0;
-    res.cost = Math.round(PISTE.COST_BASE + res.area * PISTE.COST_PER_M2 + res.trees * PISTE.COST_PER_TREE);
+    res.cost = Math.round(PISTE.COST_BASE + res.area * PISTE.COST_PER_M2 + res.trees * (g.trees?.costPerTree || 0));
 
     // validity
     let reason = null, params = null;
@@ -502,7 +502,7 @@ export class PisteSystem {
   _editDelta(p, res) {
     const rt = this.getRuntime(p.id);
     const oldArea = rt ? rt.area : 0;
-    return Math.round(Math.max(0, this._areaCost(res.area) - this._areaCost(oldArea)) + res.trees * PISTE.COST_PER_TREE);
+    return Math.round(Math.max(0, this._areaCost(res.area) - this._areaCost(oldArea)) + res.trees * (this.game.trees?.costPerTree || 0));
   }
 
   _find(id) { return this.game.state.pistes.find((p) => p.id === id) || null; }

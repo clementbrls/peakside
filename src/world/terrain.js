@@ -95,6 +95,11 @@ export class Terrain {
     this.n = n;
     this.cell = cell;
     this.V = n + 1;
+    // render stride: the drawn mesh samples every rs-th heightmap vertex (quality preset terrainStride, big grids only:
+    // phones). Heights, picking, slopes and every placement keep the full grid; only the drawn triangles get coarser.
+    const rs = (game.quality && game.quality.terrainStride) | 0;
+    this.rs = rs > 1 && n >= 800 && n % rs === 0 ? rs : 1;
+    this.m = n / this.rs; // drawn quads per side
     this.heights = new Float32Array(this.V * this.V);
     this.maxHeight = 0;
     this.overlay = 'none';
@@ -476,21 +481,32 @@ export class Terrain {
   // (average of its corners + a face-normal cool tint + a tiny per-face brightness noise). Quad (ix,iz) = 6 vertices
   // at offset (iz*n+ix)*6; the triangulation matches heightAt().
   _buildMesh() {
-    const n = this.n, V = this.V;
+    const n = this.n, V = this.V, m = this.m;
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * n * 18), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Uint8ClampedArray(n * n * 18), 3, true)); // normalized 8-bit (clamps and rounds on write): 4x less memory / upload
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * m * 18), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Uint8ClampedArray(m * m * 18), 3, true)); // normalized 8-bit (clamps and rounds on write): 4x less memory / upload
     // per-face data for the GPU overlays (slope / snow depth / rock, flat per face; see _overlayShader)
-    geo.setAttribute('ovl', new THREE.BufferAttribute(new Uint8ClampedArray(n * n * 18), 3, true));
+    geo.setAttribute('ovl', new THREE.BufferAttribute(new Uint8ClampedArray(m * m * 18), 3, true));
     this.vcol = new Float32Array(V * V * 3);   // per-vertex colour (the 'none' look, land tint included)
     this.vslope = new Float32Array(V * V);     // slope per vertex
     this.vdepth = new Float32Array(V * V);     // natural snow depth per vertex (cm)
-    this.fAway = new Uint8Array(n * n * 2);    // per face: turned away from the baked sun 0..1 (x255; depends on heights only)
-    this.fHash = new Uint8Array(n * n * 2);    // per face: brightness noise 0..1 (x255; -0.5 applied when painting)
+    this.fAway = new Uint8Array(m * m * 2);    // per face: turned away from the baked sun 0..1 (x255; depends on heights only)
+    this.fHash = new Uint8Array(m * m * 2);    // per face: brightness noise 0..1 (x255; -0.5 applied when painting)
     this._nzC = new Float32Array(V * V).fill(NaN);   // cached snow-patch noise (depends on the position only)
     this._toneC = new Float32Array(V * V).fill(NaN); // cached grass-tone noise
     this._dirty = new Uint8Array(V * V);       // vertices changed by a snow-only recolour (facets to redo)
     this.vcov = new Float32Array(V * V); // snow cover 0..1 per vertex (facet shading: cool tint on snow only)
+    // render stride: drawn vertices within one stride of a road (cut banks would cover the road between two coarse
+    // vertices) are drawn no higher than the road next to them, see _drawnH
+    this._roadNear = null;
+    const rm = this.road && this.road.mask, rs = this.rs;
+    if (rm && rs > 1) {
+      const near = (this._roadNear = new Uint8Array(V * V));
+      for (let iz = 0; iz <= n; iz++) for (let ix = 0; ix <= n; ix++) {
+        if (rm[iz * V + ix] !== 1) continue;
+        for (let z = Math.max(0, iz - rs); z <= Math.min(n, iz + rs); z++) for (let x = Math.max(0, ix - rs); x <= Math.min(n, ix + rs); x++) near[z * V + x] = 1;
+      }
+    }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     addContours(mat); // 'alt' overlay: contour lines in the shader (src/world/contours.js)
     this._overlayShader(mat); // 'slope' / 'snow' / 'alt' / 'patrol' ground tints in the shader (no CPU recolour on a switch)
@@ -506,44 +522,63 @@ export class Terrain {
 
   /** vertex index rectangle (inclusive) -> affected quad rectangle */
   _quadRect(ix0, ix1, iz0, iz1) {
-    const n = this.n;
-    return [Math.max(0, ix0 - 1), Math.min(n - 1, ix1), Math.max(0, iz0 - 1), Math.min(n - 1, iz1)];
+    const m = this.m, rs = this.rs;
+    return [Math.max(0, Math.floor(ix0 / rs) - 1), Math.min(m - 1, Math.floor(ix1 / rs)), Math.max(0, Math.floor(iz0 / rs) - 1), Math.min(m - 1, Math.floor(iz1 / rs))];
   }
 
   _markRows(attr, qz0, qz1) {
     attr.clearUpdateRanges();
-    if (qz0 === 0 && qz1 >= this.n - 1) { attr.needsUpdate = true; return; }
-    attr.addUpdateRange(qz0 * this.n * 18, (qz1 - qz0 + 1) * this.n * 18);
+    if (qz0 === 0 && qz1 >= this.m - 1) { attr.needsUpdate = true; return; }
+    attr.addUpdateRange(qz0 * this.m * 18, (qz1 - qz0 + 1) * this.m * 18);
     attr.needsUpdate = true;
+  }
+
+  /** height of a drawn vertex: the heightmap, but never above a road within one render stride (see _buildMesh) */
+  _drawnH(ix, iz) {
+    const V = this.V, i = iz * V + ix, H = this.heights;
+    if (!this._roadNear || !this._roadNear[i]) return H[i];
+    const rm = this.road.mask, rs = this.rs, n = this.n;
+    let h = H[i];
+    for (let z = Math.max(0, iz - rs); z <= Math.min(n, iz + rs); z++) for (let x = Math.max(0, ix - rs); x <= Math.min(n, ix + rs); x++) {
+      const j = z * V + x;
+      if (rm[j] === 1 && H[j] < h) h = H[j];
+    }
+    return h;
   }
 
   _writePositions(ix0, ix1, iz0, iz1) {
     const pos = this.mesh.geometry.attributes.position;
-    const a = pos.array, V = this.V, n = this.n, H = this.heights, cell = this.cell;
+    const a = pos.array, V = this.V, n = this.m, H = this.heights, rs = this.rs, cell = this.cell * rs;
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
     const away = this.fAway, fhash = this.fHash;
     for (let iz = qz0; iz <= qz1; iz++) {
       for (let ix = qx0; ix <= qx1; ix++) {
-        const i00 = iz * V + ix;
-        const i10 = i00 + 1, i01 = i00 + V, i11 = i01 + 1;
         const f = (iz * n + ix) * 2;
+        let h00, h10, h01, h11;
+        if (rs === 1) {
+          const i00 = iz * V + ix;
+          h00 = H[i00]; h10 = H[i00 + 1]; h01 = H[i00 + V]; h11 = H[i00 + V + 1];
+        } else {
+          const gx = ix * rs, gz = iz * rs;
+          h00 = this._drawnH(gx, gz); h10 = this._drawnH(gx + rs, gz); h01 = this._drawnH(gx, gz + rs); h11 = this._drawnH(gx + rs, gz + rs);
+        }
         if (((ix + iz) & 1) === 0) { // triangles (00 01 10) and (10 01 11)
-          away[f] = faceAway(H[i00], H[i01], H[i10], 0, 1, 1, 0, cell) * 255 + 0.5;
-          away[f + 1] = faceAway(H[i10], H[i01], H[i11], -1, 1, 0, 1, cell) * 255 + 0.5;
+          away[f] = faceAway(h00, h01, h10, 0, 1, 1, 0, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(h10, h01, h11, -1, 1, 0, 1, cell) * 255 + 0.5;
         } else {                      // (00 01 11) and (00 11 10)
-          away[f] = faceAway(H[i00], H[i01], H[i11], 0, 1, 1, 1, cell) * 255 + 0.5;
-          away[f + 1] = faceAway(H[i00], H[i11], H[i10], 1, 1, 1, 0, cell) * 255 + 0.5;
+          away[f] = faceAway(h00, h01, h11, 0, 1, 1, 1, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(h00, h11, h10, 1, 1, 1, 0, cell) * 255 + 0.5;
         }
         fhash[f] = hash2(ix * 2, iz * 2 + 17) * 255 + 0.5; fhash[f + 1] = hash2(ix * 2 + 1, iz * 2 + 17) * 255 + 0.5;
         const x0 = ix * cell, x1 = x0 + cell, z0 = iz * cell, z1 = z0 + cell;
         let o = (iz * n + ix) * 18;
         const put = (x, h, z) => { a[o++] = x; a[o++] = h; a[o++] = z; };
         if (((ix + iz) & 1) === 0) {
-          put(x0, H[i00], z0); put(x0, H[i01], z1); put(x1, H[i10], z0);
-          put(x1, H[i10], z0); put(x0, H[i01], z1); put(x1, H[i11], z1);
+          put(x0, h00, z0); put(x0, h01, z1); put(x1, h10, z0);
+          put(x1, h10, z0); put(x0, h01, z1); put(x1, h11, z1);
         } else {
-          put(x0, H[i00], z0); put(x0, H[i01], z1); put(x1, H[i11], z1);
-          put(x0, H[i00], z0); put(x1, H[i11], z1); put(x1, H[i10], z0);
+          put(x0, h00, z0); put(x0, h01, z1); put(x1, h11, z1);
+          put(x0, h00, z0); put(x1, h11, z1); put(x1, h10, z0);
         }
       }
     }
@@ -564,14 +599,14 @@ export class Terrain {
   /** per-facet colour + overlay data of the quad rectangle (inclusive) from the vertex data and the cached face data */
   _facets(qx0, qx1, qz0, qz1, dirtyOnly = false) {
     const geo = this.mesh.geometry, col = geo.attributes.color, ov = geo.attributes.ovl;
-    const a = col.array, w = ov.array, V = this.V, n = this.n, vc = this.vcol, vv = this.vcov, away = this.fAway, fhash = this.fHash;
+    const a = col.array, w = ov.array, V = this.V, n = this.m, rs = this.rs, vc = this.vcol, vv = this.vcov, away = this.fAway, fhash = this.fHash;
     const vs = this.vslope, vd = this.vdepth, rk = this.rock, dirty = this._dirty;
     let rz0 = qz1 + 1, rz1 = qz0 - 1;
     const cs = C.coolShade, csr = cs.r, csg = cs.g, csb = cs.b, k3 = 1 / 3, kA = 0.4 / 255, kH = 0.1 / 255;
     const kS = 255 / 2 / 3, kD = 255 / 250 / 3, kR = 255 / 3; // slope / 2, depth / 250 cm, rock: averaged over 3 corners
     for (let iz = qz0; iz <= qz1; iz++) {
       for (let ix = qx0; ix <= qx1; ix++) {
-        const i00 = iz * V + ix, i10 = i00 + 1, i01 = i00 + V, i11 = i01 + 1;
+        const i00 = iz * rs * V + ix * rs, i10 = i00 + rs, i01 = i00 + rs * V, i11 = i01 + rs;
         if (dirtyOnly) {
           if (!(dirty[i00] | dirty[i10] | dirty[i01] | dirty[i11])) continue;
           if (iz < rz0) rz0 = iz;
@@ -610,7 +645,7 @@ export class Terrain {
       }
     }
     if (dirtyOnly) {
-      dirty.fill(0, qz0 * V, (qz1 + 2) * V > dirty.length ? dirty.length : (qz1 + 2) * V);
+      dirty.fill(0, qz0 * rs * V, Math.min(dirty.length, ((qz1 + 1) * rs + 1) * V));
       if (rz1 < rz0) return;
       qz0 = rz0; qz1 = rz1;
     }
@@ -636,12 +671,13 @@ export class Terrain {
   _recolorVertices(ix0, ix1, iz0, iz1, snowOnly = false) {
     const dirty = this._dirty, full = SNOW_FULL_CM + 36, nzC = this._nzC, toneC = this._toneC;
     const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
-    const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.heights, cell = this.cell, n = this.n;
+    const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.heights, cell = this.cell, n = this.n, rs = this.rs;
     const cov = this.vcov;
     const homes = getHomes(this.map), plazaR2 = (VILLAGE_FLAT + 6) * (VILLAGE_FLAT + 6);
     const wst = this.game.state?.weather;
     for (let iz = Math.max(0, iz0 - 1); iz <= Math.min(n, iz1 + 1); iz++) {
       for (let ix = Math.max(0, ix0 - 1); ix <= Math.min(n, ix1 + 1); ix++) {
+        if (rs > 1 && (ix % rs || iz % rs)) continue; // not a drawn vertex (render stride)
         const i = iz * V + ix;
         const xm = ix > 0 ? i - 1 : i, xp = ix < n ? i + 1 : i;
         const zm = iz > 0 ? i - V : i, zp = iz < n ? i + V : i;
@@ -806,16 +842,25 @@ export class Terrain {
 
   _updateSkirtTop() {
     if (!this.skirt) return;
-    const V = this.V, n = this.n, H = this.heights, cell = this.cell;
+    const V = this.V, n = this.n, H = this.heights, cell = this.cell, rs = this.rs;
     const p = this.skirt.geometry.attributes.position;
+    // edge height at column i, on the drawn mesh's edge (linear between drawn vertices with a render stride)
+    const edgeH = (e, i) => (e === 0 ? H[i] : e === 1 ? H[i * V + n] : e === 2 ? H[n * V + i] : H[i * V]);
+    const hOf = (e, i) => {
+      const r = i % rs;
+      if (!r) return edgeH(e, i);
+      const t = r / rs;
+      return edgeH(e, i - r) * (1 - t) + edgeH(e, i - r + rs) * t;
+    };
     const a = p.array;
     for (let e = 0; e < 4; e++) {
       for (let i = 0; i < V; i++) {
         let x, z, h;
-        if (e === 0) { x = i * cell; z = 0; h = H[i]; }                       // north edge (z=0)
-        else if (e === 1) { x = this.size; z = i * cell; h = H[i * V + n]; }  // east
-        else if (e === 2) { x = i * cell; z = this.size; h = H[n * V + i]; }  // south
-        else { x = 0; z = i * cell; h = H[i * V]; }                            // west
+        h = hOf(e, i);
+        if (e === 0) { x = i * cell; z = 0; }                 // north edge (z=0)
+        else if (e === 1) { x = this.size; z = i * cell; }    // east
+        else if (e === 2) { x = i * cell; z = this.size; }    // south
+        else { x = 0; z = i * cell; }                         // west
         const base = (e * V + i) * 3;
         const mid = h * 0.35 - 8;
         a[(base) * 3] = x; a[(base) * 3 + 1] = h - 0.4; a[(base) * 3 + 2] = z;

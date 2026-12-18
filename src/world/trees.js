@@ -630,10 +630,16 @@ export class Trees {
     }
   }
 
+  /** trees in an area, whatever the graphics quality shows: costs are the same for every player and quality */
   _count(collect) {
     let c = 0;
-    collect((i) => { if (this._visible(i)) c++; });
+    collect(() => { c++; });
     return c;
+  }
+
+  /** clearing price of one tree: PISTE.CLEAR_COST_PER_M2 per m2 of closed forest, whatever the map's density */
+  get costPerTree() {
+    return this._fullDensity > 0 ? PISTE.CLEAR_COST_PER_M2 / this._fullDensity : 0;
   }
 
   _remove(collect) {

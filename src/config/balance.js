@@ -57,7 +57,8 @@ export const PISTE = {
                            // point is always connected; an unsnapped one still is within the walk circle.
   COST_BASE: 500,
   COST_PER_M2: 0.5,
-  COST_PER_TREE: 30,
+  CLEAR_COST_PER_M2: 0.3,       // forest clearing, per m2 of closed forest felled: a tree costs this / the map's trees
+                                 // per m2 of closed forest (src/world/trees.js costPerTree), so denser maps don't cost more
   SNOWMAKING_COST_PER_M: 40,     // one-time install
   GROOM_COST_PER_M2: 0.0225,     // per week, if grooming is enabled
   SNOWMAKING_RUN_COST_PER_M2: 0.018, // per week when it runs
@@ -101,7 +102,7 @@ export const LIFTS = {
 // cable lift with seats (chairs, gondola), never a surface lift. See QUEUE.DOWN_* and docs/ARCHITECTURE.md.
 // maxLen = 3D length between stations, maxRise = vertical drop between them (m): big faces need lifts in a row.
 export const LIFT_ORDER = ['carpet', 'tbar', 'chair2', 'chair4', 'chair6', 'gondola'];
-export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost PISTE.COST_PER_TREE each)
+export const LIFT_TREE_CORRIDOR = 8; // meters each side cleared of trees (cost: trees.costPerTree each)
 
 // Buildings. capacity = simultaneous customers; service = seconds inside.
 export const BUILDINGS = {
@@ -447,7 +448,7 @@ export const MISSIONS = [
 ];
 
 export const QUALITY_PRESETS = {
-  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 2500 },
+  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 2500, terrainStride: 2 },
   medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 6000 },
   high:   { pixelRatio: 2,    antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
 };

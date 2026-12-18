@@ -51,7 +51,7 @@ L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de p
 - Outil Piste : clic = point de départ (aimanté à une gare d'arrivée de remontée, à un point d'une piste existante ou à l'Accueil, rayon 18 m), clics successifs vers le bas, la piste est une **spline lissée** (Catmull-Rom) qui suit le terrain. Clic droit / Entrée / double-clic = terminer, Retour arrière = annuler le dernier point, Échap = annuler.
 - Aperçu en direct : ruban coloré par tronçon selon la pente, couleur globale de la piste, longueur, coût, arbres abattus. Montée > 3 % ou pente > 100 % = tronçon rouge invalide.
 - **Difficulté auto** à partir du 85ᵉ centile de pente sur fenêtres de 10 m : ≤ 25 % verte, ≤ 40 % bleue, ≤ 60 % rouge, sinon noire.
-- Largeur 10–50 m (curseur, défaut 20). Coût = 500 + 0,5 €/m² + 30 €/arbre abattu.
+- Largeur 10–50 m (curseur, défaut 20). Coût = 500 + 0,5 €/m² + 0,3 €/m² de forêt dense abattue (le prix d'un arbre suit la densité de la carte : ~13 €/arbre sur les cartes réelles).
 - Édition après coup : sélectionner la piste → poignées déplaçables, largeur, nom, damage on/off, neige de culture (installation 40 €/m), ouvrir/fermer, supprimer (remboursement 50 %).
 - Une piste peut finir sur une autre piste (jonction) ou près d'une gare de départ.
 - Balises latérales low-poly de la couleur de la piste + panneau au départ avec le nom.
