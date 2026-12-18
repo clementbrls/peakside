@@ -798,6 +798,7 @@ function eventsReport() {
   console.log(`Peakside — daily events (F4) check: ${RUNS} runs/map, ${nS} seasons, modes ${modes.join(' / ')}`);
   for (const map of MAPS) {
     if (ONLY && map.id !== ONLY) continue;
+    if (!PLANS[map.id]) continue; // no scripted build plan (real resorts): nothing to compare
     console.log(`\n=== ${map.id} ===`);
     console.log('mode     | season net (S1 S2 S3...)              | money end | rep | ★   | event days');
     const per = {};
