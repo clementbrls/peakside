@@ -477,6 +477,10 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .menu-btn { width: 100%; font-size: 17px; padding: 13px 18px; min-height: 46px; }
 .menu-continue { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .menu-continue small { font-size: 14px; font-weight: 700; opacity: .85; }
+/* offline play (src/pwa): update waiting, "playable offline" / "offline" chip */
+.menu-update { background: var(--good); color: #fff; }
+.menu-chip { display: inline-flex; gap: 5px; align-items: center; padding: 3px 10px; border-radius: 999px; background: rgba(79, 174, 123, .14); color: var(--good); font-size: 13px; cursor: default; }
+.menu-chip.off { background: rgba(123, 134, 166, .16); color: var(--muted); }
 .menu-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; text-align: left; }
 .menu-h2 { margin: 0; font-size: 24px; font-weight: 900; }
 .map-best { display: flex; gap: 2px; margin-top: 8px; color: #f2b84b; min-height: 16px; font-size: 14px; font-weight: 700; }

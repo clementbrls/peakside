@@ -21,6 +21,8 @@ npm run build
 
 Every push to `main` builds the game and publishes `dist/` to the `gh-pages` branch, served by GitHub Pages (see `.github/workflows/deploy.yml`).
 
+The game is an installable web app that plays offline: after one visit with a connection, the browser keeps every file (service worker, see `src/pwa/`) and the game starts without a network; only multiplayer needs the internet.
+
 ## Docs
 
 - `docs/GDD.md`: game design

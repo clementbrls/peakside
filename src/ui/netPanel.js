@@ -47,7 +47,7 @@ export function openNetPanel(game, parent) {
           class: 'btn btn-primary', text: busy ? t('net.panel.opening') : t('net.panel.open'), disabled: busy ? 'disabled' : undefined,
           onclick: () => {
             busy = true; err = ''; render();
-            hostGame(game).then(() => { busy = false; render(); }).catch((e) => { console.error(e); busy = false; err = t('net.err.hostFailed'); render(); });
+            hostGame(game).then(() => { busy = false; render(); }).catch((e) => { console.error(e); busy = false; err = t(navigator.onLine === false ? 'net.err.offline' : 'net.err.hostFailed'); render(); });
           },
         })),
       );

@@ -16,8 +16,10 @@ import { getSettings } from './core/save.js';
 import { getMap } from './config/maps.js';
 import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
 import { hostGame, joinGame } from './net/index.js';
+import { initPwa } from './pwa/pwa.js';
 
 applyUiScale(getSettings().uiScale);   // GUI scale (settings)
+initPwa();                             // offline play / install (service worker in production builds)
 const app = document.getElementById('app');
 const uiRoot = document.getElementById('ui');
 
@@ -117,7 +119,7 @@ async function start(mapOrState, opts) {
         const g0 = game;
         hostGame(g0).then((code) => g0.events.emit('ui:open', { panel: 'net', code })).catch((e) => {
           console.error(e);
-          g0.events.emit('toast', { text: 'net.err.hostFailed', kind: 'bad' });
+          g0.events.emit('toast', { text: navigator.onLine === false ? 'net.err.offline' : 'net.err.hostFailed', kind: 'bad' });
         });
       }
       if (gestured) game.audio?.unlock?.();

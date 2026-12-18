@@ -11,6 +11,7 @@ import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KE
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
 import { mapDisplayScale } from '../world/altitude.js';
 import { loadProfile, saveProfile, PLAYER_COLORS, cleanCode } from '../net/index.js';
+import { pwaState, onPwaChange, applyUpdate, promptInstall, iosInstallHint } from '../pwa/pwa.js';
 
 export { QUALITY_KEY };
 
@@ -159,6 +160,9 @@ export function showMainMenu(root, h) {
     card.append(...logo());
     const last = h.onContinue ? latestSlot() : null;
     const col = el('div', { class: 'menu-col' });
+    const pwa = pwaState();
+    // a newer version is downloaded (src/pwa): switch to it from the menu, never under a running game
+    if (pwa.updateReady) col.append(el('button', { class: 'btn menu-btn menu-update', text: t('ui.pwa.update'), onclick: applyUpdate }));
     if (last) {
       const map = getMap(last.mapId);
       col.append(el('button', { class: 'btn btn-primary menu-btn menu-continue', onclick: () => cont(loadGame(last.slot)) }, [
@@ -173,9 +177,15 @@ export function showMainMenu(root, h) {
       el('button', { class: 'btn menu-btn', text: t('panel.settings.title'), onclick: () => openSettings(wrap, { quality, onQuality: (q) => { quality = q; h.onQuality(q); } }) }),
       el('button', { class: 'btn menu-btn', text: t('panel.credits.title'), onclick: openCredits }),
     );
+    // install the game (Chromium prompt, or the iPhone / iPad "Add to Home Screen" how-to)
+    if (pwa.canInstall) col.append(el('button', { class: 'btn menu-btn', text: t('ui.pwa.install'), onclick: () => promptInstall() }));
+    else if (iosInstallHint()) col.append(el('button', { class: 'btn menu-btn', text: t('ui.pwa.install'), onclick: openIosInstall }));
     card.append(col);
     const langSeg = el('span', { class: 'seg' }, ['fr', 'en'].map((l) => el('button', { class: getLang() === l ? 'on' : '', text: l.toUpperCase(), onclick: () => setLang(l) })));
-    card.append(el('div', { class: 'menu-opts' }, [el('span', { html: icon('globe', 16) }), langSeg]));
+    const offlineChip = !pwa.online
+      ? el('span', { class: 'menu-chip off', text: t('ui.pwa.offline'), title: t('ui.pwa.offlineReadyTip') })
+      : pwa.offlineReady ? el('span', { class: 'menu-chip', title: t('ui.pwa.offlineReadyTip') }, [el('span', { html: icon('check', 14) }), el('span', { text: t('ui.pwa.offlineReady') })]) : null;
+    card.append(el('div', { class: 'menu-opts' }, [el('span', { html: icon('globe', 16) }), langSeg, offlineChip]));
   }
 
   function renderNew() {
@@ -275,7 +285,7 @@ export function showMainMenu(root, h) {
     const code = el('input', { type: 'text', class: 'seed-input net-code-input', maxlength: '7', value: joinCode, placeholder: 'ABCDEF', 'aria-label': t('net.menu.code'), autocomplete: 'off', spellcheck: 'false' });
     code.oninput = () => { joinCode = code.value.toUpperCase(); code.value = joinCode; };
     const doJoin = () => {
-      if (joining || !needName()) return;
+      if (joining || !needName() || !pwaState().online) return;
       if (!cleanCode(joinCode)) { error = t('net.err.bad-code'); render(); return; }
       joining = true; error = ''; render();
       h.onJoin(joinCode).then(() => { joining = false; close(); }).catch((e) => {
@@ -301,6 +311,10 @@ export function showMainMenu(root, h) {
         el('div', { class: 'menu-actions' }, [code, el('button', { class: 'btn btn-primary', text: joining ? t('net.menu.joining') : t('net.menu.joinBtn'), disabled: joining ? 'disabled' : undefined, onclick: doJoin })]),
       ]),
     );
+    if (!pwaState().online) {
+      card.append(el('div', { class: 'form-error', text: t('net.err.offline') }));
+      for (const b of card.querySelectorAll('.net-box button')) b.disabled = true;
+    }
     if (error) card.append(el('div', { class: 'form-error', text: error }));
     if (!joining) setTimeout(() => (name.value ? code : name).focus?.(), 30);
   }
@@ -319,6 +333,14 @@ export function showMainMenu(root, h) {
     );
   }
 
+  function openIosInstall() {
+    const m = openModal(wrap, { title: t('ui.pwa.iosTitle') });
+    m.body.append(
+      el('p', { text: t('ui.pwa.iosText') }),
+      el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
+    );
+  }
+
   function render() {
     clear(card);
     if (view === 'new') renderNew();
@@ -328,7 +350,9 @@ export function showMainMenu(root, h) {
   }
 
   const offLang = onLangChange(render);
-  function close() { offLang(); closeAllModals(); wrap.remove(); }
+  // online / offline, update downloaded, install prompt: refresh the screens that show them (not the forms)
+  const offPwa = onPwaChange(() => { if (view === 'home' || (view === 'mp' && !joining)) render(); });
+  function close() { offLang(); offPwa(); closeAllModals(); wrap.remove(); }
   render();
   return { close };
 }
