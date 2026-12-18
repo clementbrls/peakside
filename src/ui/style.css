@@ -151,9 +151,57 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .tb-btn:active { transform: scale(.95); }
 .tb-btn.active { background: linear-gradient(180deg, #7f9cff, var(--accent)); color: #fff; box-shadow: 0 3px 10px rgba(108, 140, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .tb-btn.menu-open:not(.active) { background: #fff; color: var(--accent); box-shadow: 0 2px 8px rgba(108, 140, 255, .3); }
-.tb-btn.has-menu::after { content: ''; position: absolute; top: 5px; right: 8px; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 5px solid currentColor; opacity: .5; transition: transform .15s; }
-.tb-btn.has-menu.menu-open::after { transform: rotate(180deg); opacity: .85; }
+/* sub-menu caret: right after the label (points up: the drawer / popover opens above), flipped while open */
+.tb-btn.has-menu .tb-label::after { content: ''; display: inline-block; vertical-align: middle; margin: -2px 0 0 4px; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 5px solid currentColor; opacity: .7; transition: transform .15s; }
+.tb-btn.has-menu.menu-open .tb-label::after { transform: rotate(180deg); opacity: .9; }
 .tb-label { font-size: 13px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; }
+.tb-ico { display: flex; }
+/* wide screens: the phone sheet's sections are transparent (their groups sit in the bar), titles / phone-only buttons hidden */
+.tb-sec { display: contents; }
+.tb-sec-title, .tb-btn[data-id="demolish-alt"] { display: none; }
+.tb-menubtn { min-width: 46px !important; justify-content: center; }
+.tb-menubtn .tb-label { display: none; }
+/* Views button: names the overlay that is on, tinted (tools are solid accent, views / open panels soft accent) */
+.tb-views { min-width: 66px; }
+.tb-views.on:not(.menu-open) { background: var(--accent-soft); color: var(--accent); }
+/* Views popover (radio rows: none + overlays; a checkbox row: queues), above its button like the drawers */
+.tb-views-pop { position: absolute; bottom: calc(100% + 14px); left: 0; z-index: 36; display: none; flex-direction: column; gap: 2px; width: 312px; padding: 6px;
+  background: rgba(255, 255, 255, .95); backdrop-filter: blur(18px) saturate(1.15); -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); animation: tbDrawerIn .14s ease-out; transform-origin: bottom center; }
+.toolbar.views-open .tb-views-pop { display: flex; }
+.tb-views-pop::after { content: ''; position: absolute; bottom: -7px; left: var(--notch, 50%); width: 14px; height: 14px; margin-left: -7px; transform: rotate(45deg); background: rgba(255, 255, 255, .95); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 0 0 4px 0; }
+.tb-ov-row { appearance: none; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 12px; text-align: left; transition: background .12s; }
+.tb-ov-row[hidden] { display: none; }
+.tb-ov-row:hover, .tb-ov-row:focus-visible { background: rgba(108, 140, 255, .09); outline: none; }
+.tb-ov-row.active { background: var(--accent-soft); color: var(--accent); }
+.tb-ov-ico { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 10px; background: rgba(108, 140, 255, .1); color: #55608a; }
+.tb-ov-ico .ico { width: 20px; height: 20px; }
+.tb-ov-row.active .tb-ov-ico { background: var(--accent); color: #fff; }
+.tb-ov-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.tb-ov-row .tb-label { font-size: 14px; }
+.tb-ov-sub { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-ov-sub:empty { display: none; }
+.tb-ov-key { flex: none; min-width: 20px; padding: 0 5px; border: 1px solid rgba(108, 140, 255, .3); border-radius: 6px; font-size: 11.5px; font-weight: 800; line-height: 18px; text-align: center; color: var(--muted); }
+.tb-ov-key:empty { display: none; }
+.tb-ov-check { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); visibility: hidden; }
+.tb-ov-row[aria-checked="true"] .tb-ov-check { visibility: visible; }
+.tb-ov-toggle .tb-ov-check { visibility: visible; border: 2px solid rgba(108, 140, 255, .45); border-radius: 6px; color: transparent; }
+.tb-ov-toggle[aria-checked="true"] .tb-ov-check { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tb-ov-toggle .tb-ov-check .ico { width: 14px; height: 14px; }
+.tb-views-pop .tb-ov-toggle.active { background: transparent; color: var(--text); }
+.tb-views-pop .tb-ov-toggle.active:hover { background: rgba(108, 140, 255, .09); }
+.tb-views-pop .tb-ov-toggle.active .tb-ov-ico { background: rgba(108, 140, 255, .1); color: var(--accent); }
+.tb-ov-sep { height: 1px; margin: 4px 8px; background: rgba(120, 135, 180, .25); }
+/* undo pill: above the bar's right end (right set by toolbar.js), only while the last construction can be undone */
+.undo-pill { position: absolute; right: 12px; bottom: 98px; z-index: 34; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 13px 5px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--shadow); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; animation: pop .14s ease-out; transition: color .12s; }
+.undo-pill[hidden] { display: none; }
+.undo-pill:hover { color: var(--accent); }
+.undo-pill:active { transform: scale(.96); }
+.up-ico { display: flex; color: var(--accent); }
+.up-ico .ico { width: 18px; height: 18px; }
+.up-sec { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .tb-menu { box-sizing: border-box;
   position: absolute; bottom: calc(100% + 14px); width: max-content; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 16px); padding: 10px 12px 12px;
@@ -635,7 +683,13 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .toolbar { z-index: 35; }
 .tb-menu { z-index: 36; }
 .game-ui.flyout-open .piste-bar, .game-ui.flyout-open .lift-bar, .game-ui.flyout-open .bt-bar,
-.game-ui.flyout-open .piste-tip, .game-ui.flyout-open .lift-tip, .game-ui.flyout-open .bt-tip { display: none !important; }
+.game-ui.flyout-open .piste-tip, .game-ui.flyout-open .lift-tip, .game-ui.flyout-open .bt-tip,
+.game-ui.flyout-open ~ .piste-bar, .game-ui.flyout-open ~ .lift-bar, .game-ui.flyout-open ~ .bt-bar,
+.game-ui.flyout-open ~ .piste-tip, .game-ui.flyout-open ~ .lift-tip, .game-ui.flyout-open ~ .bt-tip { display: none !important; }
+/* a build tool is on: its card sits bottom left (above the bar), the dock (left, z 25) stops above it */
+@media (min-width: 761px) and (min-height: 501px) {
+  .game-ui.tool-on .dock { max-height: calc(100% - 64px - 92px - 210px); }
+}
 .piste-bar, .lift-bar, .bt-bar {
   left: 12px !important; right: auto !important; bottom: 92px !important; transform: none !important; z-index: 22 !important;
   width: auto !important; max-width: min(330px, calc(calc(100vw / var(--ui-zoom, 1)) - 24px)) !important; padding: 6px 9px !important; gap: 4px 6px !important;
@@ -656,6 +710,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 }
 
 /* ---------- overlay legend card (B) ---------- */
+.game-ui:has(> .undo-pill:not([hidden])) .legend-card { bottom: 142px; }
 .legend-card { position: absolute; right: 12px; bottom: 92px; width: 258px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); padding: 10px 12px; z-index: 21; font-size: 13px; animation: pop .14s ease-out; }
 .legend-head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 900; margin-bottom: 2px; }
 .legend-x { font-size: 20px; padding: 0 6px; }
@@ -1083,30 +1138,50 @@ html { -webkit-tap-highlight-color: transparent; }
   .clock-sub { font-size: 11px; }
   .speed-inline .speed-btn { width: 31px; height: 30px; }
 
-  /* toolbar: build tools (scrolling if needed) + "More"; the other groups open as a sheet above the bar */
-  .toolbar { left: calc(4px + env(safe-area-inset-left)); right: calc(4px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); transform: none; max-width: none; overflow: visible; padding: 4px; gap: 4px; border-radius: 18px; justify-content: space-between;
+  /* toolbar: six equal columns (Sélect. | Pistes | Remontées | Bâtiments | Décor | Plus), no sideways scroll;
+     Vues / Gestion / Autres open from "Plus" as a sheet of three titled sections above the bar */
+  .toolbar { left: calc(4px + env(safe-area-inset-left)); right: calc(4px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); transform: none; max-width: none; overflow: visible; padding: 4px; gap: 2px; border-radius: 18px;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     /* no backdrop-filter here: it would make the bar the containing block of its position: fixed sheets */
     backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 255, 255, .95); }
-  .toolbar > .tb-group:first-child { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
-  .toolbar > .tb-group:first-child::-webkit-scrollbar { display: none; }
-  .toolbar > .tb-group.scroll-more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
-  .tb-btn { min-width: 48px; padding: 5px 4px 3px; flex: none; min-height: 48px; }
+  .toolbar > .tb-tools { display: contents; }
+  .toolbar > .tb-tools > .tb-btn[data-id="demolish"] { display: none; }
+  .tb-btn { min-width: 0; padding: 5px 2px 3px; flex: none; min-height: 48px; }
+  .toolbar > .tb-tools > .tb-btn, .toolbar > .tb-more { width: 100%; }
   .tb-btn .ico { width: 23px; height: 23px; }
-  .tb-label { font-size: 11.5px; }
-  .tb-btn.has-menu::after { top: 4px; right: 5px; }
-  .tb-more { display: flex; flex: none; }
-  .tb-more.has-active::before { content: ''; position: absolute; top: 6px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+  .tb-label { font-size: 10.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .tb-btn.has-menu .tb-label::after { display: none; }
+  .tb-more { display: flex; }
+  .tb-more.has-active::before { content: ''; position: absolute; top: 6px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
   .tb-more[aria-expanded="true"] { background: #fff; color: var(--accent); box-shadow: 0 2px 8px rgba(108, 140, 255, .3); }
   .tb-extra { display: none; }
   .toolbar.more-open .tb-extra {
-    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; position: fixed; z-index: 37;
+    display: flex; flex-direction: column; gap: 10px; position: fixed; z-index: 37;
     left: calc(6px + env(safe-area-inset-left)); right: calc(6px + env(safe-area-inset-right)); bottom: calc(68px + env(safe-area-inset-bottom));
-    padding: 8px; border-radius: 20px; background: rgba(255, 255, 255, .95); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    max-height: calc(100% - var(--hud-h, 44px) - 84px - env(safe-area-inset-bottom)); overflow-y: auto;
+    padding: 10px 10px 12px; border-radius: 20px; background: rgba(255, 255, 255, .97);
     border: 1px solid var(--border); box-shadow: var(--shadow); animation: tbDrawerIn .16s ease-out;
   }
-  .tb-extra .tb-sep { display: none; }
-  .tb-extra .tb-group { flex-wrap: wrap; justify-content: center; }
-  .tb-extra .tb-btn { min-width: 64px; }
+  .tb-sec { display: flex; flex-direction: column; gap: 5px; }
+  .tb-sec-title { display: block; padding: 0 4px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .tb-extra .tb-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0; background: none; }
+  .tb-extra .tb-btn { width: 100%; min-height: 56px; justify-content: center; background: rgba(108, 140, 255, .07); }
+  .tb-extra .tb-label { font-size: 12px; }
+  .tb-extra .tb-views-grp { display: none; }
+  .tb-btn[data-id="demolish-alt"] { display: flex; }
+  .tb-menubtn { min-width: 0 !important; }
+  .tb-menubtn .tb-label { display: block; }
+  /* the Views rows become tiles of the sheet (a toggle each; no "none" row, no sub-line / key / check) */
+  .tb-views-pop { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+  .tb-views-pop::after, .tb-ov-none, .tb-ov-sep, .tb-ov-sub, .tb-ov-key, .tb-ov-check { display: none !important; }
+  .tb-ov-row { flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 6px 2px 5px; text-align: center; background: rgba(108, 140, 255, .07); color: #55608a; }
+  .tb-ov-ico, .tb-ov-row.active .tb-ov-ico { width: auto; height: auto; background: none; color: inherit; }
+  .tb-ov-ico .ico { width: 23px; height: 23px; }
+  .tb-ov-txt { flex: none; align-items: center; max-width: 100%; }
+  .tb-ov-row .tb-label { font-size: 12px; }
+  .tb-ov-row.active { background: var(--accent-soft); color: var(--accent); }
+  .undo-pill { right: calc(8px + env(safe-area-inset-right)) !important; bottom: calc(68px + env(safe-area-inset-bottom)); min-height: 40px; }
+  .game-ui:has(> .undo-pill:not([hidden])) .legend-card { bottom: calc(114px + env(safe-area-inset-bottom)); }
   .tb-drawer-sub, .tb-detail, .tb-menu::after { display: none; }
   .tb-menu { padding: 8px 8px 6px; gap: 2px; }
   .tb-card { width: 144px; }
@@ -1126,6 +1201,9 @@ html { -webkit-tap-highlight-color: transparent; }
   .th-feed:not(.th-collapsed) { width: min(290px, calc(calc(100vw / var(--ui-zoom, 1)) - 12px)); max-height: calc(100% - var(--hud-h, 44px) - 92px); overflow-y: auto; }
   .toasts { top: var(--toast-top, calc(64px + env(safe-area-inset-top) + var(--hud-h, 44px))); }
   .piste-bar, .lift-bar, .bt-bar { left: calc(6px + env(safe-area-inset-left)) !important; bottom: calc(66px + env(safe-area-inset-bottom)) !important; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 12px) !important; }
+  .piste-bar > .pc-hint { -webkit-line-clamp: 1; cursor: pointer; }
+  .piste-bar > .pc-hint.pc-open { -webkit-line-clamp: 6; }
+  .piste-bar > .pc-hint.pc-later:not(.pc-open) { display: none; }
   .legend-card { bottom: calc(66px + env(safe-area-inset-bottom)); right: calc(6px + env(safe-area-inset-right)); width: 250px; max-height: calc(100% - var(--hud-h, 44px) - 90px); overflow-y: auto; padding: 8px 10px; font-size: 12.5px; }
   .game-ui:has(.night-card) .legend-card { display: none; }
   .legend-desc { display: none; }
@@ -1147,8 +1225,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .hud { flex-wrap: nowrap; }
   .hud-group { flex-wrap: nowrap; }
   .obj-card { width: 290px; }
-  /* the bar keeps its own width, centred (no transform: its sheets are position: fixed) */
-  .toolbar { width: fit-content; margin: 0 auto; }
+  /* the same six columns, centred (no transform: its sheets are position: fixed) */
+  .toolbar { width: min(540px, calc(calc(100vw / var(--ui-zoom, 1)) - 12px)); margin: 0 auto; }
   .info-panel, .dock {
     top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); bottom: auto; border-radius: var(--radius);
     max-height: calc(100% - var(--hud-h, 44px) - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); animation: none;

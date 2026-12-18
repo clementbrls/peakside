@@ -10,7 +10,7 @@ import { fmtAlt, fmtAltRange, modalCount, topFeedback, feedbackPlace, showPlace 
 import { dispM, dispScale } from '../world/altitude.js';
 import { uiPx } from './uiScale.js';
 import { MOOD_STOPS } from '../sim/skiers.js';
-import { isCompact } from './layout.js';
+import { isCompact, onCompactChange } from './layout.js';
 import { gapText, pinGoal, isGoal } from './goal.js';
 
 // keyboard hints in the tooltips only where there is a keyboard-ish pointer (not on phones / tablets)
@@ -76,13 +76,18 @@ const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
   more: `<svg ${SVG_ATTR}><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`,
   queue: `<svg ${SVG_ATTR}><circle cx="6" cy="8" r="2.2"/><circle cx="12.5" cy="8" r="2.2"/><circle cx="19" cy="8" r="2.2"/><path d="M3 20v-4a3 3 0 0 1 6 0v4M9.5 20v-4a3 3 0 0 1 6 0v4M16 20v-4a3 3 0 0 1 6 0v4"/></svg>`,
+  views: `<svg ${SVG_ATTR}><path d="M12 4 3 9l9 5 9-5-9-5z"/><path d="m3 13.5 9 5 9-5"/></svg>`,
+  none: `<svg ${SVG_ATTR}><circle cx="12" cy="12" r="8.5"/><path d="M6 18 18 6"/></svg>`,
 };
+// Station / Finances (the bank is a tab of Finances); the pause menu is its own icon-only group at the end.
+// Hotkeys (wide screens): I = Station, F = Finances, V = the "Views" popover (src/ui/controlsHelp.js lists them).
 const PANELS = [
-  { id: 'station', icon: 'station' },
-  { id: 'finances', icon: 'finance' },
-  { id: 'bank', icon: 'bank' },
-  { id: 'menu', icon: 'menu' },
+  { id: 'station', icon: 'station', key: 'I' },
+  { id: 'finances', icon: 'finance', key: 'F' },
 ];
+const MENU = { id: 'menu', icon: 'menu' };
+/** first sentence (or clause before " : ") of an overlay tip, the sub-line of its row in the Views popover */
+const firstClause = (s) => String(s).split(/\s*[:.;—]\s/)[0];
 
 export class Toolbar {
   constructor(game, parent) {
@@ -92,27 +97,54 @@ export class Toolbar {
     this.buttons = {};
     this._build(parent);
     this._offs = [
-      game.events.on('tool:changed', ({ id, opts }) => { this._activeType = opts?.type || null; this._setActive(id); }),
+      game.events.on('tool:changed', ({ id, opts }) => { this._activeType = opts?.type || null; this._setActive(id); this._syncUndo(); }),
       game.events.on('overlay:changed', ({ mode }) => this._setOverlay(mode)),
       game.events.on('queues:toggled', () => this._syncActions()),
       game.events.on('undo:changed', () => this._syncActions()),
       onLangChange(() => this._refreshLabels()),
       game.events.on('stars:changed', () => this._syncPatrolOverlay()),
       game.events.on('game:loaded', () => this._syncPatrolOverlay()),
+      onCompactChange(() => { this._setViews(false); this._setMore(false); this._refreshLabels(); }),
     ];
     this._outside = (e) => {
       if (this.openMenu && !this.root.contains(e.target)) this._closeMenu();
       if (this.moreOpen && !this.extraEl.contains(e.target) && !this.moreBtn.contains(e.target)) this._setMore(false);
+      if (this.viewsOpen && !this.viewsPop.contains(e.target) && !this.viewsBtn.contains(e.target)) this._setViews(false);
     };
     window.addEventListener('pointerdown', this._outside);
-    // Escape closes the drawer first (and is consumed, so the tool is not also reset to "select")
-    this._esc = (e) => { if (e.key === 'Escape' && this.openMenu) { this._closeMenu(); e.stopImmediatePropagation(); e.preventDefault(); } };
+    // Escape closes the Views popover / the drawer first (and is consumed, so the tool is not also reset to "select")
+    this._esc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (this.viewsOpen) this._setViews(false);
+      else if (this.openMenu) this._closeMenu();
+      else return;
+      e.stopImmediatePropagation(); e.preventDefault();
+    };
     window.addEventListener('keydown', this._esc, true);
     // number keys (physical: AZERTY works without Shift) = tool buttons in order, as Factorio's quickbar.
     // The same key again closes a drawer; on an already active direct tool it does nothing (a trace is kept).
+    // V = Views popover (while it is open, 1..5 = the overlays in their order, 0 = none); I = Station; F = Finances.
     this._digit = (e) => {
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || modalCount() > 0) return;
-      const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      if (e.code === 'KeyV') {
+        e.preventDefault();
+        if (isCompact()) this._setMore(!this.moreOpen); else this._setViews(!this.viewsOpen);
+        this.game.events.emit('sfx', { name: 'click' });
+        return;
+      }
+      const pk = PANELS.find((p) => `Key${p.key}` === e.code);
+      if (pk) { e.preventDefault(); this._openPanel(pk.id); return; }
+      const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+      if (m && this.viewsOpen) {
+        const n = +m[1];
+        const def = n ? this._visibleOverlays()[n - 1] : { id: 'none' };
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!def) return;
+        this.game.terrain.setOverlay(def.id);
+        this._setViews(false);
+        this.game.events.emit('sfx', { name: 'click' });
+        return;
+      }
       const def = m && TOOLS[+m[1] - 1];
       const b = def && this.buttons[def.id];
       if (!b || b.hidden) return;
@@ -123,6 +155,7 @@ export class Toolbar {
     window.addEventListener('keydown', this._digit);
     this._refreshLabels();
     this._syncPatrolOverlay();
+    this._setOverlay(game.terrain?.overlay || 'none');
     this._setActive(game.tools?.active || 'select');
     this._undoTimer = setInterval(() => this._syncActions(), 1000);
     this._syncOptional();
@@ -132,15 +165,45 @@ export class Toolbar {
   _syncActions() {
     const b = this.buttons;
     if (!b.undo) return;
-    const left = ensureUndo(this.game).secondsLeft();
-    b.undo.disabled = left <= 0;
-    b.undo.style.opacity = left > 0 ? '' : '0.4';
-    b.undo.title = left > 0 ? t('panel.undo.hint', { s: left }) : t('panel.undo.none');
-    b.queues.classList.toggle('active', !!this.game.networkMarkers?.queueLabelsOn());
+    this._syncUndo();
+    const q = !!this.game.networkMarkers?.queueLabelsOn();
+    b.queues.classList.toggle('active', q);
+    b.queues.setAttribute('aria-checked', q ? 'true' : 'false');
     this._syncMore();
     this._syncOptional();
     this._syncAfford();
-    this._syncScrollHint();
+  }
+
+  /** the build tools' own cards (piste / lift / building bars, mounted in #ui by the tools) carry their own undo */
+  _toolCardShown() {
+    const root = this.game.uiRoot || document;
+    for (const c of root.querySelectorAll('.piste-bar, .lift-bar, .bt-bar')) if (c.offsetParent !== null && c.getClientRects().length) return true;
+    return false;
+  }
+
+  /** "Défaire · 42 s" pill above the bar's right end, while the last construction can still be undone (Ctrl+Z works anyway) */
+  _syncUndo() {
+    const p = this.undoPill;
+    if (!p) return;
+    const left = ensureUndo(this.game).secondsLeft();
+    const show = left > 0 && !this.root.parentElement?.classList.contains('flyout-open') && !this._toolCardShown();
+    if (p.hidden === show) p.hidden = !show;
+    if (!show) return;
+    const s = `\u00b7 ${left} s`;
+    if (this.undoSec.textContent !== s) this.undoSec.textContent = s;
+    p.title = t('panel.undo.hint', { s: left });
+    // wide screens: right-aligned with the (centred, variable-width) bar, just above it; phones: CSS (right edge)
+    const pr = this.root.parentElement?.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
+    const compact = isCompact();
+    p.style.right = compact || !pr ? '' : `${Math.round(uiPx(pr.right - rr.right))}px`;
+    p.style.bottom = compact || !pr ? '' : `${Math.round(uiPx(pr.bottom - rr.top)) + 8}px`;
+  }
+
+  _openPanel(id) {
+    this._closeMenu();
+    this._setViews(false);
+    this.game.events.emit('sfx', { name: 'click' });
+    this.game.events.emit('ui:open', { panel: id });
   }
 
   /** optional tool buttons only exist in the UI when another module registered that tool (none at the moment) */
@@ -168,9 +231,20 @@ export class Toolbar {
     return b;
   }
 
+  /** a row of the Views popover (phones: a tile of the "More" sheet): icon, name + one-line description, key / check */
+  _row(id, ico, cls, role) {
+    const b = el('button', { class: `tb-ov-row ${cls}`, type: 'button', 'data-id': id, role, 'aria-checked': 'false' }, [
+      el('span', { class: 'tb-ov-ico', html: ico }),
+      el('span', { class: 'tb-ov-txt' }, [el('span', { class: 'tb-label' }), el('span', { class: 'tb-ov-sub' })]),
+      el('span', { class: 'tb-ov-key' }),
+      el('span', { class: 'tb-ov-check', html: icon('check', 16) }),
+    ]);
+    return b;
+  }
+
   _build(parent) {
     this.root = el('div', { class: 'toolbar' });
-    const grpTools = el('div', { class: 'tb-group' });
+    const grpTools = el('div', { class: 'tb-group tb-tools' });
     for (const def of TOOLS) {
       const b = this._btn(def, 'tool');
       b.onclick = () => this._onTool(def, b);
@@ -179,105 +253,186 @@ export class Toolbar {
       this.buttons[def.id] = b;
       grpTools.append(b);
     }
-    const grpOv = el('div', { class: 'tb-group' });
+
+    // ---- Views: one button + a popover (radio: none / slope / snow / altitude / patrol / mood; checkbox: queues).
+    // Phones: the button is hidden and the same rows are the "Vues" section of the More sheet.
+    this.viewsBtn = el('button', { class: 'tb-btn tb-views has-menu', type: 'button', 'data-id': 'views', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      [this.viewsIco = el('span', { class: 'tb-ico', html: EXTRA_ICONS.views }), el('span', { class: 'tb-label' })]);
+    this.viewsBtn.onclick = () => { this._setViews(!this.viewsOpen); this.game.events.emit('sfx', { name: 'click' }); };
+    this.viewsOpen = false;
+    const pickOverlay = (id) => {
+      const terrain = this.game.terrain;
+      // popover: a radio (the pick stays, "none" turns it off); sheet: a toggle
+      if (this.viewsOpen) { terrain.setOverlay(id); this._setViews(false); }
+      else terrain.setOverlay(terrain.overlay === id || id === 'none' ? 'none' : id);
+      this.game.events.emit('sfx', { name: 'click' });
+    };
+    const bNone = this._row('none', EXTRA_ICONS.none, 'tb-ov-none', 'menuitemradio');
+    bNone.onclick = () => pickOverlay('none');
+    this.buttons['ov:none'] = bNone;
+    const rows = [bNone];
     for (const def of OVERLAYS) {
-      const b = this._btn(def, 'overlay');
-      b.onclick = () => {
-        const cur = this.game.terrain.overlay;
-        this.game.terrain.setOverlay(cur === def.id ? 'none' : def.id);
-        this.game.events.emit('sfx', { name: 'click' });
-      };
+      const b = this._row(def.id, icon(def.icon, 22), 'tb-overlay', 'menuitemradio');
+      b.onclick = () => pickOverlay(def.id);
       this.buttons[`ov:${def.id}`] = b;
-      grpOv.append(b);
+      rows.push(b);
     }
-    const grpAct = el('div', { class: 'tb-group' });
-    const bUndo = el('button', { class: 'tb-btn tb-action', 'data-id': 'undo', html: EXTRA_ICONS.undo });
-    bUndo.append(el('span', { class: 'tb-label' }));
-    bUndo.onclick = () => ensureUndo(this.game).undo();
-    this.buttons.undo = bUndo;
-    const bQueue = el('button', { class: 'tb-btn tb-action', 'data-id': 'queues', html: EXTRA_ICONS.queue });
-    bQueue.append(el('span', { class: 'tb-label' }));
+    const bQueue = this._row('queues', EXTRA_ICONS.queue, 'tb-ov-toggle', 'menuitemcheckbox');
     bQueue.onclick = () => {
       const mk = this.game.networkMarkers;
       mk?.setQueueLabels(!mk.queueLabelsOn());
       this.game.events.emit('sfx', { name: 'click' });
     };
     this.buttons.queues = bQueue;
-    grpAct.append(bUndo, bQueue);
+    this.viewsPop = el('div', { class: 'tb-views-pop', role: 'menu' }, [...rows, el('div', { class: 'tb-ov-sep', role: 'separator' }), bQueue]);
+
     const grpPanels = el('div', { class: 'tb-group' });
     for (const def of PANELS) {
       const b = this._btn(def, 'panel');
-      b.onclick = () => {
-        this._closeMenu();
-        this.game.events.emit('sfx', { name: 'click' });
-        this.game.events.emit('ui:open', { panel: def.id });
-      };
+      b.onclick = () => this._openPanel(def.id);
       this.buttons[`panel:${def.id}`] = b;
       grpPanels.append(b);
     }
+    // Menu: icon only on wide screens (its title names it), with its label in the phones' sheet
+    const bMenu = this._btn(MENU, 'panel');
+    bMenu.classList.add('tb-menubtn');
+    bMenu.onclick = () => this._openPanel(MENU.id);
+    this.buttons['panel:menu'] = bMenu;
+    // phones: Démolir leaves the bar (6 equal columns) for the sheet's "Autres" section
+    this.demolishAlt = this._btn({ id: 'demolish-alt', icon: 'demolish' }, 'panel');
+    this.demolishAlt.onclick = () => { this._closeMenu(); this.game.tools.activate('demolish'); this.game.events.emit('sfx', { name: 'click' }); };
+    const grpOther = el('div', { class: 'tb-group tb-other' }, [this.demolishAlt, bMenu]);
+
     // phones (compact layout, ui/layout.js): only the build tools stay in the bar, the rest opens from "More" as a
-    // sheet above it. Wide screens: .tb-extra is display: contents, i.e. the groups sit in the bar as before.
+    // sheet above it, in three titled sections. Wide screens: .tb-extra and .tb-sec are display: contents, i.e. the
+    // groups sit in the bar (the section titles and the phone-only buttons are hidden).
     this.moreBtn = el('button', { class: 'tb-btn tb-more', 'data-id': 'more', html: EXTRA_ICONS.more, 'aria-expanded': 'false' });
     this.moreBtn.append(el('span', { class: 'tb-label' }));
     this.moreBtn.onclick = () => { this._closeMenu(); this._setMore(!this.moreOpen); this.game.events.emit('sfx', { name: 'click' }); };
     this.moreOpen = false;
-    this.extraEl = el('div', { class: 'tb-extra' }, [el('div', { class: 'tb-sep' }), grpOv, el('div', { class: 'tb-sep' }), grpAct, el('div', { class: 'tb-sep' }), grpPanels]);
+    const sec = (key, kids) => el('div', { class: 'tb-sec' }, [el('div', { class: 'tb-sec-title', 'data-key': key }), ...kids]);
+    this.extraEl = el('div', { class: 'tb-extra' }, [
+      sec('ui.sheet.views', [el('div', { class: 'tb-group tb-views-grp' }, [this.viewsBtn]), this.viewsPop]),
+      sec('ui.sheet.manage', [grpPanels]),
+      sec('ui.sheet.other', [grpOther]),
+    ]);
     // a choice in the sheet closes it (the overlay / panel it opened is the feedback)
-    this.extraEl.addEventListener('click', (e) => { if (e.target.closest?.('button')) setTimeout(() => this._setMore(false), 0); });
+    this.extraEl.addEventListener('click', (e) => { if (this.moreOpen && e.target.closest?.('button')) setTimeout(() => this._setMore(false), 0); });
     this.root.append(grpTools, this.moreBtn, this.extraEl);
-    this.grpTools = grpTools;
-    grpTools.addEventListener('scroll', () => this._syncScrollHint(), { passive: true });
-    if (typeof ResizeObserver === 'function') { this._ro = new ResizeObserver(() => this._syncScrollHint()); this._ro.observe(grpTools); }
     this.root.addEventListener('click', (e) => { e.target.closest?.('button')?.blur(); });
     this.menuEl = el('div', { class: 'tb-menu', role: 'dialog', style: 'display:none' });
     this.root.append(this.menuEl);
     parent.append(this.root);
+
+    // undo: a pill above the bar's right end (its own child of .game-ui), only while something can be undone
+    this.undoSec = el('span', { class: 'up-sec' });
+    this.undoPill = el('button', { class: 'undo-pill', type: 'button', hidden: true }, [
+      el('span', { class: 'up-ico', html: EXTRA_ICONS.undo }), el('span', { class: 'up-lab' }), this.undoSec,
+    ]);
+    this.undoPill.onclick = () => { ensureUndo(this.game).undo(); this._syncUndo(); };
+    this.buttons.undo = this.undoPill;
+    parent.append(this.undoPill);
   }
 
   _refreshLabels() {
+    const compact = isCompact();
     TOOLS.forEach((def, i) => {
       const b = this.buttons[def.id];
       const label = this._toolLabel(def);
       const tip = def.optional && hasKey(`ui.tool.${def.id}.hint`) ? `${label} \u2014 ${t(`ui.tool.${def.id}.hint`)}` : label;
       b.title = KB ? `${tip} [${i + 1}]` : tip;
-      b.querySelector('.tb-label').textContent = label;
+      // phones: six equal columns, "Sélection" is shortened
+      b.querySelector('.tb-label').textContent = compact && hasKey(`ui.tool.${def.id}.short`) ? t(`ui.tool.${def.id}.short`) : label;
     });
-    for (const def of OVERLAYS) {
-      const b = this.buttons[`ov:${def.id}`];
-      b.title = t(`ui.overlay.${def.id}.tip`);
-      b.querySelector('.tb-label').textContent = t(`ui.overlay.${def.id}`);
-    }
-    this.buttons.undo.title = t('panel.undo.hint', { s: ensureUndo(this.game).secondsLeft() });
-    this.buttons.undo.querySelector('.tb-label').textContent = t('panel.undo');
-    this.buttons.queues.title = t('lift.queues.hint');
-    this.buttons.queues.querySelector('.tb-label').textContent = t('lift.queues');
+    const row = (b, name, tip) => {
+      b.querySelector('.tb-label').textContent = name;
+      b.querySelector('.tb-ov-sub').textContent = tip ? firstClause(tip) : '';
+      b.title = tip || name;
+    };
+    row(this.buttons['ov:none'], t('ui.overlay.none'), '');
+    for (const def of OVERLAYS) row(this.buttons[`ov:${def.id}`], t(`ui.overlay.${def.id}`), t(`ui.overlay.${def.id}.tip`));
+    row(this.buttons.queues, t('ui.overlay.queues'), t('lift.queues.hint'));
+    this._numberRows();
+    this._syncViewsBtn();
+    this.undoPill.querySelector('.up-lab').textContent = t('panel.undo');
     for (const def of PANELS) {
       const b = this.buttons[`panel:${def.id}`];
-      b.title = t(`ui.panel.${def.id}`);
-      b.querySelector('.tb-label').textContent = t(`ui.panel.${def.id}`);
+      const label = t(`ui.panel.${def.id}`);
+      b.title = KB ? `${label} [${def.key}]` : label;
+      b.querySelector('.tb-label').textContent = label;
     }
-    this.moreBtn.title = t('ui.tool.more');
+    const bMenu = this.buttons['panel:menu'];
+    bMenu.title = t('ui.panel.menu');
+    bMenu.setAttribute('aria-label', t('ui.panel.menu'));
+    bMenu.querySelector('.tb-label').textContent = t('ui.panel.menu');
+    this.demolishAlt.title = this.buttons.demolish.title;
+    this.demolishAlt.querySelector('.tb-label').textContent = t('ui.tool.demolish');
+    for (const n of this.extraEl.querySelectorAll('.tb-sec-title')) n.textContent = t(n.dataset.key);
+    this.moreBtn.title = KB ? `${t('ui.tool.more')} [V]` : t('ui.tool.more');
     this.moreBtn.querySelector('.tb-label').textContent = t('ui.tool.more');
+    this._syncUndo();
     if (this.openMenu) this._renderMenu(this.openMenu);
     if (this._legendMode) this._renderLegend(this._legendMode);
   }
 
+  /** the overlays shown in the popover, in order (the patrol one only once unlocked): keys 1..5 while it is open */
+  _visibleOverlays() { return OVERLAYS.filter((d) => !this.buttons[`ov:${d.id}`].hidden); }
+
+  _numberRows() {
+    const kb = KB && !isCompact();
+    this.buttons['ov:none'].querySelector('.tb-ov-key').textContent = kb ? '0' : '';
+    for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].querySelector('.tb-ov-key').textContent = '';
+    if (kb) this._visibleOverlays().forEach((d, i) => { this.buttons[`ov:${d.id}`].querySelector('.tb-ov-key').textContent = String(i + 1); });
+  }
+
+  /** the Views button names the overlay that is on (its icon + name, tinted), else "Vues" with the layers icon */
+  _syncViewsBtn() {
+    const mode = this.game.terrain?.overlay;
+    const def = OVERLAYS.find((d) => d.id === mode);
+    const b = this.viewsBtn;
+    const html = def ? icon(def.icon, 24) : EXTRA_ICONS.views;
+    if (this._viewsIcoKey !== (def?.id || '')) { this._viewsIcoKey = def?.id || ''; this.viewsIco.innerHTML = html; }
+    b.classList.toggle('on', !!def);
+    const label = def ? t(`ui.overlay.${def.id}`) : t('ui.tool.views');
+    b.querySelector('.tb-label').textContent = label;
+    const tip = def ? `${t('ui.tool.views')} \u2014 ${label}` : t('ui.tool.views');
+    b.title = KB ? `${tip} [V]` : tip;
+  }
+
   _setMore(open) {
     this.moreOpen = !!open;
+    if (this.moreOpen) this._setViews(false);
     this.root.classList.toggle('more-open', this.moreOpen);
     this.moreBtn.setAttribute('aria-expanded', this.moreOpen ? 'true' : 'false');
     this._syncMore();
   }
 
-  /** "More" shows a dot while a map overlay from its sheet is on (slope, snow, altitude, patrol) */
-  _syncMore() {
-    this.moreBtn?.classList.toggle('has-active', !!this.extraEl?.querySelector('.tb-overlay.active'));
+  /** wide screens: the Views popover above its button (opening it closes the drawer, and the other way round) */
+  _setViews(open) {
+    open = !!open && !isCompact();
+    if (open === this.viewsOpen) return;
+    if (open) { this._closeMenu(); this._setMore(false); }
+    this.viewsOpen = open;
+    this.root.classList.toggle('views-open', open);
+    this.viewsBtn.classList.toggle('menu-open', open);
+    this.viewsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) this._placeViews();
   }
 
-  /** phones: the build tools scroll sideways when they do not fit; fade the right edge while more is hidden there */
-  _syncScrollHint() {
-    const g = this.grpTools;
-    if (g) g.classList.toggle('scroll-more', g.scrollWidth - g.clientWidth - g.scrollLeft > 4);
+  _placeViews() {
+    const pop = this.viewsPop;
+    const br = this.viewsBtn.getBoundingClientRect();
+    const rr = this.root.getBoundingClientRect();
+    const w = pop.getBoundingClientRect().width;   // screen px (GUI scale); converted back with uiPx
+    let left = br.left + br.width / 2 - w / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+    pop.style.left = `${uiPx(left - rr.left)}px`;
+    pop.style.setProperty('--notch', `${uiPx(Math.max(22, Math.min(w - 22, br.left + br.width / 2 - left)))}px`);
+  }
+
+  /** "More" shows a dot while a map overlay from its sheet is on (slope, snow, altitude, patrol, mood) */
+  _syncMore() {
+    this.moreBtn?.classList.toggle('has-active', !!this.extraEl?.querySelector('.tb-overlay.active'));
   }
 
   _toolLabel(def) {
@@ -298,12 +453,14 @@ export class Toolbar {
 
   _openMenu(def, btn) {
     this._setMore(false);
+    this._setViews(false);
     this._menuBtn?.classList.remove('menu-open');
     this.openMenu = def.id;
     this._menuBtn = btn;
     btn.classList.add('menu-open');
     this.root.parentElement?.classList.add('flyout-open'); // hides the tool panels while a drawer is open
     this._renderMenu(def.id, true);
+    this._syncUndo();
   }
 
   _closeMenu() {
@@ -311,6 +468,7 @@ export class Toolbar {
     this._menuBtn?.classList.remove('menu-open');
     this.menuEl.style.display = 'none';
     this.root.parentElement?.classList.remove('flyout-open');
+    this._syncUndo();
   }
 
   _card(def, it, i) {
@@ -413,6 +571,9 @@ export class Toolbar {
       const active = def.tool ? def.tool === toolId : id === toolId;
       this.buttons[id].classList.toggle('active', active);
     }
+    this.demolishAlt?.classList.toggle('active', toolId === 'demolish');
+    // a build tool is on: its card (bottom left) needs the room the dock would cover (style.css .game-ui.tool-on .dock)
+    this.root.parentElement?.classList.toggle('tool-on', !!toolId && toolId !== 'select');
   }
 
   /** the ski patrol overlay button only exists once the patrol is unlocked (PATROL.UNLOCK_STARS) */
@@ -422,11 +583,18 @@ export class Toolbar {
     const on = this.game.skiers?.patrolUnlocked?.() !== false;
     b.hidden = !on;
     if (!on && this.game.terrain?.overlay === 'patrol') this.game.terrain.setOverlay('none');
+    this._numberRows();
   }
 
   _setOverlay(mode) {
-    for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].classList.toggle('active', mode === def.id);
+    for (const id of ['none', ...OVERLAYS.map((d) => d.id)]) {
+      const b = this.buttons[`ov:${id}`], on = id === 'none' ? !OVERLAYS.some((d) => d.id === mode) : mode === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    this._syncViewsBtn();
     this._syncMore();
+    this._syncUndo();
     this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' || mode === 'patrol' || mode === 'mood' ? mode : null);
     this._altProbe(mode === 'alt');
   }
@@ -541,10 +709,10 @@ export class Toolbar {
     window.removeEventListener('keydown', this._esc, true);
     window.removeEventListener('keydown', this._digit);
     clearInterval(this._undoTimer);
-    this._ro?.disconnect();
     this.legendEl?.remove();
     this._altProbe(false);
-    this.root.parentElement?.classList.remove('flyout-open');
+    this.root.parentElement?.classList.remove('flyout-open', 'tool-on');
+    this.undoPill?.remove();
     this.root.remove();
   }
 }

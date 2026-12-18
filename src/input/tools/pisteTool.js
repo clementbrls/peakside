@@ -219,7 +219,8 @@ export class PisteTool {
     this.tipHeadText = document.createTextNode('');
     this.tipHead.append(this.tipHeadText);
 
-    this.hintEl = el('div', { style: { fontSize: '12px', fontWeight: '700', color: 'var(--muted)', textAlign: 'center', maxWidth: '620px' } });
+    // phones (style.css): one line, a tap shows it whole; hidden once the first point is placed
+    this.hintEl = el('div', { class: 'pc-hint', style: { fontSize: '12px', fontWeight: '700', color: 'var(--muted)', textAlign: 'center', maxWidth: '620px' }, onclick: () => this.hintEl.classList.toggle('pc-open') });
     this.ruleEl = el('div', { class: 'pc-rule' });
     this.widthLabel = el('span', { style: { fontWeight: '800', fontSize: '13px', minWidth: '84px' } });
     this.widthSeg = seg(PRESETS.map((w) => ({ id: w, label: String(w) })), this.width, (w) => { this._setWidth(w); document.activeElement?.blur?.(); });
@@ -272,6 +273,7 @@ export class PisteTool {
     else if (this.points.length === 0) key = this.game.state.pistes.length === 0 ? 'piste.hint.first' : 'piste.hint.start';
     else key = 'piste.hint.next';
     this.hintEl.textContent = t(key);
+    this.hintEl.classList.toggle('pc-later', this.editId == null && this.points.length > 0);
   }
 
   /** next / previous width preset (keys [ ], Shift+wheel) */

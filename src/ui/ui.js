@@ -13,7 +13,6 @@ import { Compass } from './compass.js'; // north / slope exposure, in the top ba
 import { EventCard } from './eventCard.js'; // F4 daily events card
 import { InvestorCard } from './investorCard.js'; // investor offers (src/sim/investors.js)
 import { FinancePanel } from './financePanel.js';
-import { BankPanel } from './bankPanel.js';
 import { StationPanel } from './stationPanel.js';
 import { ObjectiveCard } from './objectiveCard.js'; // F1 objective card + "Montre-moi" hints
 import { Milestones } from './milestones.js'; // fanfare when the resort crosses a hidden threshold (renown, lift fleet)
@@ -27,7 +26,9 @@ import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '.
 import { NetChip, openNetPanel } from './netPanel.js';
 import { FundingCard, openDigest } from './goal.js'; // build preview "missing X · ~N weeks" card, "advance to the goal" digest
 
-const DOCKS = { station: StationPanel, finances: FinancePanel, bank: BankPanel };
+// the bank is a tab of the Finances panel: 'bank' stays an alias (HUD cash chip, hints, goal / loan buttons)
+const DOCKS = { station: StationPanel, finances: FinancePanel };
+const DOCK_ALIAS = { bank: ['finances', 'bank'] };
 
 export class UISystem {
   constructor(game) {
@@ -61,6 +62,7 @@ export class UISystem {
     this.milestones = new Milestones(game);
     this.funding = new FundingCard(game, this.root);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
+    for (const [id, [dock, tab]] of Object.entries(DOCK_ALIAS)) this.registerPanel(id, () => this.openDockTab(dock, tab));
     this.registerPanel('menu', () => this._pauseMenu());
     this.netChip = new NetChip(game, this.root); // multiplayer room chip (hidden in solo)
     this.registerPanel('net', () => { if (!this._netOpen) { this._netOpen = openNetPanel(game, this.root); const c = this._netOpen.close; this._netOpen.close = () => { this._netOpen = null; c(); }; } });
@@ -69,7 +71,7 @@ export class UISystem {
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
       game.events.on('autosaved', () => this._flashSaved()),
       game.events.on('fastforward:digest', (d) => openDigest(game, this.root, d)),
-      onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
+      onLangChange(() => { if (this.dock) { const { id } = this.dock, tab = this.dock.view?.tab; this.closeDock(); this.openDock(id); if (tab) this.dock?.view?.setTab?.(tab); } }),
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey, true);
@@ -130,7 +132,7 @@ export class UISystem {
     if (this.game.clock) this.game.clock.hold = this._holds > 0;
   }
 
-  // ------------------------------------------------------------------ dock panels (station / finances / bank)
+  // ------------------------------------------------------------------ dock panels (station / finances, bank = a Finances tab)
   toggleDock(id) {
     if (this.dock?.id === id) this.closeDock();
     else this.openDock(id);
@@ -148,6 +150,7 @@ export class UISystem {
   }
 
   openDock(id) {
+    if (DOCK_ALIAS[id]) { const [dock, tab] = DOCK_ALIAS[id]; if (this.dock?.id !== dock) this.openDock(dock); this.dock?.view?.setTab?.(tab); return; }
     const Cls = DOCKS[id];
     if (!Cls) return;
     this.closeDock();
