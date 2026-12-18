@@ -302,6 +302,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 
 /* key/value rows */
 .kvs { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
+.kv[hidden], .kv-group[hidden] { display: none; } /* empty lines of the finance panel (display: flex would show them) */
 .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 15px; }
 .kv-lab { color: var(--muted); font-weight: 700; font-size: 15px; }
 .kv-val { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
