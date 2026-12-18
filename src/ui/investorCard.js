@@ -22,7 +22,10 @@ export class InvestorCard {
     this._min = new Set();
     this._offs = [];
     const refresh = () => this.refresh(true);
-    for (const e of ['investor:offer', 'game:loaded', 'night:report', 'money:changed']) this._offs.push(game.events.on(e, refresh));
+    for (const e of ['investor:offer', 'game:loaded', 'night:report']) this._offs.push(game.events.on(e, refresh));
+    // money changes many times a second at high speed: rebuild only when the key changes (affordability), never on
+    // every change, or a click pressed on a button and released on its replacement is lost
+    this._offs.push(game.events.on('money:changed', () => this.refresh(false)));
     this._offs.push(onLangChange(refresh));
     this._timer = setInterval(() => this.refresh(false), 400);
     this.refresh(true);
@@ -74,6 +77,8 @@ export class InvestorCard {
       el('p', { class: 'ev-text', text: t('investor.card.text', { type: name.toLowerCase(), beds: def.beds, guests: o.guests }) }),
     ]);
     const place = (deal) => {
+      // partnership not affordable: say so and offer the loan (the same path as any build), instead of a dead button
+      if (deal === 'partner' && !g.state.sandbox && g.state.money < cost) { g.economy.spend(cost, 'build'); return; }
       g.events.emit('sfx', { name: 'click' });
       this._min.add(o.n);   // folded while placing (it disappears once placed)
       g.tools?.activate('lodging', { type: o.type, deal });
@@ -84,7 +89,7 @@ export class InvestorCard {
         el('b', { text: t('investor.deal.freeTitle') }),
         el('span', { text: t('investor.deal.freeText', { tax: fmtMoney(Math.round(tax * o.guests)) }) }),
       ]),
-      el('button', { class: 'btn btn-primary inv-deal', disabled: !g.state.sandbox && g.state.money < cost, onclick: () => place('partner') }, [
+      el('button', { class: `btn btn-primary inv-deal${!g.state.sandbox && g.state.money < cost ? ' inv-short' : ''}`, onclick: () => place('partner') }, [
         el('b', { text: t('investor.deal.partnerTitle', { cost: fmtMoney(cost) }) }),
         el('span', { text: t('investor.deal.partnerText', { share: fmtMoney(share) }) }),
       ]),
