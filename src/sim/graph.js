@@ -13,7 +13,7 @@
 //   WALK_LINK_RADIUS, and between a village and any point within HOME_WALK_RADIUS, if the walk climbs at most
 //   WALK_MAX_RISE. A piste works when its start is reachable from a village and its end leads back to one.
 import {
-  PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE,
+  upgradeSum, PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE,
   CHOICE, LEVEL_MIX, QUEUE, TRAVEL,
 } from '../config/balance.js';
 import { t, hasKey } from '../core/i18n.js';
@@ -414,7 +414,8 @@ export class Graph {
         this._bnode.set(b.id, hid);
         this.homeNodes.push(hid);
         const def = BUILDINGS[b.type];
-        this._homeArr.push(def && typeof def.arrivals === 'number' ? Math.max(0, def.arrivals) : 1);
+        // + a shuttle (BUILDING_UPGRADES.parking.shuttle.arrivals) draws more of the arrivals to that parking
+        this._homeArr.push(def && typeof def.arrivals === 'number' ? Math.max(0, def.arrivals + upgradeSum(b, 'arrivals')) : 1);
         if (this.homeNode < 0) this.homeNode = hid;
       }
     }

@@ -7,16 +7,17 @@ import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './dem
 import { pisteAreaEstimate } from './weather.js';
 import { tempAt } from './snow.js';
 import { Investors } from './investors.js';
+import { Marketing } from './marketing.js';
 import { allocId } from '../core/state.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep, liftUpkeep, liftRecLength } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep, upgradeUpkeep, liftUpkeep, liftRecLength } = balance;
 /** operating revenue: what the visitors spend on the day on screen, x TIME.WEEK_MONEY for the whole week */
 const WEEK_REVENUE = new Set(['ticket', 'food', 'rental', 'school', 'lodging']);
 
 /** Revenue categories (GameState.stats.today.revenue). */
 export const REVENUE_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging', 'grant'];
 /** Expense categories (GameState.stats.today.expenses). */
-export const EXPENSE_KEYS = ['build', 'liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'loan', 'interest'];
+export const EXPENSE_KEYS = ['build', 'liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'marketing', 'loan', 'interest'];
 
 const CLOSED_LIFT_UPKEEP = 0.4;      // a closed lift still costs a little (security, snow clearing)
 const CLOSED_BUILDING_UPKEEP = 0.5;
@@ -28,7 +29,7 @@ export function emptyDayStats() {
   return {
     visitors: 0,
     revenue: { ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, grant: 0 },
-    expenses: { build: 0, liftUpkeep: 0, buildingUpkeep: 0, grooming: 0, snowmaking: 0, loan: 0, interest: 0 },
+    expenses: { build: 0, liftUpkeep: 0, buildingUpkeep: 0, grooming: 0, snowmaking: 0, marketing: 0, loan: 0, interest: 0 },
     moodSum: 0, moodCount: 0, complaints: {}, compliments: {},
   };
 }
@@ -53,6 +54,7 @@ export class EconomySystem {
     this._offs = [];
     this._rng05 = () => 0.5;
     this.investors = new Investors(game); // offers lodging when the resort is attractive (night)
+    this.marketing = new Marketing(game, { t }); // campaigns: demand boost of the coming weeks (src/sim/marketing.js)
   }
 
   init() {
@@ -254,12 +256,13 @@ export class EconomySystem {
     for (const l of s.lifts) if (LIFTS[l.type]) lifts += this.liftUpkeepOf(l);
     for (const b of s.buildings) {
       if (!BUILDINGS[b.type] || b.owner === 'investor') continue;
-      buildings += buildingUpkeep(b) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+      buildings += (buildingUpkeep(b) + upgradeUpkeep(b)) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
     }
     const tBase = s.weather && s.weather.tempBase;
     for (const p of s.pistes) {
       const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
       if (p.safetyNets) grooming += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+      if (p.snowFences) grooming += (rt ? rt.length : 0) * balance.PISTE_EXTRAS.FENCE_UPKEEP_PER_M;
       const area = rt && rt.area > 0 ? rt.area : pisteAreaEstimate(p, rt);
       // weather.night(): grooming whenever enabled on a skiable piste, snowmaking when cold and below target
       if (p.groom !== false && !(p.snowDepth < PISTE.CLOSE_BELOW_CM)) grooming += area * PISTE.GROOM_COST_PER_M2;
@@ -315,7 +318,7 @@ export class EconomySystem {
       avgSnowDepth: w && w.avgOpenDepth ? w.avgOpenDepth() : s.weather.villageDepthCm,
       day: s.time.day,
       lodgingBeds: this._lodgingBeds(),
-      eventFactor: this.eventMult('demand'), // F4 daily events (cold snap, thaw...)
+      eventFactor: this.eventMult('demand') * this.marketing.factor(), // F4 daily events (cold snap, thaw...) x marketing campaigns
     };
   }
 
@@ -361,6 +364,7 @@ export class EconomySystem {
     const rng = typeof g.rng === 'function' ? g.rng : (g.rng && g.rng.next ? () => g.rng.next() : Math.random);
     const d = computeDemand(this._demandInput(), balance, g.map, rng);
     d.homeVisitors = Math.max(0, d.visitors - d.lodgingGuests);
+    this.marketing.onDemand(d);   // visitors the campaigns bring this week (night report)
     this._demand = d;
     this._demandKey = s.time.season + ':' + s.time.day;
     this._fair = d.pref; this._fairDirty = false;
@@ -427,16 +431,17 @@ export class EconomySystem {
       const def = BUILDINGS[b.type];
       if (!def) continue;
       if (b.owner === 'investor') continue; // investor-owned: no upkeep for the player
-      blds += buildingUpkeep(b) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+      blds += (buildingUpkeep(b) + upgradeUpkeep(b)) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
       if (b.open !== false && def.reputationBonus > schoolBonus) schoolBonus = def.reputationBonus;
     }
     this._charge(Math.round(blds), 'buildingUpkeep');
     // ski patrol safety nets: maintenance booked with grooming (piste maintenance)
     let nets = 0;
     for (const p of s.pistes) {
-      if (!p.safetyNets) continue;
+      if (!p.safetyNets && !p.snowFences) continue;
       const rt = g.pistes?.getRuntime?.(p.id);
-      nets += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+      if (p.safetyNets) nets += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+      if (p.snowFences) nets += (rt ? rt.length : 0) * balance.PISTE_EXTRAS.FENCE_UPKEEP_PER_M;   // snow fences: same ledger
     }
     if (nets > 0) this._charge(Math.round(nets), 'grooming');
 
@@ -497,6 +502,8 @@ export class EconomySystem {
     const revenueTotal = sumObj(rev);
     const expenseTotal = sumObj(exp);
     const net = (revenueTotal - rev.grant) - (expenseTotal - (exp.build || 0) - (exp.loan || 0));
+    let marketing = null;   // campaigns: visitors brought this week, campaigns that ended (src/sim/marketing.js)
+    try { marketing = this.marketing.night(today); } catch (e) { console.error('[economy] marketing night', e); }
     const report = {
       season: s.time.season, day: s.time.day,
       visitors: today.visitors,
@@ -509,6 +516,7 @@ export class EconomySystem {
       missionsDone: [],
       investments,
       events: [], eventNext: null, // F4: filled below (results of today's event, tomorrow's announced event)
+      marketing,
       money: s.money, reputation: s.reputation, stars: s.stars,
       // lift model KPIs (LIFT_MODEL §3.7): average wait per boarding (s-sim, display with fmtWait), share of the
       // skiers' day spent in lines (0..1), skiers turned away, missed returns, rides; the previous day's wait
@@ -544,6 +552,7 @@ export class EconomySystem {
       wait: report.wait, queueShare: report.queueShare, missedReturns: report.missedReturns,
       injuries: report.patrol.injuries, limped: report.patrol.limped, healed: report.patrol.healed,
       heli: report.patrol.heli,
+      ...(marketing && marketing.extra > 0 ? { mkExtra: Math.round(marketing.extra) } : {}),
     });
     if (s.stats.history.length > HISTORY_MAX) s.stats.history.splice(0, s.stats.history.length - HISTORY_MAX);
     s.stats.seasonNet = (s.stats.seasonNet || 0) + net;
@@ -729,6 +738,13 @@ export class EconomySystem {
     for (const o of list) if (!type || o.type === type) n++;
     return n;
   }
+
+  /**
+   * Buys a marketing campaign (works from next week; host call in multiplayer, src/net/sync.js).
+   * @param {string} kind key of MARKETING.KINDS @param {string|null} [target] 'families' | 'experts' (targeted kinds)
+   * @returns {boolean}
+   */
+  launchCampaign(kind, target = null) { return this.marketing.launch(kind, target); }
 
   /** accepts the investors' pending offer: places it (host call in multiplayer). @returns {number|null} building id */
   acceptInvestorOffer(deal, x, z, rot) { return this.investors ? this.investors.accept(deal, x, z, rot) : null; }

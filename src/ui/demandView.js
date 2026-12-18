@@ -106,6 +106,9 @@ export function demandBreakdown(game) {
   }
   const ef = eco.eventMult ? eco.eventMult('demand') : 1;
   if (ef > 0 && Math.abs(ef - 1) > 0.005) factors.push({ id: 'event', v: ef, ratio: Math.min(1, ef), bonus: ef > 1 });
+  // marketing campaigns running this week (src/sim/marketing.js; already inside eventFactor, shown apart)
+  const mf = eco.marketing ? eco.marketing.factor() : 1;
+  if (mf > 1.005) factors.push({ id: 'marketing', v: mf, ratio: Math.min(1, (mf - 1) / 0.4), bonus: true, on: true });
 
   // weakest lever = the lowest share of its best: raising it to the best would multiply the visitors by 1 / ratio
   let weakest = null;

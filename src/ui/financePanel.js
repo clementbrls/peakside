@@ -11,7 +11,7 @@ import { priceFactor } from '../sim/demand.js';
 const { PRICES } = balance;
 const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging'];
 const CAP_KEYS = [['exp', 'build'], ['exp', 'loan'], ['rev', 'grant']]; // capital lines, kept apart from the running account
-const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'heli', 'interest'];
+const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'marketing', 'heli', 'interest'];
 const REFRESH = 0.5;
 
 const sum = (o) => { let s = 0; for (const k in o) s += o[k]; return s; };

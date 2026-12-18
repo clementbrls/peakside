@@ -4,7 +4,9 @@
 //        node tools/balance-sim.mjs --events [compare|engaged|ignore] [--seasons 3]   (F4 daily events: compares a
 //        season without events, a player who answers every event, and one who ignores them)
 //        node tools/balance-sim.mjs --pace [--map petitbois] [--seasons 2]   (dead time: weeks without a purchase for a
-//        player who buys as soon as the cash allows; a timeline with --map or --verbose)
+//        player who buys as soon as the cash allows; a timeline with --map or --verbose; --no-sinks: without the
+//        mid-price sinks, marketing campaigns and building upgrades, to compare the idle weeks)
+//        node tools/balance-sim.mjs --sinks   (the scripted player of the main report also uses the sinks)
 // Simulates N seasons per map with a scripted "reasonable player" (ordered build list, ~20 % cash buffer,
 // ticket near the fair price, one loan in season 2; lodging is built for free by simulated INVESTORS, see below) using the REAL demand formulas (src/sim/demand.js)
 // and the numbers of src/config/balance.js / maps.js. Lift capacity caps effective rides and queues
@@ -13,7 +15,7 @@
 // auto-close) and piste tops (relief x 0.6); snowmaking (plan item SNOW) keeps a share of the pistes open in a thaw.
 import * as B from '../src/config/balance.js';
 import { MAPS } from '../src/config/maps.js';
-import { computeDemand, calendarFactor, fairTicketPrice, computeStars, computeOffer, servicesScore } from '../src/sim/demand.js';
+import { computeDemand, calendarFactor, fairTicketPrice, computeStars, computeOffer, servicesScore, levelOffers } from '../src/sim/demand.js';
 import { startDepthAt, stepNatural, stepExtra, rollTemp, tempAt, setSnowClimate } from '../src/sim/snow.js';
 import { tilePrice } from '../src/sim/zoneRules.js';
 
@@ -26,6 +28,7 @@ const RUNS = +opt('runs', 5);
 const ONLY = opt('map', null);
 const EV_MODE = (() => { const i = argv.indexOf('--events'); if (i < 0) return null; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : 'compare'; })();
 let CUR_EV_MODE = null;               // set per run by eventsReport()
+let CUR_SINKS = flag('sinks');        // the scripted player uses the mid-price sinks (always in --pace unless --no-sinks)
 const STARTER = +opt('starter', 0);
 // --flat-lift-upkeep: the old flat lift upkeep (LIFTS[type].upkeep whatever the length) to compare with liftUpkeep()
 const FLAT_LIFT_UPKEEP = flag('flat-lift-upkeep');
@@ -231,6 +234,7 @@ function newGame(map, rng) {
     wx: 'sunny', snowLen: 0, price: null, k: 1.0,
     season: 1, day: 1, seasonNet: 0,
     evMode: CUR_EV_MODE, evRng: null, evRecent: [], revHist: [], visHist: [], moodHist: [], evStats: {}, evDays: 0,
+    sinks: CUR_SINKS, upg: {}, mk: { active: [], last: {}, fatigue: 0 }, calHist: [], mkStats: { n: 0, cost: 0, rev: 0, vis: 0, byKind: {} }, upgSpend: 0,
   };
 }
 function addBld(S, t) { S.blds[t] = (S.blds[t] || 0) + 1; }
@@ -262,11 +266,117 @@ function dailyFixed(S) {
   let lu = 0; for (const l of S.lifts) lu += liftUp(l);
   c += lu * B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) c += B.BUILDINGS[t].upkeep * S.blds[t];
+  c += upgUpkeep(S);
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
   return c + area * B.PISTE.GROOM_COST_PER_M2;
 }
 function maxDebt(S) { return B.LOANS.MAX_DEBT_BASE + B.LOANS.MAX_DEBT_PER_STAR * S.stars; }
 function debt(S) { return S.loans.reduce((s, l) => s + (l.free ? 0 : l.remaining / (1 + B.LOANS.FLAT_INTEREST)), 0); }
+
+// ---------------------------------------------------------------- mid-price sinks (MARKETING, BUILDING_UPGRADES)
+// Same rules as src/sim/marketing.js and src/entities/buildings.js upgrade(), on the aggregate model. The scripted player
+// (--pace, or --sinks) buys a building upgrade when it costs <= SINK_SHARE of the next planned item and keeps its reserve,
+// and launches the campaign with the best expected return (>= MK_MIN_ROI) when the lifts have room (rho < MK_MAX_RHO).
+const MK = B.MARKETING, UPG = B.BUILDING_UPGRADES;
+const SINK_SHARE = 0.25, MK_MIN_ROI = 1.1, MK_MAX_RHO = 1.0, FENCE_BELOW_CM = 45;
+const absW = (S) => (S.season - 1) * B.TIME.SEASON_WEEKS + S.day;
+const weekOf = (abs) => ((abs - 1) % B.TIME.SEASON_WEEKS) + 1;
+const holidayWeek = (d) => B.CALENDAR.phases.some((p) => p.holiday && d >= p.from && d <= p.to);
+function upgOf(type) { const u = UPG[type]; return u ? Object.values(u)[0] : null; }
+function upgUpkeep(S) { let c = 0; for (const t in S.upg || {}) c += (upgOf(t)?.upkeep || 0) * S.upg[t]; return c; }
+function upgShare(S, type) { const n = S.blds[type] || 0; return n > 0 ? Math.min(1, (S.upg[type] || 0) / n) : 0; }
+function mkFit(S, target) {
+  const T = target && MK.TARGETS[target];
+  if (!T) return 1;
+  const lv = levelOffers(connected(S), S.map, B);
+  let f = 0; for (let i = 0; i < 4; i++) f += T[i] * lv[i];
+  return Math.max(0, Math.min(1, f / MK.FIT_FULL));
+}
+function mkBoost(c, abs) {
+  if (abs < c.from || abs >= c.from + c.weeks) return 0;
+  const K = MK.KINDS[c.kind];
+  return (K.holidayBoost != null && holidayWeek(weekOf(abs)) ? K.holidayBoost : K.boost) * c.mult * c.fit;
+}
+function mkFactor(S, abs) { let f = 1; for (const c of S.mk.active) f += mkBoost(c, abs); return f; }
+/** price and expected return of a campaign launched now (works from next week), as marketing.quote() */
+function mkQuote(S, kind, target) {
+  const K = MK.KINDS[kind], abs = absW(S), from = abs + 1;
+  const n = Math.min(MK.REF_WEEKS, S.revHist.length);
+  const rh = S.revHist.slice(-n), vh = S.visHist.slice(-n), ch = S.calHist.slice(-n);
+  const R = Math.max(MK.REF_MIN, n ? avg(rh) : 0), refCal = n ? avg(ch) : 1, vis = n ? avg(vh) : 0;
+  let cal = 0; for (let i = 0; i < K.weeks; i++) cal += calendarFactor(weekOf(from + i), B);
+  cal /= K.weeks;
+  const cost = Math.max(K.min, Math.round(K.cost * R * (n ? cal / Math.max(0.3, refCal) : cal) / MK.ROUND) * MK.ROUND);
+  const c = { kind, target, from, weeks: K.weeks, mult: 1 - S.mk.fatigue, fit: mkFit(S, target), cost };
+  const perVis = vis > 0 ? R / vis : 0;
+  let gain = 0;
+  for (let i = 0; i < K.weeks; i++) gain += mkBoost(c, from + i) * vis * calendarFactor(weekOf(from + i), B) / Math.max(0.3, refCal) * perVis;
+  return { c, cost, gain, roi: cost > 0 ? gain / cost : 0 };
+}
+function mkLaunch(S, q) {
+  const K = MK.KINDS[q.c.kind];
+  S.money -= q.cost; S.mk.active.push({ ...q.c, rev: 0, vis: 0 }); S.mk.last[q.c.kind] = q.c.from + q.c.weeks - 1;
+  S.mk.fatigue = Math.min(MK.FATIGUE_MAX, S.mk.fatigue + K.fatigue);
+  const ms = S.mkStats; ms.n++; ms.cost += q.cost;
+  const k = ms.byKind[q.c.kind] || (ms.byKind[q.c.kind] = { n: 0, cost: 0, rev: 0 }); k.n++; k.cost += q.cost;
+}
+/** the scripted player's sinks of the week: one upgrade and/or one campaign (labels for the pace log) */
+function sinkPhase(S, nextCost) {
+  if (!S.sinks || !S.lifts.length) return [];
+  const got = [], reserve = 2 * dailyFixed(S), cap = nextCost > 0 ? SINK_SHARE * nextCost : Infinity;
+  // upgrades: the cheapest one missing
+  let best = null;
+  for (const t in S.blds) {
+    const u = upgOf(t);
+    if (!u || (S.upg[t] || 0) >= S.blds[t]) continue;
+    if (!best || u.cost < best.u.cost) best = { t, u };
+  }
+  if (best && best.u.cost <= cap && S.money - best.u.cost >= reserve) {
+    S.money -= best.u.cost; S.upg[best.t] = (S.upg[best.t] || 0) + 1; S.upgSpend += best.u.cost; got.push('~upg ' + best.t);
+  }
+  // snow fences: on the longest unfenced piste when the piste bottoms are getting thin (< FENCE_BELOW_CM)
+  if (S.snowLow + (S.extraPk || 0) < FENCE_BELOW_CM) {
+    const pi = S.pistes.map((p, i) => i).filter((i) => !S.pistes[i].fenced).sort((a, b) => S.pistes[b].len - S.pistes[a].len)[0];
+    const cost = pi != null ? S.pistes[pi].len * B.PISTE_EXTRAS.FENCE_COST_PER_M : 0;
+    if (pi != null && cost <= cap && S.money - cost >= reserve) {
+      S.money -= cost; S.pistes[pi].fenced = true; S.fenceLen = (S.fenceLen || 0) + S.pistes[pi].len; S.upgSpend += cost; got.push('~fence ' + S.pistes[pi].len + 'm');
+    }
+  }
+  // campaigns: the best expected return, lifts not saturated
+  if (S.revHist.length >= 2 && (S.rhoAvg ?? 0) < MK_MAX_RHO) {
+    const abs = absW(S);
+    let pick = null;
+    for (const kind of MK.ORDER) {
+      const K = MK.KINDS[kind];
+      if ((K.stars || 0) > S.stars) continue;
+      if (S.mk.active.some((c) => c.kind === kind)) continue;
+      const lastEnd = S.mk.last[kind];
+      if (lastEnd != null && abs < lastEnd + K.gap) continue;
+      for (const target of K.targets || [null]) {
+        const q = mkQuote(S, kind, target);
+        if (q.roi >= MK_MIN_ROI && q.cost <= cap && S.money - q.cost >= reserve && (!pick || q.roi > pick.roi)) pick = q;
+      }
+    }
+    if (pick) { mkLaunch(S, pick); got.push('~ad ' + pick.c.kind + (pick.c.target ? ':' + pick.c.target : '')); }
+  }
+  return got;
+}
+/** night: credit the running campaigns with the revenue they brought, retire the finished ones, saturation decays */
+function mkNight(S, extraVis, extraRev) {
+  const abs = absW(S);
+  let tot = 0; for (const c of S.mk.active) tot += mkBoost(c, abs);
+  for (const c of S.mk.active) {
+    const sh = tot > 0 ? mkBoost(c, abs) / tot : 0;
+    c.rev += extraRev * sh; c.vis += extraVis * sh;
+  }
+  S.mkStats.rev += extraRev; S.mkStats.vis += extraVis;
+  S.mk.active = S.mk.active.filter((c) => {
+    if (abs < c.from + c.weeks - 1) return true;
+    S.mkStats.byKind[c.kind].rev += c.rev;
+    return false;
+  });
+  S.mk.fatigue *= MK.FATIGUE_KEEP;
+}
 
 function buyPhase(S, plan) {
   const map = S.map;
@@ -455,7 +565,7 @@ const snowAlt = (map) => { const r = (map.terrain && map.terrain.relief) || 300;
 function resetSnow(S) {
   const a = snowAlt(S.map);
   S.snowLow = startDepthAt(a.low); S.snowHigh = startDepthAt(a.high);
-  S.extraSM = 0; S.extraPk = 0; S.tAnom = 0; S.temp = null; S.smRan = false; S.closedSM = false; S.closedPk = false;
+  S.extraSM = 0; S.extraPk = 0; S.tAnom = 0; S.temp = null; S.smRan = false; S.closedSM = false; S.closedPk = false; S.extraFc = 0; S.closedSMF = false; S.closedPkF = false;
 }
 function smShare(S) { const tot = S.pistes.reduce((s, p) => s + p.len, 0); return tot > 0 ? Math.min(1, S.snowLen / tot) : 0; }
 /** the night after yesterday (temp S.temp, weather `prev`, snowfall `fresh`); `nextTemp` = today's village temperature */
@@ -475,11 +585,16 @@ function snowNight(S, prev, fresh, nextTemp) {
     S.smRan = true;
   }
   S.extraSM = Math.min(P.MAX_EXTRA_CM, sm);
+  // snow fences (PISTE_EXTRAS) on a share of the pistes: an extra layer on top of theirs
+  const FX = B.PISTE_EXTRAS;
+  S.extraFc = S.fenceLen > 0 ? Math.min(P.MAX_EXTRA_CM, stepExtra(S.extraFc || 0, lowBefore, ls) + FX.FENCE_SAVE * Math.min(ls.melt, lowBefore + ls.fall) + FX.FENCE_CATCH * ls.fall) : 0;
 }
+function fenceShare(S) { const tot = S.pistes.reduce((a, p) => a + p.len, 0); return tot > 0 ? Math.min(1, (S.fenceLen || 0) / tot) : 0; }
 /** today's piste snow: open share, mean skied depth of the open pistes, share of open pistes with a poor bottom */
 function snowToday(S) {
   const P = B.PISTE, s = smShare(S);
-  const segs = [[s, S.extraSM, 'closedSM'], [1 - s, S.extraPk, 'closedPk']];
+  const f = fenceShare(S), fc = S.extraFc || 0;   // fenced share of the pistes (independent of snowmaking)
+  const segs = [[s * (1 - f), S.extraSM, 'closedSM'], [(1 - s) * (1 - f), S.extraPk, 'closedPk'], [s * f, S.extraSM + fc, 'closedSMF'], [(1 - s) * f, S.extraPk + fc, 'closedPkF']];
   let open = 0, avgD = 0, botD = 0, poor = 0;
   for (const [w, extra, key] of segs) {
     const bot = S.snowLow + extra, top = S.snowHigh + extra;
@@ -519,9 +634,10 @@ function simDay(S, plan, st) {
   if (S.price == null) S.price = S.season === 1 ? B.PRICES.TICKET_DEFAULT : Math.round(advised);
   const cal = calendarFactor(S.day, B);
   const E = S.evMode && S.evMode !== 'none' ? eventRoll(S, conn, services, temp) : null;
+  const mkF = mkFactor(S, absW(S));   // marketing campaigns running this week
   if (E && E.temp != null) { temp = E.temp; S.temp = temp; }
   const connOpen = snow.open < 1 ? conn.map((v) => v * snow.open) : conn;   // auto-closed pistes are not offered
-  const d = computeDemand({ connected: connOpen, reputation: S.rep, stars: S.stars, services, price: S.price, weather: S.wx, powderDay: powder, avgSnowDepth: snow.avg, day: S.day, lodgingBeds: bedsOf(S), eventFactor: E ? E.demand : 1 }, B, map, rng);
+  const d = computeDemand({ connected: connOpen, reputation: S.rep, stars: S.stars, services, price: S.price, weather: S.wx, powderDay: powder, avgSnowDepth: snow.avg, day: S.day, lodgingBeds: bedsOf(S), eventFactor: (E ? E.demand : 1) * mkF }, B, map, rng);
   let visitors = d.visitors;
   const closed = snow.open <= 0;   // every piste auto-closed
   if (closed) visitors = 0;
@@ -556,16 +672,18 @@ function simDay(S, plan, st) {
   // --- extras (food / rental / school)
   const hasRestaurant = services.food > 0, hasCafe = services.cafe > 0;
   const eatDemand = visitors * (hasRestaurant ? EAT_RESTAURANT : 0);
-  const restoCap = ((S.blds.restaurant || 0) * B.BUILDINGS.restaurant.capacity / B.BUILDINGS.restaurant.service +
-    (S.blds.summitRestaurant || 0) * B.BUILDINGS.summitRestaurant.capacity / B.BUILDINGS.summitRestaurant.service) * B.TIME.DAY_SECONDS * 0.6;
+  const upCap = (t) => (S.upg[t] || 0) * (upgOf(t)?.capacity || 0);   // building upgrades (terrace, instructors...)
+  const restoCap = (((S.blds.restaurant || 0) * B.BUILDINGS.restaurant.capacity + upCap('restaurant')) / B.BUILDINGS.restaurant.service +
+    ((S.blds.summitRestaurant || 0) * B.BUILDINGS.summitRestaurant.capacity + upCap('summitRestaurant')) / B.BUILDINGS.summitRestaurant.service) * B.TIME.DAY_SECONDS * 0.6;
   const foodServed = eatDemand > 0 ? Math.min(1, restoCap / eatDemand) : 1;
   const restoPrice = (S.blds.summitRestaurant ? B.BUILDINGS.summitRestaurant.price : B.BUILDINGS.restaurant.price);
   let food = eatDemand * foodServed * restoPrice * 1.0;
   if (hasCafe) food += visitors * (hasRestaurant ? EAT_CAFE_WITH_RESTO : EAT_CAFE_ALONE) * B.BUILDINGS.cafe.price;
   let rental = 0;
-  if (services.rental) rental = Math.min(visitors * SHARE_GEAR, (S.blds.rental * B.BUILDINGS.rental.capacity / B.BUILDINGS.rental.service) * B.TIME.DAY_SECONDS * 0.6) * B.BUILDINGS.rental.price;
+  // premium skis: + price for the renters who can afford them (~80 %) in the upgraded shops
+  if (services.rental) rental = Math.min(visitors * SHARE_GEAR, (S.blds.rental * B.BUILDINGS.rental.capacity / B.BUILDINGS.rental.service) * B.TIME.DAY_SECONDS * 0.6) * (B.BUILDINGS.rental.price + 0.8 * upgShare(S, 'rental') * (upgOf('rental')?.price || 0));
   let school = 0;
-  if (services.school) school = Math.min(visitors * B.LEVEL_MIX[0] * B.SKIER.TAKES_LESSON, (S.blds.school * B.BUILDINGS.school.capacity / B.BUILDINGS.school.service) * B.TIME.DAY_SECONDS * 0.4) * B.BUILDINGS.school.price;
+  if (services.school) school = Math.min(visitors * B.LEVEL_MIX[0] * B.SKIER.TAKES_LESSON, ((S.blds.school * B.BUILDINGS.school.capacity + upCap('school')) / B.BUILDINGS.school.service) * B.TIME.DAY_SECONDS * 0.4) * B.BUILDINGS.school.price;
   // spending budget cap (extras beyond the ticket)
   const budget = visitors * B.SKIER.BUDGET_MEAN * (1 + 0.1 * S.stars) * 0.9;
   const extras = food + rental + school;
@@ -585,7 +703,12 @@ function simDay(S, plan, st) {
   S.lastOcc = d.occupancy; S.lastAttract = d.attract; S.lastMarket = d.marketVisitors / Math.max(0.3, d.calendar || 1);
 
   // --- mood & reputation
-  const mood = visitors > 0 ? moodModel(S, { ridesPerVisitor, wait, quality, pref, foodServed }) : null;
+  // upgrades: terrace in the sun, heated terrace in the cold, premium skis (share of the visitors concerned)
+  const cold = S.wx === 'snow' || S.wx === 'storm' || temp <= B.UPGRADE_COLD_TEMP;
+  const upMood = (S.wx === 'sunny' ? EAT_RESTAURANT * foodServed * ((upgOf('restaurant').sunMood * (S.upg.restaurant || 0) + upgOf('summitRestaurant').sunMood * (S.upg.summitRestaurant || 0)) / Math.max(1, services.food)) : 0)
+    + (cold && hasCafe ? (hasRestaurant ? EAT_CAFE_WITH_RESTO : EAT_CAFE_ALONE) * upgOf('cafe').coldMood * upgShare(S, 'cafe') : 0)
+    + SHARE_GEAR * 0.8 * upgOf('rental').mood * upgShare(S, 'rental');
+  const mood = visitors > 0 ? Math.min(100, moodModel(S, { ridesPerVisitor, wait, quality, pref, foodServed }) + upMood) : null;
   let schoolBonus = S.blds.school > 0 ? B.BUILDINGS.school.reputationBonus : 0;
   if (E) eventResolve(S, E, mood);
   if (mood != null) S.rep += (Math.min(100, mood + schoolBonus) - S.rep) * B.REPUTATION.LERP;
@@ -595,8 +718,9 @@ function simDay(S, plan, st) {
   for (const l of S.lifts) upLift += liftUp(l);
   upLift *= B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) upB += B.BUILDINGS[t].upkeep * S.blds[t];
+  upB += upgUpkeep(S);
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
-  const groom = area * Math.min(1, snow.open) * B.PISTE.GROOM_COST_PER_M2;   // skiable (open) pistes are groomed
+  const groom = area * Math.min(1, snow.open) * B.PISTE.GROOM_COST_PER_M2 + (S.fenceLen || 0) * B.PISTE_EXTRAS.FENCE_UPKEEP_PER_M;   // skiable (open) pistes are groomed; snow fences
   const snowcost = S.smRan ? Math.min(S.snowLen, S.pistes.reduce((s, p) => s + p.len, 0)) * WIDTH * B.PISTE.SNOWMAKING_RUN_COST_PER_M2 : 0;
   let loanPay = 0, interest = 0;
   for (const ln of S.loans) {
@@ -622,7 +746,9 @@ function simDay(S, plan, st) {
     es.n++; es.imp += impact; es.min = Math.min(es.min, impact); es.max = Math.max(es.max, impact); es.rep += E.rep;
     S.evDays++;
   }
-  S.revHist.push(rev); S.visHist.push(visitors); if (mood != null) S.moodHist.push(mood);
+  if (mkF > 1 || S.mk.active.length) mkNight(S, visitors > 0 ? visitors * (1 - 1 / mkF) : 0, (ticket + food + rental + school) * (1 - 1 / mkF));
+  S.revHist.push(rev); S.visHist.push(visitors); S.calHist.push(calendarFactor(S.day, B)); if (S.calHist.length > 8) S.calHist.shift();
+  if (mood != null) S.moodHist.push(mood);
   if (S.revHist.length > 8) { S.revHist.shift(); S.visHist.shift(); }
   if (S.moodHist.length > 8) S.moodHist.shift();
   S.bestDay = Math.max(S.bestDay, visitors);
@@ -671,7 +797,11 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
     }
     const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     if (VERBOSE) console.log(`${map.id} season ${s}`);
-    for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) { S.day = day; simDay(S, plan, st); if (day % 3 === 0 || day === B.TIME.SEASON_WEEKS) buyPhase(S, plan); }
+    for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) {
+      S.day = day; simDay(S, plan, st);
+      if (day % 3 === 0 || day === B.TIME.SEASON_WEEKS) buyPhase(S, plan);
+      if (S.sinks) { const nx = plan.find((it, i) => !S.bought.has(i) && itemStars(it) <= S.stars); sinkPhase(S, nx ? itemCost(map, nx) : 0); }
+    }
     seasons.push({ s, moneyStart, moneyEnd: S.money, st, rep: S.rep, stars: S.stars, built: S.built.slice(builtBefore), invest: (S.buildSpend || 0) - spendBefore, net: S.seasonNet, loans: S.loans.length, loanTaken: S.loanTaken, snapshot: { lifts: S.lifts.slice(), blds: { ...S.blds }, pistes: S.pistes.length, km: connected(S).reduce((a, b) => a + b, 0) / 1000 } });
   }
   return { seasons, S };
@@ -846,10 +976,11 @@ function eventsReport() {
 //   --instal W      lifts over 50 k are paid 25 % at once and the rest over W weeks without interest
 //   --set ...       any balance number (e.g. --set LIFTS.chair2.cost=22000 --set DEMAND.VISITOR_FLOOR=0.1)
 const PACE = flag('pace');
-function paceRun(map, seed, nSeasons) {
+function paceRun(map, seed, nSeasons, sinks = !flag('no-sinks')) {
   const rng = mulberry32(seed);
   simClimate(map);
   const S = newGame(map, rng);
+  S.sinks = sinks;
   S.evRng = mulberry32((Math.imul(seed, 2654435761) ^ 0x5bd1e995) >>> 0);
   const plan = PLANS[map.id];
   const done = new Set(), log = [];
@@ -932,10 +1063,34 @@ function paceRun(map, seed, nSeasons) {
       // the next planned item waits for a star: a player with cash adds lifts / km (the stars need km too)
       if (!got.length && !nextOpen() && nextAny()) { const n0 = S.built.length; if (extraLift(S)) got.push(...S.built.slice(n0)); }
       const nx = nextOpen(), na = nextAny();
-      log.push({ wk, s, d: day, got, money: S.money, vis, rw, op, waitCost: !got.length && nx ? itemCost(map, nx) : 0, waitFor: !got.length && nx ? itemName(nx) + ' ' + fmt(itemCost(map, nx)) : null, locked: !got.length && !nx && na ? itemName(na) + ' ★' + itemStars(na) : null, stars: S.stars, debt: debt(S) });
+      // mid-price sinks (upgrade, campaign) while saving for the next item: decisions, not purchases of the plan
+      const sinks = got.length ? [] : sinkPhase(S, nx ? itemCost(map, nx) : 0);
+      log.push({ wk, s, d: day, got, sinks, money: S.money, vis, rw, op, waitCost: !got.length && nx ? itemCost(map, nx) : 0, waitFor: !got.length && nx ? itemName(nx) + ' ' + fmt(itemCost(map, nx)) : null, locked: !got.length && !nx && na ? itemName(na) + ' ★' + itemStars(na) : null, stars: S.stars, debt: debt(S) });
     }
   }
+  log.S = S;
   return log;
+}
+/** decision density: per season, weeks with neither a purchase of the plan nor a sink (mean of the runs) */
+function idleWeeks(logs, ss) {
+  return avg(logs.map((lg) => lg.filter((e) => e.s === ss && e.d > 0 && !e.got.some((x) => !x.startsWith('loan')) && !(e.sinks && e.sinks.length)).length));
+}
+/** GDD target: decision density on the small maps (an idle week = nothing bought, no campaign, no upgrade) */
+function densityCheck() {
+  const ok = (c) => (c ? 'PASS' : 'FAIL');
+  for (const id of ['petitbois', 'valmeleze']) {
+    if (ONLY && ONLY !== id) continue;
+    const map = MAPS.find((m) => m.id === id);
+    if (!map) continue;
+    const logs = [], base = [];
+    for (let r = 0; r < 5; r++) { logs.push(paceRun(map, 1000 + r * 7919, 2, true)); base.push(paceRun(map, 1000 + r * 7919, 2, false)); }
+    const i1 = idleWeeks(logs, 1), i2 = idleWeeks(logs, 2), m = (i1 + i2) / 2, m0 = (idleWeeks(base, 1) + idleWeeks(base, 2)) / 2;
+    // a week where the lifts are saturated (rho > 1) has no sensible campaign: the decision there is a lift
+    console.log(`${ok(m <= 13 && m <= 0.75 * m0)} ${id}: idle weeks per season (eager player, S1-S2) <= 13/20 and >= 25 % fewer than without the sinks: ${m.toFixed(1)} (S1 ${i1.toFixed(1)}, S2 ${i2.toFixed(1)}) vs ${m0.toFixed(1)}`);
+    let cost = 0, rev = 0;
+    for (const lg of logs) { cost += lg.S.mkStats.cost; rev += lg.S.mkStats.rev; }
+    console.log(`${ok(cost === 0 || (rev / cost >= 0.8 && rev / cost <= 1.8))} ${id}: marketing returns 0.8-1.8x its cost (no money printer): ${cost ? (rev / cost).toFixed(2) : '-'}x on ${fmt(cost / logs.length)} per player`);
+  }
 }
 function paceReport() {
   const nS = +opt('seasons', 2), runs = +opt('runs', 5), WEEK_MIN = B.TIME.DAY_SECONDS / 60;
@@ -964,18 +1119,35 @@ function paceReport() {
     console.log(`longest stretch with nothing affordable: ${stalls.map((w) => w + ' wk').join(', ')}  (= up to ${Math.max(...stalls) * WEEK_MIN} min at x1, ${Math.max(...stalls) * WEEK_MIN / 4} min at x4)`);
     console.log(`longest run of weeks without a purchase, per season (S1/S2/...): ${gaps.map((g) => g.join('/')).join(', ')}`);
     console.log(`weeks waiting for cash within the first hour at x1 (15 weeks): ${firstHour.join(', ')}; weeks waiting for a star: ${lockedW.join(', ')}`);
-    console.log('  season | buys | wk waiting cash | wk waiting ★ | op. result/wk | item waited for = weeks of result | cash min / max | debt end');
+    console.log('  season | buys | sinks | idle wk | wk waiting cash | wk waiting ★ | op. result/wk | item waited for = weeks of result | cash min / max | debt end');
     for (let ss = 1; ss <= nS; ss++) {
       const per = allLogs.map((lg) => lg.filter((e) => e.s === ss && e.d > 0));
       const mean = (f) => avg(per.map(f));
       const buys = mean((es) => es.filter((e) => e.got.some((x) => !x.startsWith('loan'))).length);
+      const sk = mean((es) => es.filter((e) => e.sinks && e.sinks.length).length), idle = idleWeeks(allLogs, ss);
       const wc = mean((es) => es.filter((e) => e.waitFor).length), wl = mean((es) => es.filter((e) => e.locked).length);
       const op = mean((es) => avg(es.map((e) => e.op)));
       const ratio = mean((es) => { const w = es.filter((e) => e.waitFor); return w.length ? avg(w.map((e) => e.waitCost / Math.max(1000, op))) : 0; });
-      console.log(`  S${ss}     | ${buys.toFixed(1).padStart(4)} | ${wc.toFixed(1).padStart(15)} | ${wl.toFixed(1).padStart(12)} | ${fmt(op).padStart(13)} | ${ratio ? ratio.toFixed(1) : '-'} | ${fmt(mean((es) => Math.min(...es.map((e) => e.money))))} / ${fmt(mean((es) => Math.max(...es.map((e) => e.money))))} | ${fmt(mean((es) => es[es.length - 1].debt))}`);
+      console.log(`  S${ss}     | ${buys.toFixed(1).padStart(4)} | ${sk.toFixed(1).padStart(5)} | ${idle.toFixed(1).padStart(7)} | ${wc.toFixed(1).padStart(15)} | ${wl.toFixed(1).padStart(12)} | ${fmt(op).padStart(13)} | ${ratio ? ratio.toFixed(1) : '-'} | ${fmt(mean((es) => Math.min(...es.map((e) => e.money))))} / ${fmt(mean((es) => Math.max(...es.map((e) => e.money))))} | ${fmt(mean((es) => es[es.length - 1].debt))}`);
+    }
+    {
+      // sinks of the eager player: campaigns (cost, revenue they brought) by kind, upgrades bought
+      let cost = 0, rev = 0, n = 0, up = 0;
+      const kinds = {};
+      for (const lg of allLogs) {
+        const ms = lg.S.mkStats; cost += ms.cost; rev += ms.rev; n += ms.n; up += lg.S.upgSpend;
+        for (const k in ms.byKind) { const a = kinds[k] || (kinds[k] = { n: 0, cost: 0, rev: 0 }); a.n += ms.byKind[k].n; a.cost += ms.byKind[k].cost; a.rev += ms.byKind[k].rev; }
+        for (const c of lg.S.mk.active) kinds[c.kind].rev += c.rev;   // still running at the end
+      }
+      const R = allLogs.length;
+      if (n || up) {
+        console.log(`  sinks per player over ${nS} seasons: ${(n / R).toFixed(1)} campaigns, ${fmt(cost / R)} -> ${fmt(rev / R)} revenue (${cost ? (rev / cost).toFixed(2) : '-'}x); upgrades ${fmt(up / R)}`);
+        console.log('    ' + Object.keys(kinds).map((k) => `${k} ${(kinds[k].n / R).toFixed(1)}x ${kinds[k].cost ? (kinds[k].rev / kinds[k].cost).toFixed(2) : '-'}x`).join(' · '));
+      }
     }
     if (VERBOSE || ONLY) for (const e of sample) {
-      const what = e.got.length ? 'BUY ' + e.got.join(', ') : e.waitFor ? '  … waiting for ' + e.waitFor : e.locked ? '  … next is locked: ' + e.locked : '  (plan done)';
+      const sk = e.sinks && e.sinks.length ? e.sinks.join(', ').replace(/~/g, '') : '';
+      const what = e.got.length ? 'BUY ' + e.got.join(', ') : sk ? '  + ' + sk + (e.waitFor ? '   (saving for ' + e.waitFor + ')' : '') : e.waitFor ? '  … waiting for ' + e.waitFor : e.locked ? '  … next is locked: ' + e.locked : '  (plan done)';
       console.log(`  S${e.s} w${String(e.d).padStart(2)} t=${String(Math.round(e.wk * WEEK_MIN)).padStart(3)}min  cash ${fmt(e.money).padStart(7)}  vis ${String(e.vis ?? '-').padStart(4)}${e.rw ? '  +mission ' + fmt(e.rw) : ''}  ${what}`);
     }
   }
@@ -996,4 +1168,5 @@ else {
     paybackTable(map, runs);
   }
   targetsCheck(allRuns);
+  densityCheck();
 }

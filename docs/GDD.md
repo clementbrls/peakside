@@ -158,6 +158,41 @@ Comme l'élasticité dépasse 1, baisser le forfait rapporte plus (plus de skieu
 
 **Objectifs** (missions avec primes, multipliées selon la carte : Le Petit Bois ×1, Val Mélèze ×1,6, Vallée inconnue et Stations réelles ×1,8, Aiguille Blanche et Les Trois Hameaux ×2,8 ; `map.rewardScale`) : première piste, première remontée, premier jour, premier café/resto, 3 couleurs, location, X visiteurs, école, télésiège, saison bénéficiaire, journée à 75 % de satisfaction, neige de culture, premier investisseur attiré, Y visiteurs, rembourser un prêt, ★2–★5. Ils servent de tutoriel doux.
 
+### Dépenses intermédiaires (déc. 2026)
+Après l'ouverture, une petite carte n'achetait quelque chose que toutes les 3–4 semaines (13–19 semaines « à attendre » sur 20) : aucun réglage de prix ou de prêt n'y change rien. Comme dans les bons jeux de gestion, des **petites dépenses utiles** (≈ 5–30 k€) remplissent l'attente entre deux gros achats. Toutes facultatives, lisibles, jamais indispensables, jamais une planche à billets (rentabilité inférieure à celle des grosses remontées). Chiffres : `MARKETING`, `BUILDING_UPGRADES`, `PISTE_EXTRAS` dans `balance.js`.
+
+**Campagnes de promotion** (panneau Station › Visiteurs, section « Promotion ») : achetées maintenant, elles agissent **à partir de la semaine suivante** et multiplient les visiteurs du marché (comme un événement) pendant quelques semaines.
+
+| Campagne | Prix (part de la recette hebdo. de référence R) | Durée | Effet | Délai avant de la relancer |
+|---|---|---|---|---|
+| Affiches locales | 15 % de R (≥ 1 500 €) | 2 sem. | +9 % | 1 sem. après la fin |
+| Radio régionale | 40 % de R (≥ 4 000 €) | 3 sem. | +16 % | 2 sem. |
+| Réseaux sociaux (ciblée : Familles ou Experts) | 30 % de R (≥ 2 500 €) | 2 sem. | +20 % × adéquation | 1 sem. |
+| Voyagiste (dès ★1) | 60 % de R (≥ 6 000 €) | 3 sem. | +28 % les semaines de vacances, +6 % sinon | 3 sem. |
+
+- R = recette d'exploitation moyenne (hors primes) des 5 dernières semaines, comme les événements ; le prix suit aussi la fréquentation attendue des semaines visées (une campagne pendant les vacances coûte plus cher) : le rapport effet / prix reste le même toute la saison, seul le voyagiste récompense l'anticipation des vacances.
+- **Ciblage** : « Familles » attire surtout débutants et skieurs moyens, « Experts » surtout des confirmés ; l'effet est multiplié par l'adéquation du domaine (offre des niveaux visés ÷ 0,6, plafonnée à 1) : une campagne Familles sans vertes tombe à plat. Les visiteurs en plus sont bien de ces niveaux (mélange des arrivées).
+- **Rendements décroissants** : chaque campagne sollicite le public (saturation +10 à +25 %, qui baisse de 40 % par semaine) ; une campagne lancée à saturation s a un effet × (1 − s). Une seule campagne de chaque type à la fois.
+- La carte de chaque campagne montre son prix, l'effet attendu (« ≈ +120 visiteurs sur 2 sem. · ≈ +3 400 € de recettes »), et pourquoi elle peut décevoir : public saturé, domaine mal adapté, remontées déjà pleines, semaines de vacances couvertes (voyagiste). Le rapport de nuit donne les visiteurs apportés (« +38 visiteurs cette semaine, ≈ 412 sans campagne ») et, à la fin, le bilan (« Radio régionale terminée : +142 visiteurs, ≈ 4 200 € de recettes pour 3 000 € »). Dépense d'exploitation « Promotion ».
+- Équilibre : dans de bonnes conditions (remontées pas saturées, neige correcte) une campagne rapporte ≈ 1,2–1,4 fois son prix ; files d'attente, neige maigre ou public saturé la rendent perdante. Mesuré par le joueur scripté : ≈ 1,05–1,15× en moyenne. Son vrai intérêt : des visiteurs (record pour les étoiles, objectifs de fréquentation).
+
+**Améliorations de bâtiments** (panneau d'info du bâtiment, une par type, achetée bâtiment par bâtiment, effet immédiat) :
+
+| Bâtiment | Amélioration | Prix | Entretien / sem. | Effet |
+|---|---|---|---|---|
+| Restaurant | Terrasse | 9 000 € | 30 € | +12 places, +3 humeur au soleil |
+| Restaurant d'altitude | Terrasse panoramique | 15 000 € | 50 € | +14 places, +4 humeur au soleil |
+| Café | Terrasse chauffée | 6 000 € | 20 € | +6 places, +3 humeur par temps froid (neige, tempête, ≤ −5 °C) |
+| Location | Skis haut de gamme | 12 000 € | 40 € | +3 € par location (pour qui peut se l'offrir), +2 humeur |
+| École | Moniteurs en renfort | 14 000 € | 150 € | +10 places (cours de débutants) |
+| Parking | Navette | 8 000 € | 100 € | +40 % d'arrivées par ce parking, +3 humeur à l'arrivée |
+
+Annulable (Ctrl+Z, 1 min) ; démolir le bâtiment rembourse 50 % du bâtiment **et** de ses améliorations. Amortissement par l'usage seul : 1–3 saisons ; l'humeur est le vrai gain.
+
+**Barrières à neige** (option de piste, panneau d'info de la piste) : 6 €/m une fois (dans le coût de la piste : 50 % remboursés à la démolition), 0,05 €/m par semaine (avec le damage). Elles gardent 25 % de la fonte de la semaine au bas de la piste et retiennent 10 % de la neige qui tombe : pour les pistes basses, minces ou exposées au sud.
+
+**Densité de décisions** (`tools/balance-sim.mjs --pace`, cible vérifiée par le rapport principal) : un joueur pressé qui utilise ces dépenses passe ≤ 13 semaines « à vide » sur 20 en moyenne sur les saisons 1–2 au Petit Bois et à Val Mélèze, et au moins 25 % de moins que sans elles (Petit Bois ≈ 8 au lieu de 17, Val Mélèze ≈ 12 au lieu de 17). Quand les remontées sont saturées, aucune campagne n'est raisonnable : la bonne décision, c'est une remontée.
+
 ### Repères d'équilibrage (à vérifier avec `tools/balance-sim.mjs`)
 - Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 90–170 visiteurs/semaine (au prix conseillé), bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
 - Station moyenne (Val Mélèze, saison 3–4) : ~750 visiteurs/semaine, ~50 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
