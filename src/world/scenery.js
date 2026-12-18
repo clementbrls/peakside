@@ -46,60 +46,35 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-// Snowfall, a "snow globe" around the camera target: four nested layers (octaves) of the same flake pattern, each
-// on a fixed world grid (cell SNOW_CELL x SNOW_RATIO^L, flakes and speeds scaled with it), so a flake never moves
-// with the camera: zooming only crossfades the layers (uW, by camera distance) and a pan only wraps flakes at the
-// faded rim of a layer. The crossfade is by density: a layer at weight w shows the flakes whose rank is below w
-// (each fading in over a short band), so about one layer's worth of flakes (the quality budget) is drawn at any zoom.
-// Each layer is a slab from a bit below the ground at the target up to a ceiling, with a soft rounded rim; flakes
-// fade out when they get too big (in front of the lens), sub-pixel (no shimmering noise) or deep in the fog.
+// Snowfall: a box that rides in front of the camera (so it fills the screen at any zoom) while each flake keeps a
+// fixed world position: flakes live on an endless world lattice that wraps inside the box, so panning does not drag them.
 const SNOW_VS = /* glsl */ `
-uniform float uTime; uniform float uPx; uniform float uDpr; uniform float uSpeed; uniform float uWind;
-uniform vec3 uCell[4]; uniform vec3 uCtr[4]; uniform float uFlake[4]; uniform float uW[4];
-uniform float uFogNear; uniform float uFogFar;
-attribute float aSeed; attribute float aLayer;
-varying float vA;
+uniform float uTime; uniform vec3 uCenter; uniform vec3 uBox; uniform float uSize; uniform float uSpeed; uniform float uWind; uniform float uPx;
+uniform float uFar;
+attribute float aSeed;
+varying float vFade;
 void main() {
-  int L = int(aLayer + 0.5);
-  float on = clamp((uW[L] * 1.15 - fract(aSeed * 113.7)) / 0.15, 0.0, 1.0); // density crossfade, by rank
-  if (on <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; return; }
-  vec3 cell = uCell[L]; vec3 ctr = uCtr[L];
-  float s = cell.x / 100.0;                                  // self-similar layers: drift scales with the cell
   float k = 0.65 + 0.7 * aSeed;
-  vec3 drift = s * vec3(uWind * k * uTime + 1.4 * sin(uTime * 0.8 + aSeed * 40.0),
-                        -uSpeed * k * uTime,
-                        uWind * 0.45 * k * uTime + 1.4 * cos(uTime * 0.7 + aSeed * 31.0));
-  vec3 q = fract((position * cell + drift - ctr) / cell + 0.5) - 0.5; // this flake's copy in the cell around ctr
-  vec3 world = ctr + q * cell;
-  // soft rim: fully faded before the wrap (|q| = 0.5), so a wrapped flake never pops
-  vec2 r2 = q.xz * q.xz * 16.0;                              // rounded-square rim: |2q|^4 norm
-  float edge = (1.0 - smoothstep(0.3, 0.96, sqrt(sqrt(r2.x * r2.x + r2.y * r2.y)))) * smoothstep(-0.5, -0.42, q.y) * (1.0 - smoothstep(0.28, 0.5, q.y));
+  vec3 drift = vec3(uWind * k * uTime + 2.0 * sin(uTime * 0.8 + aSeed * 40.0),
+                    -uSpeed * k * uTime,
+                    uWind * 0.45 * k * uTime + 2.0 * cos(uTime * 0.7 + aSeed * 31.0));
+  vec3 base = position * uBox + drift;                      // world lattice, falling and drifting
+  vec3 world = uCenter + (fract((base - uCenter) / uBox + 0.5) - 0.5) * uBox; // wrapped into the box around the camera
   vec4 mv = viewMatrix * vec4(world, 1.0);
   float depth = -mv.z;
   gl_Position = projectionMatrix * mv;
-  float px = uFlake[L] * (0.7 + 0.6 * aSeed) * uPx / max(depth, 0.5);
-  float minPx = 1.6 * uDpr;
-  gl_PointSize = clamp(px, minPx, 34.0 * uDpr);
-  float tiny = clamp(px / minPx, 0.0, 1.0);                 // below the minimum size: fade instead of shrinking
-  float big = 1.0 - smoothstep(20.0 * uDpr, 34.0 * uDpr, px); // no big blobs on the lens
-  float fog = 1.0 - 0.75 * smoothstep(uFogNear, uFogFar, depth);
-  vA = on * edge * tiny * tiny * big * fog * smoothstep(1.5, 5.0, depth);
+  gl_PointSize = clamp(uSize * uPx / max(1.0, depth) * (0.7 + 0.6 * aSeed), 1.5, 14.0);
+  vFade = smoothstep(1.5, 8.0, depth) * (1.0 - smoothstep(uFar * 0.75, uFar, depth));
 }`;
 const SNOW_FS = /* glsl */ `
 uniform float uOpacity;
-varying float vA;
+varying float vFade;
 void main() {
   float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.18, d) * uOpacity * vA;
+  float a = smoothstep(0.5, 0.18, d) * uOpacity * vFade;
   if (a < 0.02) discard;
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
-const SNOW_LAYERS = 4;
-const SNOW_CELL = 60;    // m, layer 0 cell (fine flakes near the ground at close zoom)
-const SNOW_RATIO = 3;    // each layer is this much coarser (cell, flake size, speed) and takes over 3x further out
-const SNOW_SLAB = 0.45;  // slab height / cell width
-const SNOW_FLAKE = 0.26; // m, layer 0 flake size (x 0.7..1.3)
-const SNOW_FADE = [32, 72]; // camera distance crossfade layer 0 -> 1 (x SNOW_RATIO^L for L -> L+1)
 
 export class Scenery {
   constructor(game) {
@@ -187,26 +162,21 @@ export class Scenery {
     scene.fog = new THREE.Fog(0xdff0ff, 380, 1800);
     scene.background = new THREE.Color(0xdff0ff);
 
-    // --- snowfall (one Points; the layers interleaved by index, each up to the max preset's count, so the draw
-    // range keeps their proportions; ~_snowTotal flakes are visible at once, see the density crossfade above)
-    const N = SNOW_LAYERS * Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // drawn: SNOW_LAYERS x _snowTotal
-    const pos = new Float32Array(N * 3), seed = new Float32Array(N), layer = new Float32Array(N);
+    // --- snowfall
+    const N = Math.max(...Object.values(QUALITY_PRESETS).map((p) => p.snowParticles)); // buffer for any quality, drawn: _snowTotal
+    const pos = new Float32Array(N * 3), seed = new Float32Array(N);
     const r2 = mulberry32(31);
     for (let i = 0; i < N; i++) {
-      pos[i * 3] = r2(); pos[i * 3 + 1] = r2(); pos[i * 3 + 2] = r2(); seed[i] = r2(); layer[i] = i % SNOW_LAYERS;
+      pos[i * 3] = r2(); pos[i * 3 + 1] = r2(); pos[i * 3 + 2] = r2(); seed[i] = r2();
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-    g.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1));
     this.snowMat = new THREE.ShaderMaterial({
       vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false,
       uniforms: {
-        uTime: { value: 0 }, uPx: { value: 600 }, uDpr: { value: 1 }, uSpeed: { value: 4 }, uWind: { value: 1 },
-        uCell: { value: Array.from({ length: SNOW_LAYERS }, () => new THREE.Vector3()) },
-        uCtr: { value: Array.from({ length: SNOW_LAYERS }, () => new THREE.Vector3()) },
-        uFlake: { value: new Array(SNOW_LAYERS).fill(0.2) }, uW: { value: new Array(SNOW_LAYERS).fill(0) },
-        uFogNear: { value: 400 }, uFogFar: { value: 1800 }, uOpacity: { value: 0 },
+        uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(120, 80, 120) },
+        uSize: { value: 1 }, uPx: { value: 600 }, uSpeed: { value: 14 }, uWind: { value: 2 }, uOpacity: { value: 0 }, uFar: { value: 200 },
       },
     });
     this.snow = new THREE.Points(g, this.snowMat);
@@ -373,33 +343,19 @@ export class Scenery {
     this.snow.visible = sa > 0.02;
     if (this.snow.visible) {
       const m = this.snowMat.uniforms;
-      // layer weights from the camera distance (they sum to 1): zooming only crossfades, nothing moves
-      for (let L = 0, below = 1; L < SNOW_LAYERS; L++) {
-        const f = SNOW_RATIO ** L, up = L < SNOW_LAYERS - 1 ? sm(SNOW_FADE[0] * f, SNOW_FADE[1] * f, dist) : 0;
-        m.uW.value[L] = Math.max(0, below - up); // share handed to this layer and not yet to the next one
-        below = up;
-      }
-      // anchor: the target, pulled a little towards the camera so the foreground gets snow too
-      const ox = cam.position.x - tgt.x, oz = cam.position.z - tgt.z, ol = Math.hypot(ox, oz) || 1;
-      const big = Math.max(1, game.map.size / REF_SIZE) ** 0.6; // the widest layer grows on big maps (fixed per map)
-      const sizeMul = 0.9 + cur.wind * 0.12;                    // storm flakes read a bit bigger
-      for (let L = 0; L < SNOW_LAYERS; L++) {
-        const c = SNOW_CELL * SNOW_RATIO ** L * (L === SNOW_LAYERS - 1 ? big : 1), h = c * SNOW_SLAB;
-        m.uCell.value[L].set(c, h, c);
-        const sh = Math.min(0.3 * ol, 0.2 * c) / ol;
-        m.uCtr.value[L].set(tgt.x + ox * sh, tgt.y + h * 0.2, tgt.z + oz * sh); // slab: 0.3 h below the target, 0.7 h above
-        m.uFlake.value[L] = SNOW_FLAKE * (c / SNOW_CELL) * sizeMul;
-      }
+      // depth of snow in front of the camera: grows with zoom so a wide view still shows a snowy curtain
+      const far = clamp(dist * 0.45, 90, 420);
+      cam.getWorldDirection(_snowFwd);
       m.uTime.value = this.t;
+      m.uFar.value = far;
+      m.uCenter.value.copy(cam.position).addScaledVector(_snowFwd, far * 0.5);
+      m.uBox.value.set(far * 1.2, far * 1.05, far * 1.2);
+      m.uSize.value = (0.55 + cur.wind * 0.15) * clamp(far / 140, 1, 2.2); // a bit bigger far out, so it still reads
       m.uPx.value = game.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
-      m.uDpr.value = game.renderer.getPixelRatio();
-      m.uSpeed.value = 3.5 + cur.wind * 1.4; // m/s at layer 0 (x cell / 100 in the shader)
-      m.uWind.value = cur.wind * 2.2;
-      m.uFogNear.value = cur.near;
-      m.uFogFar.value = cur.far;
+      m.uSpeed.value = 9 + cur.wind * 3;
+      m.uWind.value = cur.wind * 6;
       m.uOpacity.value = clamp(sa * 1.1, 0, 0.9) * (1 - 0.3 * wNight);
-      const nBuf = this.snow.geometry.getAttribute('position').count;
-      this.snow.geometry.setDrawRange(0, Math.min(nBuf, SNOW_LAYERS * Math.floor(this._snowTotal * (0.35 + 0.65 * sa))));
+      this.snow.geometry.setDrawRange(0, Math.floor(this._snowTotal * (0.35 + 0.65 * sa)));
     }
   }
 
@@ -440,5 +396,6 @@ const _cB = new THREE.Color();
 const _fallbackTarget = new THREE.Vector3();
 const _sunVis = new THREE.Vector3();
 const _snap = new THREE.Vector3();
+const _snowFwd = new THREE.Vector3();
 const _moonDir = new THREE.Vector3(-0.35, 0.72, -0.6).normalize();
 const _white = new THREE.Color(1, 1, 1);
