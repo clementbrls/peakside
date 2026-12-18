@@ -15,6 +15,8 @@ import { clamp } from '../core/rng.js';
 import { WheelClassifier, wheelPixels } from './wheel.js';
 import { modalCount } from '../ui/kit.js';
 
+// trackpad pinch speed: wheel + ctrlKey deltas (Chrome / Edge / Firefox) and Safari's gesture scale exponent
+const PINCH_K = 0.026, PINCH_POW = 2.2;
 const DRAG_THRESHOLD = 6; // px before a left-drag becomes a pan (below = click for tools)
 const MIN_PITCH = 0.22, MAX_PITCH = 1.42;
 const START_PITCH = 0.66, START_AHEAD = 0.2, START_DIST = 0.5; // initial elevation (rad), target offset and distance (x map size)
@@ -265,7 +267,7 @@ export class CameraController {
     if (e.ctrlKey) {
       // trackpad pinch (Chrome / Edge / Firefox: wheel + ctrlKey, small fractional deltas) or Ctrl + mouse wheel
       if (this._gesture) return; // Safari also sends gesture events: zoom once
-      if (kind === 'trackpad') this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -60, 60) * 0.012));
+      if (kind === 'trackpad') this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -60, 60) * PINCH_K)); // a pinch should cover the whole zoom range in ~2 gestures
       else this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -240, 240) * 0.0014));
       return;
     }
@@ -291,7 +293,7 @@ export class CameraController {
     const g = this._gesture;
     if (!g || !this.enabled) return;
     const s = e.scale || 1;
-    this._zoomAt(e.clientX, e.clientY, clamp(g.scale / s, 0.7, 1.4));
+    this._zoomAt(e.clientX, e.clientY, clamp((g.scale / s) ** PINCH_POW, 0.5, 2)); // amplified, as the wheel + ctrlKey pinch
     g.scale = s;
     const rot = e.rotation || 0;
     if (!g.rotOn && Math.abs(rot) > 12) { g.rotOn = true; g.rot = rot; } // dead zone: a pinch alone never rotates
