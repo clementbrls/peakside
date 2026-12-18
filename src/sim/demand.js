@@ -64,6 +64,19 @@ export function snowFactor(depth, balance) {
  * @param {object} balance
  * @returns {number}
  */
+/**
+ * Domain renown: past DEMAND.SIZE_REF_M of connected pistes, a bigger domain draws skiers from further
+ * (SIZE_K, SIZE_MAX). 1 below that size.
+ * @param {number} totalLen connected piste length (m)
+ * @param {number} [k] strength (default DEMAND.SIZE_K, the market side)
+ * @returns {number} multiplier >= 1
+ */
+export function sizeFactor(totalLen, map, balance, k = balance.DEMAND.SIZE_K) {
+  const D = balance.DEMAND, ref = D.SIZE_REF_M || 0;
+  if (!(ref > 0) || !(k > 0) || !(totalLen > ref)) return 1;
+  return Math.min(D.SIZE_MAX || 2, 1 + k * Math.log(totalLen / ref));
+}
+
 export function computeOffer(connected, map, balance) {
   const mix = balance.DEMAND.OFFER_MIX;
   const share = balance.LEVEL_MIX;
@@ -101,9 +114,9 @@ export function servicesScore(services, balance) {
  * @param {object} balance
  * @returns {number} euros
  */
-export function fairTicketPrice(offer, stars, balance) {
+export function fairTicketPrice(offer, stars, balance, totalLen = 0) {
   const D = balance.DEMAND;
-  return D.PREF_BASE + D.PREF_OFFER * offer + D.PREF_STAR * stars;
+  return (D.PREF_BASE + D.PREF_OFFER * offer + D.PREF_STAR * stars) * sizeFactor(totalLen, null, balance, D.SIZE_PRICE_K);
 }
 
 /** Ticket price factor (cheap fills the slopes, expensive empties them). */
@@ -158,7 +171,7 @@ export function computeDemand(input, balance, map, rng) {
   const services = servicesScore(input.services, balance);
   const attract = Math.pow(offer, D.OFFER_EXP) * (D.REP_BASE + D.REP_WEIGHT * rep / 100) *
     (D.SERVICES_BASE + D.SERVICES_WEIGHT * services);
-  const pref = fairTicketPrice(offer, stars, balance);
+  const pref = fairTicketPrice(offer, stars, balance, total);
   const pf = priceFactor(pref, input.price == null ? pref : input.price, balance);
 
   let wf = D.WEATHER[input.weather];
@@ -172,7 +185,8 @@ export function computeDemand(input, balance, map, rng) {
   const ramp = Math.min(1, total / 150);
 
   const ef = input.eventFactor > 0 ? input.eventFactor : 1;
-  const market = map.market * (D.VISITOR_FLOOR + (1 - D.VISITOR_FLOOR) * attract) * pf * wf * sf * cal * noise * ramp * ef;
+  const size = sizeFactor(total, map, balance);
+  const market = map.market * size * (D.VISITOR_FLOOR + (1 - D.VISITOR_FLOOR) * attract) * pf * wf * sf * cal * noise * ramp * ef;
 
   // Lodging: guests come in addition to the market.
   let occupancy = 0, guests = 0;
@@ -187,7 +201,7 @@ export function computeDemand(input, balance, map, rng) {
   const marketVisitors = Math.max(0, Math.round(market));
   return {
     visitors: marketVisitors + guests, marketVisitors, lodgingGuests: guests,
-    attract, offer, pref, priceFactor: pf, occupancy, services,
+    attract, offer, pref, priceFactor: pf, occupancy, services, size,
     calendar: cal, weatherFactor: wf, snowFactor: sf, noise,
   };
 }

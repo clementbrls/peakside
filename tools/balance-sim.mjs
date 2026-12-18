@@ -510,7 +510,7 @@ function simDay(S, plan, st) {
   const conn = connected(S);
   const services = { food: (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0), cafe: S.blds.cafe || 0, rental: S.blds.rental || 0, school: S.blds.school || 0 };
   const offer = computeOffer(conn, map, B);
-  const pref = fairTicketPrice(offer, S.stars, B);
+  const pref = fairTicketPrice(offer, S.stars, B, conn[0] + conn[1] + conn[2] + conn[3]);
   // the player follows the finance panel's advised price (economy.advisedTicketPrice: the highest price that still
   // draws the most skiers, ~70 % of the fair price); season 1 starts at the default ticket
   const advised = pref * Math.pow(B.DEMAND.PRICE_FACTOR_MAX, -1 / B.DEMAND.PRICE_ELASTICITY);

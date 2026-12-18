@@ -254,7 +254,8 @@ export class EconomySystem {
     if (this._fairDirty || this._fair == null) {
       const inp = this._demandInput();
       const offer = computeOffer(inp.connected, this.game.map, balance);
-      this._fair = fairPrice(offer, inp.stars, balance);
+      const len = (inp.connected || []).reduce((a, b) => a + (b || 0), 0);
+      this._fair = fairPrice(offer, inp.stars, balance, len);
       this._fairDirty = false;
     }
     return Math.round(this._fair);

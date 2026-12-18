@@ -309,6 +309,11 @@ export const DEMAND = {
   SERVICES: { food: 0.4, cafeOnlyFood: 0.15, rental: 0.3, school: 0.3 },
   VISITOR_FLOOR: 0.06,                      // market * (floor + (1-floor) * attract)  (playtest: 0.03 starved the first station)
   NOISE: [0.92, 1.08],
+  // domain renown (Dec. 2026): the offer saturates after a few km, so a big domain drew no one more and lost money
+  // (a real Tignes rebuilt in game: 115 k revenue vs 131 k costs a week). Past SIZE_REF_M of connected pistes (only the
+  // big maps get there) a big domain is worth a dearer pass (fair price x (1 + SIZE_PRICE_K * ln(len / SIZE_REF_M))) and
+  // draws skiers from further (market x (1 + SIZE_K * ln(...))); each capped at SIZE_MAX. The price side adds no queues.
+  SIZE_REF_M: 20000, SIZE_K: 0.2, SIZE_PRICE_K: 0.8, SIZE_MAX: 2,
   // reference ("fair") ticket price
   PREF_BASE: 8, PREF_OFFER: 16, PREF_STAR: 2.2, // balance: was 12 / 30 / 6
   PRICE_ELASTICITY: 1.3, PRICE_FACTOR_MAX: 1.6,

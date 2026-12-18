@@ -130,12 +130,14 @@ Comportement : Accueil → forfait (humeur selon prix vs prix juste) → locatio
 ```
 offre      = Σ_niveaux part_niveau × (1 − exp(−longueur_adaptée / refLen_carte))   (pistes reliées à l'Accueil uniquement)
 attractivité = offre^0.7 × (0.4 + 0.6·R/100) × (0.75 + 0.25·services)
-prix juste = 8 + 16·offre + 2,2·étoiles          (prix conseillé ≈ 0,7 × prix juste)
+prix juste = (8 + 16·offre + 2,2·étoiles) × renomméePrix   (prix conseillé ≈ 0,7 × prix juste)
 facteurPrix = min(1.6, (prixJuste / prix)^1.3)
-visiteurs  = marché × (0.1 + 0.9·attractivité) × facteurPrix × météo × neige × calendrier × bruit(0.92–1.08)
+visiteurs  = marché × renomméeMarché × (0.1 + 0.9·attractivité) × facteurPrix × météo × neige × calendrier × bruit(0.92–1.08)
+renommée   = 1 + k × ln(km reliés / 20 km) au-delà de 20 km (sinon 1), ≤ 2 ; k = 0,8 (prix), 0,2 (marché)
            + clients des hébergements = min(lits × occupation, 25 % du marché), occupation = (0.15 + 0.55·attractivité) × min(1, calendrier)
 ```
-Comme l'élasticité dépasse 1, baisser le forfait rapporte plus (plus de skieurs et de dépenses) tant que facteurPrix n'a pas atteint son plafond, vers 70 % du prix juste : c'est le **prix conseillé** du panneau Finances (`economy.advisedTicketPrice`) ; plus bas, il ne vient personne de plus. Le prix juste reste la référence d'humeur des skieurs (forfait « donné » / « trop cher »). Monter au-dessus du prix conseillé sert à raccourcir les files. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
+Comme l'élasticité dépasse 1, baisser le forfait rapporte plus (plus de skieurs et de dépenses) tant que facteurPrix n'a pas atteint son plafond, vers 70 % du prix juste : c'est le **prix conseillé** du panneau Finances (`economy.advisedTicketPrice`) ; plus bas, il ne vient personne de plus. Le prix juste reste la référence d'humeur des skieurs (forfait « donné » / « trop cher »). Monter au-dessus du prix conseillé sert à raccourcir les files.
+**Renommée du domaine** (déc. 2026) : l'offre sature après quelques km, si bien qu'un très grand domaine (un vrai Tignes reconstruit en jeu : 52 remontées, 44 km reliés) n'attirait personne de plus et perdait de l'argent (115 k€ de recettes pour 131 k€ de charges par semaine). Au-delà de 20 km reliés, un grand domaine vaut un forfait plus cher (surtout) et attire un peu plus loin (un peu, pour ne pas créer de files) ; seules les grandes cartes y arrivent, l'équilibre des petites ne change pas. Trop de skieurs pour la capacité des remontées → files → humeur ↓ → réputation ↓ → moins de visiteurs : la station s'auto-régule, le joueur doit équilibrer **capacité, variété, services et prix**.
 
 **Réputation** R (0–100, départ 40) : R += (humeur moyenne au départ − R) × 0,07 chaque nuit (de 40 à ~84, seuil de ★5, en ~2 saisons pour une station où l'on est bien).
 **Étoiles** (0–5) : seuils par carte combinant réputation, km de pistes reliées et record de visiteurs. Elles débloquent remontées/bâtiments.
