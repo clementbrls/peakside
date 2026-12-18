@@ -9,7 +9,7 @@ import {
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
 import { dayLiftStats, dayPatrolStats } from '../core/state.js';
-import { INF } from './graph.js';
+import { INF, BOARD_SKI_K } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
 const MIN_PER_S = (TIME.DAY_END_MIN - TIME.DAY_START_MIN) / TIME.DAY_SECONDS; // game minutes per sim second
@@ -1399,7 +1399,7 @@ export class SkierSystem {
     for (let k = 0; k < 8; k++) if (rp[k] === e.pisteId) { seen = true; break; }
     if (!seen) w *= 1 + 0.3 * a.explore;
     // a piste down into a valley from which the way home needs a lift: same "Plan" as a lift top (this run counted)
-    const pf = this._planFactor(a, e.to, this.game.state.time.minutes, e.cost);
+    const pf = this._planFactor(a, e.to, this.game.state.time.minutes, e.cost * (BOARD_SKI_K[L] || 1));
     this._plan = pf;
     return w * pf;
   }
