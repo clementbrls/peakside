@@ -58,9 +58,9 @@ void main() {
 // call; the vertex shader turns gl_VertexID into (layer, cell, flake) and hashes the cell into the flake. A flake
 // only depends on its cell, so whichever vertex draws it, it stays put. Wind drifts each grid as a whole; flakes fall
 // through the slab and fade out on landing, then in again at its top.
-const SNOW_LMAX = 9, SNOW_D0 = 12, SNOW_KAPPA = 0.045, SNOW_SLAB = 0.08, SNOW_FLAKE = 0.005, SNOW_Q = 4096;
-// each octave out: SNOW_DENSER more flakes on screen (cells x 2^-0.15) and smaller ones (x 2^-0.1): fine snow far out
-const SNOW_DENSER = 0.15, SNOW_FINER = 0.1;
+const SNOW_LMAX = 9, SNOW_D0 = 12, SNOW_KAPPA = 0.055, SNOW_SLAB = 0.08, SNOW_FLAKE = 0.011, SNOW_Q = 4096;
+// each octave out: a few more flakes on screen (cells x 2^-SNOW_DENSER) and a bit smaller (x 2^-SNOW_FINER)
+const SNOW_DENSER = 0.08, SNOW_FINER = 0.03;
 /** cell size of layer L; `q` = flakes of the quality / flakes of the largest preset (fewer flakes: larger cells) */
 const snowCell = (L, q) => (SNOW_KAPPA * SNOW_D0 * 2 ** (L * (1 - SNOW_DENSER))) / Math.sqrt(q);
 const SNOW_OVERDRAW = 6; // vertices per flake of the quality budget (snowParticles): most listed cells are off screen or faded
@@ -119,9 +119,10 @@ void main() {
   a *= smoothstep(0.0, 0.12, hn) * (1.0 - smoothstep(0.82, 1.0, hn)); // lands, then shows again at the top
   vec2 e = smoothstep(vec2(0.0), vec2(2.0 * c), p) * smoothstep(vec2(0.0), vec2(2.0 * c), uMapSize - p);
   a *= e.x * e.y * (1.0 - 0.5 * smoothstep(uFogNear, uFogFar, z)) * (1.0 - smoothstep(uZMax * 0.75, uZMax, z)) * smoothstep(uNear, uNear * 2.5, z);
-  float px = uSize * dL * exp2(-${SNOW_FINER.toFixed(3)} * L) * (0.7 + 0.6 * r8) * uFocal / z;
-  float sub = min(1.0, px / (1.5 * uDpr));
-  gl_PointSize = clamp(px, 1.5 * uDpr, 6.0 * uDpr);
+  // soft round flakes of mixed sizes (mostly small, a few large), ~5-7 px at the layer's depth, 2.5..10 px x DPR
+  float px = uSize * dL * exp2(-${SNOW_FINER.toFixed(3)} * L) * (0.55 + 1.1 * r8 * r8) * uFocal / z;
+  float sub = min(1.0, px / (2.5 * uDpr));
+  gl_PointSize = clamp(px, 2.5 * uDpr, 10.0 * uDpr);
   vAlpha = a * sub * sub * uOpacity;
   if (vAlpha < 0.01) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // clipped
 }`;
@@ -129,7 +130,7 @@ const SNOW_FS = /* glsl */ `
 varying float vAlpha;
 void main() {
   float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.3, d) * vAlpha;
+  float a = smoothstep(0.5, 0.18, d) * vAlpha;
   if (a < 0.02) discard;
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
