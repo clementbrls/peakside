@@ -670,10 +670,26 @@ function fitFont(ctx, txt, weight, px, maxW, style = '') {
   return s;
 }
 
-export function drawHeader(ctx, F, data) {
+export function drawHeader(ctx, F, data, cards = false) {
   const x = F.mx + 2 * U, starR = 9 * U, starsW = 5 * starR * 2.3;
   const nameMax = F.mw - starsW - 20 * U;
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  if (cards) { // over a picture (the panorama): paper cards behind the title block and the stars, always readable
+    ctx.font = font(800, 9.5 * U);
+    const subTxt = `${t('pmap.poster').toUpperCase()}  ·  ${t('pmap.season', { n: data.season }).toUpperCase()}`;
+    let subW = 0;
+    for (const ch of subTxt) subW += ctx.measureText(ch).width + 0.12 * 9.5 * U;
+    fitFont(ctx, data.name, 900, 26 * U, nameMax);
+    const w = Math.max(ctx.measureText(data.name).width, subW) + 18 * U;
+    const card = (cx, cy, cw, ch) => {
+      ctx.save();
+      ctx.shadowColor = 'rgba(30,40,70,0.22)'; ctx.shadowBlur = 10 * U; ctx.shadowOffsetY = 2 * U;
+      roundRect(ctx, cx, cy, cw, ch, 6 * U); ctx.fillStyle = 'rgba(250,251,254,0.93)'; ctx.fill();
+      ctx.restore();
+    };
+    card(x - 9 * U, PAD - 6 * U, w, 46 * U);
+    card(F.mx + F.mw - starsW - 4 * U, PAD + 2 * U, starsW + 8 * U, 24 * U);
+  }
   fitFont(ctx, data.name, 900, 26 * U, nameMax);
   ctx.fillStyle = INK;
   ctx.fillText(data.name, x, PAD + 20 * U);

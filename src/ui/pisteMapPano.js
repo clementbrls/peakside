@@ -122,6 +122,18 @@ function frameCamera(pts, yaw, box = MAIN_BOX) {
     c.addScaledVector(up, (((b0 + b1) / 2) - (mB + mT) / 2) * halfH);
     d *= Math.max((a1 - a0) / (mR - mL), (b1 - b0) / (mT - mB), 0.05);
   }
+  // a small domain is not blown up: at least ~1.2 km across the middle of the picture (context, sane symbol sizes)
+  const dMin = 600 / (Math.tan((FOV * Math.PI) / 360) * aspect);
+  if (d < dMin) {
+    // the room this makes goes above (more mountain), not into an empty foreground: keep the domain's bottom in place
+    d = dMin;
+    cam.position.copy(c).addScaledVector(dir, -d);
+    cam.lookAt(c); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    let b0 = Infinity;
+    for (let i = 0; i < pts.length; i += 3) b0 = Math.min(b0, v.set(pts[i], pts[i + 1], pts[i + 2]).project(cam).y);
+    up.setFromMatrixColumn(cam.matrixWorld, 1);
+    c.addScaledVector(up, (b0 - mB) * d * Math.tan((FOV * Math.PI) / 360));
+  }
   cam.position.copy(c).addScaledVector(dir, -d);
   cam.lookAt(c);
   cam.near = Math.max(10, d * 0.05);
@@ -209,10 +221,10 @@ export async function bestPanoYaw(game, data = collectPisteMap(game)) {
 // ---------------------------------------------------------------------------------------------------------- the scene
 
 const RELIEF_VS = /* glsl */`
-attribute vec3 aux;
-varying vec3 vN; varying vec3 vAux; varying vec3 vW;
+attribute vec3 aux; attribute float curv;
+varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv;
 void main() {
-  vN = normal; vAux = aux;
+  vN = normal; vAux = aux; vCurv = curv;
   vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -220,28 +232,47 @@ void main() {
 // colours are written as display (sRGB) values: no colour-space conversion in this shader
 const RELIEF_FS = /* glsl */`
 uniform vec3 uL; uniform vec3 uCam; uniform float uSize; uniform float uFade; uniform float uHaze0; uniform float uHaze1;
-varying vec3 vN; varying vec3 vAux; varying vec3 vW;
+varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv;
 vec3 tone(vec3 sh, vec3 mid, vec3 li, float k) {
-  return k < 0.0 ? mix(mid, sh, smoothstep(0.0, -0.85, k)) : mix(mid, li, smoothstep(0.0, 0.8, k));
+  return k < 0.0 ? mix(mid, sh, smoothstep(0.0, -0.9, k)) : mix(mid, li, smoothstep(0.0, 0.75, k));
+}
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
   vec3 n = normalize(vN);
+  float slope = 1.0 - n.y; // 0 flat .. ~0.5 at 60 deg
   // light relative to flat ground: flat = neutral, slopes facing the sun warm, the others blue-violet
-  float k = clamp((dot(n, uL) - uL.y) * 2.4, -1.0, 1.0);
+  float k = clamp((dot(n, uL) - uL.y) * 3.2, -1.0, 1.0);
   // painted look: a few soft steps blended with the smooth light
   float f = k * 2.5;
-  k = mix(k, (floor(f) + smoothstep(0.3, 0.7, fract(f))) / 2.5, 0.5);
-  vec3 snow = tone(vec3(0.58, 0.64, 0.86), vec3(0.94, 0.955, 0.99), vec3(1.0, 0.975, 0.92), k);
-  vec3 rock = tone(vec3(0.40, 0.39, 0.47), vec3(0.60, 0.55, 0.50), vec3(0.76, 0.68, 0.58), k);
-  vec3 ice = tone(vec3(0.55, 0.67, 0.86), vec3(0.80, 0.89, 0.97), vec3(0.93, 0.97, 1.0), k);
-  vec3 wood = tone(vec3(0.33, 0.42, 0.44), vec3(0.50, 0.59, 0.50), vec3(0.64, 0.70, 0.55), k);
+  k = mix(k, (floor(f) + smoothstep(0.25, 0.75, fract(f))) / 2.5, 0.2);
+  // snow streaks down the fall line, stronger on steep slopes; a gentle large-scale mottling on the flats
+  vec2 fall = length(n.xz) > 1e-3 ? normalize(n.xz) : vec2(0.0, 1.0);
+  vec2 sp = vec2(dot(vW.xz, vec2(-fall.y, fall.x)) * 0.07, dot(vW.xz, fall) * 0.006);
+  float streak = (vnoise(sp) - 0.5) * smoothstep(0.03, 0.3, slope);
+  float mottle = vnoise(vW.xz * 0.004) - 0.5;
+  k += streak * 0.2 + mottle * 0.05;
+  vec3 snow = tone(vec3(0.49, 0.55, 0.80), vec3(0.90, 0.925, 0.975), vec3(1.0, 0.965, 0.89), k);
+  vec3 rock = tone(vec3(0.36, 0.35, 0.44), vec3(0.58, 0.53, 0.48), vec3(0.76, 0.67, 0.56), k);
+  vec3 ice = tone(vec3(0.50, 0.63, 0.84), vec3(0.78, 0.88, 0.96), vec3(0.93, 0.97, 1.0), k);
+  vec3 wood = tone(vec3(0.30, 0.39, 0.42), vec3(0.47, 0.56, 0.48), vec3(0.62, 0.68, 0.53), k);
+  // steeper snow a little cooler and darker
+  snow = mix(snow, snow * vec3(0.88, 0.9, 0.97), smoothstep(0.08, 0.4, slope));
   float steep = smoothstep(0.66, 0.52, n.y);
   vec3 c = mix(snow, ice, clamp(vAux.y, 0.0, 1.0) * 0.8);
   c = mix(c, wood, clamp(vAux.z, 0.0, 1.0) * 0.5);
   c = mix(c, rock, smoothstep(0.35, 0.7, max(vAux.x, steep)));
-  // a light haze far away
+  // hollows in a blue shade, crests lit (curvature from the heightmap)
+  float hollow = clamp(vCurv, 0.0, 1.0), crest = clamp(-vCurv, 0.0, 1.0);
+  c = mix(c, c * vec3(0.78, 0.82, 0.95), hollow * 0.7);
+  c = mix(c, min(vec3(1.0), c * 1.07 + 0.03), crest * 0.8);
+  // aerial perspective: further away is paler and bluer
   float dist = distance(vW, uCam);
-  c = mix(c, vec3(0.92, 0.95, 0.99), smoothstep(uHaze0, uHaze1, dist) * 0.35);
+  c = mix(c, vec3(0.86, 0.91, 0.98), smoothstep(uHaze0, uHaze1, dist) * 0.5);
   // never a hard cut at the edge of the map
   float e = min(min(vW.x, vW.z), min(uSize - vW.x, uSize - vW.z));
   gl_FragColor = vec4(c, smoothstep(0.0, uFade, e));
@@ -302,6 +333,32 @@ async function buildRelief(game, E, tick) {
     const full = (s * s) / 30; // ~ one tree per 30 m2: a dense forest
     for (let q = 0; q < N * N; q++) aux[q * 3 + 2] = Math.min(1, d[q] / full);
   }
+  // curvature: the height blurred over ~60 m minus the height (> 0 in hollows, < 0 on crests), scaled to about -1..1
+  let curvAttr;
+  {
+    const R = Math.max(2, Math.round(60 / s));
+    let a = Float32Array.from(hy);
+    for (const horiz of [true, false]) {
+      const o2 = new Float32Array(N * N);
+      for (let i = 0; i < N; i++) {
+        let acc = 0, cnt = 0;
+        const at = (j) => (horiz ? a[i * N + j] : a[j * N + i]);
+        for (let j = 0; j < Math.min(N, R + 1); j++) { acc += at(j); cnt++; }
+        for (let j = 0; j < N; j++) {
+          const q = horiz ? i * N + j : j * N + i;
+          o2[q] = acc / cnt;
+          const add = j + R + 1, rem = j - R;
+          if (add < N) { acc += at(add); cnt++; }
+          if (rem >= 0) { acc -= at(rem); cnt--; }
+        }
+      }
+      a = o2;
+      if (await tick()) return null;
+    }
+    const cv = new Float32Array(N * N), scale = 1 / (R * s * 0.08);
+    for (let q = 0; q < N * N; q++) cv[q] = Math.max(-1, Math.min(1, (a[q] - hy[q]) * scale));
+    curvAttr = new THREE.BufferAttribute(cv, 1);
+  }
   const idx = new Uint32Array((N - 1) * (N - 1) * 6);
   let w = 0;
   for (let i = 0; i < N - 1; i++) for (let j = 0; j < N - 1; j++) {
@@ -312,6 +369,7 @@ async function buildRelief(game, E, tick) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('aux', new THREE.BufferAttribute(aux, 3));
+  geo.setAttribute('curv', curvAttr);
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   return geo;
 }
@@ -728,7 +786,7 @@ export async function renderPanoMap(game, opts = {}) {
   const yaw = opts.view && PANO_VIEWS[opts.view] != null ? PANO_VIEWS[opts.view] : await bestPanoYaw(game, data);
   if (cancelled()) return null;
   progress(0.15);
-  const pts = framePoints(game, data, E);
+  const pts = framePoints(game, data, E, true);
   const fc = frameCamera(pts, yaw);
   // poster size: wider for a bigger domain (room for the names), within the canvas budget (iOS: < 16.7 Mpx)
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -820,7 +878,7 @@ export async function renderPanoMap(game, opts = {}) {
     }
 
     const F = { mx: PAD, my: 0, mw: W - 2 * PAD, mh: Hr };
-    drawHeader(ctx, F, data);
+    drawHeader(ctx, F, data, true);
     drawFooter(ctx, F, data);
     grain(ctx, W, H);
     // a printed frame
