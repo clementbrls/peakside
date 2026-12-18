@@ -94,6 +94,7 @@ export default {
   // toolbar asset drawer (item cards)
   'ui.card.flow': 'Throughput', 'ui.card.maxLen': 'Max length', 'ui.card.maxRise': 'Max rise', 'ui.card.comfort': 'Comfort',
   'ui.card.upkeep': 'Upkeep', 'ui.card.perMeter': 'Per metre', 'ui.card.wind': 'Closes in high wind',
+  'ui.card.spaces': 'Spaces', 'ui.card.arrivals': 'Arrivals', 'ui.card.arrivalsVal': '{pct} % of a village', 'ui.card.road': 'Road', 'ui.card.roadVal': 'within {m} m',
   'ui.card.capacity': 'Capacity', 'ui.card.capacityVal': '{n} guests', 'ui.card.serves': 'Serves', 'ui.card.mood': 'Mood', 'ui.card.radius': 'Radius',
   'ui.card.unlock': 'Unlocks at {n} ★', 'ui.card.free': 'Free', 'ui.card.hover': 'Hover a card for details.',
   'ui.need.cold': 'Warm-up', 'ui.need.hunger': 'Food', 'ui.need.gear': 'Gear', 'ui.need.lesson': 'Lessons',

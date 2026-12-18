@@ -30,6 +30,14 @@ const liftItem = (id, fleet = 1) => {
 };
 const buildingItem = (id) => {
   const B = BUILDINGS[id];
+  if (B.base) {
+    // arrival base (parking): no capacity / need / meal price, it brings skiers in
+    return {
+      id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
+      rows: [[t('ui.card.spaces'), String(B.spaces)], [t('ui.card.arrivals'), t('ui.card.arrivalsVal', { pct: Math.round(B.arrivals * 100) })], [t('ui.card.upkeep'), perDay(B.upkeep)]],
+      more: B.road ? [[t('ui.card.road'), t('ui.card.roadVal', { m: B.road })]] : [],
+    };
+  }
   if (B.patrollers || B.careBeds) {
     return {
       id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
