@@ -40,6 +40,22 @@ function setMuted(game, b) {
   setSettings({ volume: { muted: !!b } });
 }
 
+/** credits (title screen and pause menu, from the settings) */
+export function openCredits(parent) {
+  const m = openModal(parent, { title: t('panel.credits.title') });
+  m.body.append(
+    el('div', { class: 'credits' }, [
+      el('p', { text: t('panel.credits.text1') }),
+      el('p', { text: t('panel.credits.text2') }),
+      el('p', { class: 'dim', text: t('panel.credits.text3') }),
+      el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
+      el('p', { class: 'dim credits-small', text: t('panel.credits.osm') }),
+    ]),
+    el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
+  );
+  return m;
+}
+
 /**
  * Opens the settings modal.
  * @param {HTMLElement} parent
@@ -126,7 +142,10 @@ export function openSettings(parent, opts = {}) {
       toggle(isDevEnabled(), (b) => { if (game?.ui?.setDevMode) game.ui.setDevMode(b); else setDevEnabled(b); }, t('dev.setting')),
     ]));
     body.append(el('div', { class: 'set-note', text: t('dev.settingHint') }));
-    body.append(el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => modal.close() })));
+    body.append(el('div', { class: 'row-end set-foot' }, [
+      el('button', { class: 'btn btn-ghost', type: 'button', text: t('panel.credits.title'), onclick: () => openCredits(parent) }),
+      el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => modal.close() }),
+    ]));
   }
 
   off = onLangChange(render);

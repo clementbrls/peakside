@@ -15,6 +15,8 @@ import { pwaState, onPwaChange, applyUpdate, promptInstall, iosInstallHint } fro
 
 export { QUALITY_KEY };
 
+const INSTALL_DISMISS_KEY = 'peakside.installLater'; // the install banner was closed: hidden until the next visit
+
 /** @returns {Record<string, number>} best stars per map id */
 export function readProgress() {
   return loadProgress();
@@ -155,37 +157,67 @@ export function showMainMenu(root, h) {
     ];
   }
 
+  // Title screen, three levels (Dec. 2026: every button looked the same):
+  //  - one primary action: Continue (with the save's map and date) or, with no save, New game;
+  //  - secondary actions: New game (when there is a save), then Load / Multiplayer side by side, lighter;
+  //  - a footer: settings (credits inside), language, "playable offline".
+  // Install / update are not menu entries: a small banner floats at the top of the screen (renderBanner).
   function renderHome() {
     card.classList.add('menu-home');
     card.append(...logo());
     const last = h.onContinue ? latestSlot() : null;
     const col = el('div', { class: 'menu-col' });
     const pwa = pwaState();
-    // a newer version is downloaded (src/pwa): switch to it from the menu, never under a running game
-    if (pwa.updateReady) col.append(el('button', { class: 'btn menu-btn menu-update', text: t('ui.pwa.update'), onclick: applyUpdate }));
     if (last) {
       const map = getMap(last.mapId);
       col.append(el('button', { class: 'btn btn-primary menu-btn menu-continue', onclick: () => cont(loadGame(last.slot)) }, [
-        el('span', { text: t('ui.menu.continue') }),
+        el('span', { class: 'menu-continue-t' }, [el('span', { html: icon('play', 18) }), el('span', { text: t('ui.menu.continue') })]),
         el('small', { text: `${map ? t(map.nameKey) : ''} · ${t('panel.slot.when', { season: last.season, day: last.day })}` }),
       ]));
     }
-    col.append(
-      el('button', { class: `btn menu-btn${last ? '' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { mpHost = false; view = 'new'; render(); } }),
-      h.onContinue ? el('button', { class: 'btn menu-btn', text: t('panel.menu.load'), onclick: () => { mpHost = false; view = 'load'; error = ''; render(); } }) : null,
-      h.onJoin ? el('button', { class: 'btn menu-btn', text: t('net.menu.title'), onclick: () => { view = 'mp'; error = ''; render(); } }) : null,
-      el('button', { class: 'btn menu-btn', text: t('panel.settings.title'), onclick: () => openSettings(wrap, { quality, onQuality: (q) => { quality = q; h.onQuality(q); } }) }),
-      el('button', { class: 'btn menu-btn', text: t('panel.credits.title'), onclick: openCredits }),
-    );
-    // install the game (Chromium prompt, or the iPhone / iPad "Add to Home Screen" how-to)
-    if (pwa.canInstall) col.append(el('button', { class: 'btn menu-btn', text: t('ui.pwa.install'), onclick: () => promptInstall() }));
-    else if (iosInstallHint()) col.append(el('button', { class: 'btn menu-btn', text: t('ui.pwa.install'), onclick: openIosInstall }));
+    col.append(el('button', { class: `btn menu-btn${last ? ' menu-second' : ' btn-primary'}`, text: t('ui.menu.newGame'), onclick: () => { mpHost = false; view = 'new'; render(); } }));
+    const row = [
+      h.onContinue ? el('button', { class: 'btn menu-btn menu-third', text: t('ui.menu.load'), onclick: () => { mpHost = false; view = 'load'; error = ''; render(); } }) : null,
+      h.onJoin ? el('button', { class: 'btn menu-btn menu-third', onclick: () => { view = 'mp'; error = ''; render(); } }, [el('span', { html: icon('users', 17) }), el('span', { text: t('net.menu.title') })]) : null,
+    ].filter(Boolean);
+    if (row.length) col.append(el('div', { class: `menu-row n${row.length}` }, row));
     card.append(col);
     const langSeg = el('span', { class: 'seg' }, ['fr', 'en'].map((l) => el('button', { class: getLang() === l ? 'on' : '', text: l.toUpperCase(), onclick: () => setLang(l) })));
     const offlineChip = !pwa.online
       ? el('span', { class: 'menu-chip off', text: t('ui.pwa.offline'), title: t('ui.pwa.offlineReadyTip') })
       : pwa.offlineReady ? el('span', { class: 'menu-chip', title: t('ui.pwa.offlineReadyTip') }, [el('span', { html: icon('check', 14) }), el('span', { text: t('ui.pwa.offlineReady') })]) : null;
-    card.append(el('div', { class: 'menu-opts' }, [el('span', { html: icon('globe', 16) }), langSeg, offlineChip]));
+    card.append(el('div', { class: 'menu-opts menu-foot' }, [
+      el('button', { class: 'btn btn-ghost menu-gear', onclick: () => openSettings(wrap, { quality, onQuality: (q) => { quality = q; h.onQuality(q); } }) }, [el('span', { html: icon('gear', 18) }), el('span', { text: t('panel.settings.title') })]),
+      el('span', { class: 'menu-lang' }, [el('span', { html: icon('globe', 16) }), langSeg]),
+      offlineChip,
+    ]));
+  }
+
+  // floating banner at the top of the title screen: a downloaded update (applied from the menu, never under a running
+  // game), else the install offer (Chromium prompt, or the iPhone / iPad "Add to Home Screen" how-to), dismissible
+  let banner = null;
+  function renderBanner() {
+    banner?.remove();
+    banner = null;
+    if (view !== 'home') return;
+    const pwa = pwaState();
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem(INSTALL_DISMISS_KEY) === '1'; } catch (e) { /* ignore */ }
+    if (pwa.updateReady) {
+      banner = el('div', { class: 'menu-banner update', role: 'status' }, [
+        el('span', { class: 'menu-banner-ico', html: icon('refresh', 18) }),
+        el('span', { class: 'menu-banner-t', text: t('ui.pwa.updateText') }),
+        el('button', { class: 'btn btn-small menu-banner-go', text: t('ui.pwa.updateBtn'), onclick: applyUpdate }),
+      ]);
+    } else if (!dismissed && (pwa.canInstall || iosInstallHint())) {
+      banner = el('div', { class: 'menu-banner', role: 'status' }, [
+        el('span', { class: 'menu-banner-ico', html: icon('download', 18) }),
+        el('span', { class: 'menu-banner-t', text: t('ui.pwa.installText') }),
+        el('button', { class: 'btn btn-small menu-banner-go', text: t('ui.pwa.installBtn'), onclick: () => (pwa.canInstall ? promptInstall() : openIosInstall()) }),
+        el('button', { class: 'menu-banner-x', title: t('ui.pwa.later'), 'aria-label': t('ui.pwa.later'), html: icon('close', 16), onclick: () => { try { sessionStorage.setItem(INSTALL_DISMISS_KEY, '1'); } catch (e) { /* ignore */ } renderBanner(); } }),
+      ]);
+    }
+    if (banner) wrap.append(banner);
   }
 
   function renderNew() {
@@ -319,20 +351,6 @@ export function showMainMenu(root, h) {
     if (!joining) setTimeout(() => (name.value ? code : name).focus?.(), 30);
   }
 
-  function openCredits() {
-    const m = openModal(wrap, { title: t('panel.credits.title') });
-    m.body.append(
-      el('div', { class: 'credits' }, [
-        el('p', { text: t('panel.credits.text1') }),
-        el('p', { text: t('panel.credits.text2') }),
-        el('p', { class: 'dim', text: t('panel.credits.text3') }),
-        el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
-        el('p', { class: 'dim credits-small', text: t('panel.credits.osm') }),
-      ]),
-      el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
-    );
-  }
-
   function openIosInstall() {
     const m = openModal(wrap, { title: t('ui.pwa.iosTitle') });
     m.body.append(
@@ -347,6 +365,7 @@ export function showMainMenu(root, h) {
     else if (view === 'load') renderLoad();
     else if (view === 'mp') renderMp();
     else renderHome();
+    renderBanner();
   }
 
   const offLang = onLangChange(render);
