@@ -14,6 +14,7 @@ import { GoalChip } from './goal.js';
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
+const GOAL_MIN = 170;   // px: narrowest goal chip in a one-row top bar
 
 export class Hud {
   constructor(game, parent) {
@@ -26,7 +27,7 @@ export class Hud {
       game.events.on('speed:changed', () => this._refreshSpeed()),
       game.events.on('fastforward:changed', () => this._refreshSpeed()),
       game.events.on('game:loaded', () => { this._shown = undefined; }),
-      onLangChange(() => { this._cache = {}; this._refreshStatic(); this.refresh(); }),
+      onLangChange(() => { this._cache = {}; this._clockW = 0; this._refreshStatic(); this.refresh(); }),
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey);
@@ -148,17 +149,71 @@ export class Hud {
     // pinned savings goal: a chip next to the cash (wide screens) + a bar along the cash chip (src/ui/goal.js)
     this.goal = new GoalChip(this.game, this.money);
 
-    this.root = el('div', { class: 'hud' }, [
-      el('div', { class: 'hud-group' }, [this.money, this.goal.root, this.date]),
-      el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
-    ]);
+    // left group: cash, goal, time | right group: skiers, stars, weather (+ compass, mounted by ui.js in `right`)
+    this.left = el('div', { class: 'hud-group hud-left' }, [this.money, this.goal.root, this.date]);
+    this.right = el('div', { class: 'hud-group hud-right' }, [this.visitors, this.rep, this.weather]);
+    this.root = el('div', { class: 'hud' }, [this.left, this.right]);
+    this._parent = parent;
     parent.append(this.root);
     this.root.append(this.seasonPop);
-    // the HUD wraps on narrow screens: panels placed under it read its height (--hud-h, style.css)
+    // one row when it fits, else two tidy rows (_layout); the cards, the feed and the toasts placed under the bar read
+    // its bottom per column (--hud-h, --hud-lb, --hud-rb: style.css "HUD layout")
+    this._onResize = () => this._layout();
+    window.addEventListener('resize', this._onResize);
     if (typeof ResizeObserver === 'function') {
-      this._ro = new ResizeObserver(() => parent.style.setProperty('--hud-h', `${this.root.offsetHeight}px`));
-      this._ro.observe(this.root);
+      this._ro = new ResizeObserver(() => this._layout());
+      for (const n of [this.root, this.money, this.goal.root, this.date, this.right]) this._ro.observe(n);
     }
+    requestAnimationFrame(() => this._layout());
+  }
+
+  /** observes a chip added to the bar later (compass) so the layout follows its size */
+  watch(node) { this._ro?.observe(node); this._layout(); }
+
+  /**
+   * Top bar layout. Wide screens: one row (cash, goal, time ... skiers, stars, weather, compass). When that row does
+   * not fit: two rows, the time block going under the cash ("hud-two"), and the goal with it when even the first row
+   * is too wide ("hud-goal-down"). Portrait phones have their own fixed arrangement (style.css). Then publishes, in
+   * #ui px from the top of the bar: --hud-h (whole bar), --hud-lb / --hud-rb (bottom of the chips over the left / right
+   * column), so the cards and the feed start one gap under what is above THEM.
+   */
+  _layout() {
+    const r = this.root;
+    if (!r.isConnected) return;
+    const vis = (n) => !!n && !n.hidden && n.offsetParent !== null;
+    const cs = getComputedStyle(r);
+    const gap = parseFloat(cs.columnGap) || 8;
+    const W = r.clientWidth;
+    const rightW = [...this.right.children].filter((n) => vis(n) && getComputedStyle(n).position !== 'absolute')
+      .reduce((a, n, i) => a + n.offsetWidth + (i ? gap : 0), 0);
+    const goalW = vis(this.goal.root) ? this.goal.root.offsetWidth + gap : 0;
+    // the time block is measured in its one-row form (landscape phones drop its date text in two-row mode)
+    if (!r.classList.contains('hud-two') || !this._clockW) this._clockW = this.date.offsetWidth;
+    // one row: the goal chip may shrink down to GOAL_MIN (its name gets an ellipsis)
+    const left = [this.money.offsetWidth, goalW && Math.min(goalW - gap, GOAL_MIN), this._clockW].filter((w) => w > 0);
+    const one = left.reduce((a, b) => a + b + gap, 0) + rightW;
+    const two = one > W + 0.5;
+    const goalDown = two && goalW > 0 && this.money.offsetWidth + goalW + gap + rightW > W + 0.5;
+    if (r.classList.contains('hud-two') !== two) r.classList.toggle('hud-two', two);
+    if (r.classList.contains('hud-goal-down') !== goalDown) r.classList.toggle('hud-goal-down', goalDown);
+    // bottoms per column (the left cards / dock and the right feed / info panel are at most this wide)
+    const hr = r.getBoundingClientRect();
+    const colL = Math.min(uiPx(hr.width) / 2, 400), colR = Math.min(uiPx(hr.width) / 2, 310);
+    let h = 0, lb = 0, rb = 0;
+    for (const c of r.querySelectorAll('.chip')) {
+      if (!vis(c)) continue;
+      const b = c.getBoundingClientRect();
+      const bot = uiPx(b.bottom - hr.top);
+      h = Math.max(h, bot);
+      if (uiPx(b.left - hr.left) < colL) lb = Math.max(lb, bot);
+      if (uiPx(hr.right - b.right) < colR) rb = Math.max(rb, bot);
+    }
+    const px = (v) => `${Math.round(v)}px`;
+    const st = this._parent.style;
+    const put = (k, v) => { if (st.getPropertyValue(k) !== v) st.setProperty(k, v); };
+    put('--hud-h', px(h || r.offsetHeight));
+    put('--hud-lb', px(lb || h));
+    put('--hud-rb', px(rb || h));
   }
 
   /** a HUD chip that opens a panel (`ui:open` payload) on click / Enter / Space */
@@ -328,6 +383,7 @@ export class Hud {
     if (this.game.fastForward === this.ff) this.game.fastForward = null;
     this.goal?.dispose();
     this._ro?.disconnect();
+    window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onKey);
     if (this._tipRoot) {
       this._tipRestore();

@@ -50,7 +50,8 @@ export class UISystem {
     this.hud = new Hud(game, this.root);
     this.leftStack = el('div', { class: 'left-stack' }); // objective / event / investor cards stack here (no overlap)
     this.root.append(this.leftStack);
-    this.compass = new Compass(game, this.hud.root.lastElementChild || this.hud.root); // after the weather chip
+    this.compass = new Compass(game, this.hud.right); // after the weather chip (right group of the top bar)
+    this.hud.watch(this.compass.root);
     this.toolbar = new Toolbar(game, this.root);
     this.info = new InfoPanel(game, this.root);
     this.report = new ReportModal(game, this.root);
@@ -58,6 +59,7 @@ export class UISystem {
     this.feed = new ThoughtFeed(game, this.root);
     this.eventCard = new EventCard(game, this.leftStack, this.root); // F4 daily events (cleans itself up with the root)
     this.investorCard = new InvestorCard(game, this.leftStack, this.root); // investor offers, stacked under the event card
+    this._fitT = setInterval(() => this._fitLeft(), 500);
     this.milestones = new Milestones(game);
     this.funding = new FundingCard(game, this.root);
     for (const id of Object.keys(DOCKS)) this.registerPanel(id, () => this.toggleDock(id));
@@ -69,6 +71,9 @@ export class UISystem {
       game.events.on('ui:open', ({ panel: p, tab }) => (tab ? this.openDockTab(p, tab) : this.open(p))),
       game.events.on('autosaved', () => this._flashSaved()),
       game.events.on('fastforward:digest', (d) => openDigest(game, this.root, d)),
+      // a toast needs the room under the cards (phones): the offer and the event fold too (the objective and the feed
+      // fold themselves)
+      game.events.on('ui:needRoom', () => { this.investorCard?.fold?.(); this.eventCard?.fold?.(); }),
       onLangChange(() => { if (this.dock) { const id = this.dock.id; this.closeDock(); this.openDock(id); } }),
     ];
     this._onKey = (e) => this._key(e);
@@ -86,6 +91,14 @@ export class UISystem {
   }
 
   rebuildFromState() { this.hud?.refresh(); }
+
+  /** the left column (objective, event, investor cards) would run into the toolbar: fold one card per tick into its
+   *  pill / title line, the investor offer first, then the event, then the objective */
+  _fitLeft() {
+    const s = this.leftStack;
+    if (!s || s.offsetParent === null || s.scrollHeight <= s.clientHeight + 2) return;
+    for (const c of [this.investorCard, this.eventCard, this.objective]) if (c?.fold?.()) return;
+  }
 
   // ------------------------------------------------------------------ developer mode (src/ui/devPanel.js)
   /** turns the developer mode on / off (persisted in localStorage; Settings toggle). On: the panel is shown. */
@@ -268,6 +281,7 @@ export class UISystem {
 
   dispose() {
     window.removeEventListener('keydown', this._onKey, true);
+    clearInterval(this._fitT);
     this.netChip?.dispose();
     this.milestones?.dispose();
     this._unmountDev();

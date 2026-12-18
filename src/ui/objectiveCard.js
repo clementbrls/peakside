@@ -144,6 +144,15 @@ export class ObjectiveCard {
     if (!this.welcomeEl.hidden) this.welcomeEl.textContent = t('tutorial.welcomeCard');
   }
 
+  /** folds the card to its title line (the left column is full: ui.js _fitLeft), once (the player may open it again);
+   *  false when there is nothing to fold */
+  fold() {
+    if (this._disposed || this._fitFolded || this.collapsed || !this.root?.isConnected) return false;
+    this._fitFolded = true;
+    this._setCollapsed(true, false);
+    return true;
+  }
+
   _setCollapsed(on, save) {
     this.collapsed = !!on;
     this.root.classList.toggle('collapsed', this.collapsed);

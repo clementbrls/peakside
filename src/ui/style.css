@@ -71,16 +71,40 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 @keyframes pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- HUD ---------- */
-.hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none !important; flex-wrap: wrap; }
-.hud-group { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+/* HUD layout: one set of tokens for the top bar and everything placed under it (left cards / dock, right feed /
+   info panel, toasts). hud.js publishes --hud-h (bar height) and --hud-lb / --hud-rb (bottom of the chips above the
+   left / right column), so each column starts one --hud-gap under what is above it, aligned with the bar's outer edges. */
+.game-ui {
+  --hud-edge: 10px; --hud-gap: 8px; --chip-h: 52px; --hud-radius: var(--radius); --bar-reserve: 92px;
+  --hud-top: calc(var(--hud-edge) + env(safe-area-inset-top));
+  --hud-l: calc(var(--hud-edge) + env(safe-area-inset-left));
+  --hud-r: calc(var(--hud-edge) + env(safe-area-inset-right));
+  --below: calc(var(--hud-top) + var(--hud-h, var(--chip-h)) + var(--hud-gap));
+  --below-l: calc(var(--hud-top) + var(--hud-lb, var(--hud-h, var(--chip-h))) + var(--hud-gap));
+  --below-r: calc(var(--hud-top) + var(--hud-rb, var(--hud-h, var(--chip-h))) + var(--hud-gap));
+}
+.hud { position: absolute; z-index: 28; top: var(--hud-top); left: var(--hud-l); right: var(--hud-r); display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-start; gap: var(--hud-gap); pointer-events: none !important; }
+.hud-group { display: flex; gap: var(--hud-gap); align-items: center; flex-wrap: nowrap; min-width: 0; }
+.hud-right { margin-left: auto; flex: none; }   /* stays on the right edge, also when the bar wraps; only the goal chip shrinks */
+/* one row: the goal chip gives up width first (its name ellipsis). Two rows (hud.js, when one does not fit even then):
+   cash, goal ... skiers, stars, weather, compass / time block (+ goal). Landscape phones keep their single row. */
+@media (min-height: 501px) {
+  .hud.hud-two { flex-wrap: wrap; }
+  .hud.hud-two .hud-left { display: contents; }
+  .hud.hud-two .chip-money { order: 0; }
+  .hud.hud-two .chip-goal { order: 1; }
+  .hud.hud-two .hud-right { order: 2; }
+  .hud.hud-two .chip-clock { order: 3; }
+  .hud.hud-two.hud-goal-down .chip-goal { order: 4; flex: 1 1 auto; max-width: none; }   /* row 2 runs edge to edge */
+}
 .chip {
-  pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 40px;
+  pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 0 13px; height: var(--chip-h); flex: none;
   background: var(--bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); font-weight: 700; font-size: 15px; white-space: nowrap;
+  border: 1px solid var(--border); border-radius: var(--hud-radius); box-shadow: var(--shadow); font-weight: 700; font-size: 16px; white-space: nowrap;
 }
 .chip .stack { display: flex; flex-direction: column; line-height: 1.15; }
 /* compass (src/ui/compass.js): a round chip after the weather; the rose turns with the camera, click = north up */
-.hud .chip-compass { appearance: none; cursor: pointer; padding: 4px; width: 46px; flex: none; min-height: 40px; justify-content: center; color: var(--text); font: inherit; }
+.hud .chip-compass { appearance: none; cursor: pointer; padding: 0; width: var(--chip-h); flex: none; justify-content: center; color: var(--text); font: inherit; }
 .hud .chip-compass:hover { background: #f1f5ff; }
 .cp-rose { display: block; flex: none; width: 30px; height: 30px; will-change: transform; }
 .cp-rose svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -107,7 +131,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 @keyframes flashUp { 0% { background: rgba(120, 220, 160, .9); } 100% { background: var(--bg); } }
 @keyframes flashDown { 0% { background: rgba(240, 130, 130, .85); } 100% { background: var(--bg); } }
 .speed { padding: 4px; gap: 2px; }
-.chip-clock { position: relative; padding: 5px 6px 7px 14px; gap: 12px; overflow: hidden; }
+.chip-clock { position: relative; padding: 1px 7px 0 14px; gap: 12px; overflow: hidden; }
 .clock-time { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.5px; min-width: 3.1em; text-align: center; color: var(--text); }
 .clock-time.off { font-size: 16px; min-width: 0; color: var(--accent); }
 .clock-date { line-height: 1.2; }
@@ -236,7 +260,14 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .dom-lift em { font-style: normal; color: var(--muted); font-size: 12px; }
 
 /* ---------- toasts ---------- */
-.toasts { position: absolute; z-index: 45; top: 64px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none !important; max-width: min(360px, calc(90vw / var(--ui-zoom, 1))); }
+/* one slot: centred under the bar, between the left cards (<= 314 px) and the feed, never over them. Narrow screens
+   (no room between the columns): toast.js puts it under the feed (.toasts-right) or under both columns (--toast-top). */
+.toasts { position: absolute; z-index: 45; top: var(--toast-top, var(--below)); left: 50%; right: auto; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none !important;
+  width: max-content; max-width: min(380px, calc(100vw / var(--ui-zoom, 1) - 2 * (var(--hud-edge) + 314px + var(--hud-gap)))); }
+.game-ui.has-dock .toasts { max-width: min(380px, calc(100vw / var(--ui-zoom, 1) - 2 * (var(--hud-edge) + 392px + var(--hud-gap)))); }
+.game-ui:has(.net-chip:not([hidden])) .toasts { top: var(--toast-top, calc(var(--below) + 40px + var(--hud-gap))); }
+.game-ui .toasts.toasts-wide { max-width: calc(100vw / var(--ui-zoom, 1) - 2 * var(--hud-edge)); }
+.game-ui .toasts.toasts-right { left: auto; right: var(--hud-r); transform: none; align-items: flex-end; max-width: var(--toast-w, 360px); }
 .toast { pointer-events: none; max-width: 100%; padding: 9px 14px; border-radius: 12px; font-weight: 700; font-size: 15px; background: var(--bg-solid); box-shadow: var(--shadow); border-left: 5px solid var(--accent); animation: toastIn .25s ease-out; transition: opacity .3s, transform .3s; }
 .toast-act { display: flex; align-items: center; gap: 10px; }
 .toast-act, .toast-act .btn { pointer-events: auto; }
@@ -350,8 +381,8 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .name-input:focus { outline: none; border-color: var(--accent); background: #fff; }
 
 /* side panels */
-.info-panel { position: absolute; right: 12px; top: 64px; width: 308px; max-height: calc(100% - 64px - 92px); overflow-y: auto; overflow-x: hidden; z-index: 20; animation: slideIn .18s ease-out; }
-.dock { position: absolute; left: 12px; top: 64px; width: 392px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); max-height: calc(100% - 64px - 92px); overflow-y: auto; overflow-x: hidden; z-index: 25; animation: slideInL .18s ease-out; }
+.info-panel { position: absolute; right: var(--hud-r); top: var(--below-r); width: 308px; max-height: calc(100% - var(--below-r) - var(--bar-reserve)); overflow-y: auto; overflow-x: hidden; z-index: 20; animation: slideIn .18s ease-out; }
+.dock { position: absolute; left: var(--hud-l); top: var(--below-l); width: 392px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge)); max-height: calc(100% - var(--below-l) - var(--bar-reserve)); overflow-y: auto; overflow-x: hidden; z-index: 25; animation: slideInL .18s ease-out; }
 .dock .panel-header, .info-panel .panel-header { background: linear-gradient(var(--bg-solid) 75%, rgba(255, 255, 255, 0)); border-radius: var(--radius) var(--radius) 0 0; }
 .tb-btn.open:not(.active) { background: var(--accent-soft); color: var(--accent); }
 @keyframes slideIn { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -541,15 +572,9 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .menu-snow i { animation: none; } .menu-root, .info-panel, .dock { animation: none; } }
 
-/* toasts move to the top centre (the right side belongs to the info panel) */
-.toasts { right: auto; left: 50%; transform: translateX(-50%); align-items: center; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 760px) {
-  .hud { top: 6px; left: 6px; right: 6px; gap: 6px; }
-  .hud-group { gap: 6px; }
-  .chip { padding: 4px 8px; min-height: 34px; font-size: 14px; gap: 6px; border-radius: 12px; }
-  .chip .period, .chip .sub, .chip .delta { font-size: 12px; }
   .speed-btn { width: 30px; height: 28px; }
   .toolbar { left: 4px; right: 4px; bottom: 6px; transform: none; max-width: none; overflow-x: auto; overflow-y: visible; border-radius: 16px; padding: 4px 6px; scrollbar-width: none; justify-content: flex-start; }
   .toolbar::-webkit-scrollbar { display: none; }
@@ -560,7 +585,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   .tb-menu::after { display: none; }
   .tb-drawer-sub, .tb-detail { display: none; }
   .tb-card { width: 144px; }
-  .toasts { top: 100px; right: 6px; }
   .map-grid { grid-template-columns: 1fr; }
   .map-desc { min-height: 0; }
   .menu-card { padding: 18px 14px; }
@@ -572,7 +596,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   .info-panel, .dock { left: 6px; right: 6px; top: auto; bottom: 72px; width: auto; max-width: none; max-height: calc(50vh / var(--ui-zoom, 1)); border-radius: 20px 20px 14px 14px; animation: sheetUp .2s ease-out; }
   .info-panel::before, .dock::before { content: ''; display: block; width: 38px; height: 4px; border-radius: 4px; background: rgba(120, 135, 180, .4); margin: 6px auto 0; }
   .has-dock .info-panel { display: none; }
-  .toasts { top: 100px; right: auto; max-width: calc(92vw / var(--ui-zoom, 1)); }
   .modal { width: calc(94vw / var(--ui-zoom, 1)); max-height: calc(90vh / var(--ui-zoom, 1)); }
   .chips { grid-template-columns: 1fr 1fr; }
   .cols, .fb-cols { grid-template-columns: 1fr; }
@@ -594,7 +617,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 }
 
 /* ---------- readability pass: bigger HUD numbers, tooltips >= 14 px ---------- */
-.chip { font-size: 16px; min-height: 44px; padding: 6px 13px; }
 .chip .val { font-size: 18px; font-weight: 800; }
 .chip-money .val { font-size: 20px; }
 .chip .delta { font-size: 13px; min-height: 14px; }
@@ -620,10 +642,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   .tb-label { font-size: 12.5px; }
 }
 @media (max-width: 760px) {
-  .chip { font-size: 14px; min-height: 38px; padding: 4px 8px; }
-  .chip .val { font-size: 16px; }
-  .chip-money .val { font-size: 17px; }
-  .chip .period, .chip .sub, .chip .delta { font-size: 12px; }
   .speed-btn { width: 32px; height: 30px; }
   .tb-btn { min-width: 48px; }
   .tb-label { font-size: 12px; }
@@ -703,7 +721,10 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .pc-fix { font-weight: 700; color: var(--muted); font-size: 12px; }
 
 /* F3 feed */
-.th-feed { position: absolute; right: 12px; top: 64px; width: 276px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); z-index: 19; pointer-events: auto; padding: 4px 6px 6px; transition: right .18s ease-out; }
+.th-feed { position: absolute; right: var(--hud-r); top: var(--below-r); width: 276px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge)); z-index: 19; pointer-events: auto; padding: 4px 6px 6px; border-radius: var(--hud-radius); transition: right .18s ease-out; }
+/* the open feed stops above the toolbar, and above the night card while it is up (bottom right) */
+.th-feed:not(.th-collapsed) { max-height: calc(100% - var(--below-r) - var(--bar-reserve)); overflow-y: auto; scrollbar-width: thin; }
+.game-ui:has(.night-card:not(.aside)) .th-feed:not(.th-collapsed) { max-height: calc(100% - var(--below-r) - 380px); }
 .th-feed.th-shift { display: none; } /* the info panel takes the right column */
 .th-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 6px 4px; background: none; border: 0; cursor: pointer; color: var(--text); font-weight: 800; font-size: 14px; text-align: left; }
 .th-title { flex: 1; }
@@ -742,10 +763,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .th-n { flex: none; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--muted); }
 .th-line.th-bad .th-n { color: var(--bad); }
 .th-line.th-good .th-n { color: var(--good); }
-@media (max-width: 720px) {
-  .th-feed { top: 100px; width: 220px; right: 6px; }
-  .th-feed.th-shift { display: none; }
-}
 
 /* F2 juice */
 .fx-layer { position: absolute; inset: 0; z-index: 23; overflow: hidden; pointer-events: none !important; }
@@ -788,7 +805,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 }
 
 /* night card: non-modal, auto-continues */
-.night-card { position: absolute; right: 12px; bottom: 96px; width: 262px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); padding: 12px 14px; z-index: 30; display: flex; flex-direction: column; gap: 6px; animation: ncIn .35s cubic-bezier(.2, 1.2, .4, 1); transition: opacity .25s, transform .25s; }
+.night-card { position: absolute; right: var(--hud-r); bottom: 96px; width: 262px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); padding: 12px 14px; z-index: 30; display: flex; flex-direction: column; gap: 6px; animation: ncIn .35s cubic-bezier(.2, 1.2, .4, 1); transition: opacity .25s, transform .25s; }
 .night-card.out { opacity: 0; transform: translateY(14px); }
 @keyframes ncIn { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .nc-head { display: flex; align-items: center; gap: 10px; }
@@ -809,12 +826,12 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .nc-st small { font-size: 12px; color: var(--muted); font-weight: 700; }
 .nc-btns { display: flex; gap: 8px; justify-content: space-between; margin-top: 2px; }
 .nc-btns .btn { flex: 1; padding: 7px 8px; font-size: 13.5px; }
-@media (max-width: 760px) { .night-card { right: 6px; bottom: 84px; width: 236px; } }
 
 /* F1 objective card */
-.left-stack { position: absolute; left: 12px; top: 64px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-height: calc(100% - 64px - 92px); pointer-events: none !important; z-index: 18; }
+.left-stack { position: absolute; left: var(--hud-l); top: var(--below-l); display: flex; flex-direction: column; align-items: flex-start; gap: var(--hud-gap); max-height: calc(100% - var(--below-l) - var(--bar-reserve)); pointer-events: none !important; z-index: 18; }
+.left-stack > .panel, .left-stack > .ev-card { border-radius: var(--hud-radius); }
 .left-stack > * { pointer-events: auto; position: static !important; flex: none; }
-.obj-card { position: relative; width: 314px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); z-index: 18; overflow: hidden; animation: slideInL .2s ease-out; }
+.obj-card { position: relative; width: 314px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge)); z-index: 18; overflow: hidden; animation: slideInL .2s ease-out; }
 .game-ui.has-dock .left-stack { display: none; }
 .obj-head { display: flex; align-items: center; gap: 7px; padding: 8px 6px 3px 12px; }
 .obj-card.collapsed { width: auto; max-width: min(314px, calc(calc(100vw / var(--ui-zoom, 1)) - 24px)); }
@@ -952,7 +969,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .menu-seed .dim { font-size: 13px; font-weight: 700; }
 
 /* ---------- developer panel (src/ui/devPanel.js) ---------- */
-.dev-panel { position: absolute; right: 12px; top: 64px; width: 340px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 24px); max-height: calc(100% - 64px - 100px); z-index: 26; display: flex; flex-direction: column; font-size: 12px; font-weight: 700; overflow: hidden; }
+.dev-panel { position: absolute; right: var(--hud-r); top: var(--below-r); width: 340px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge)); max-height: calc(100% - var(--below-r) - var(--bar-reserve) - 8px); z-index: 26; display: flex; flex-direction: column; font-size: 12px; font-weight: 700; overflow: hidden; }
 .dev-panel[hidden] { display: none; }
 .dev-panel.dv-collapsed .dv-body, .dev-panel.dv-collapsed .dv-status { display: none; }
 .dev-dock-right .info-panel { right: 364px; }
@@ -1035,7 +1052,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .net-layer { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; }
 .net-name { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 9px; color: #fff; font-weight: 800; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.25); text-shadow: 0 1px 1px rgba(0,0,0,.25); will-change: transform; }
 .net-ping { position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 17px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 4px rgba(255,255,255,.7), 0 3px 8px rgba(0,0,0,.3); animation: pop .3s ease-out; }
-.net-chip { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); font: inherit; font-weight: 800; cursor: pointer; }
+.net-chip { position: absolute; top: var(--below); left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); font: inherit; font-weight: 800; cursor: pointer; }
 .net-chip[hidden] { display: none; }
 .net-dots { display: flex; gap: 3px; }
 .net-dots i, .net-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
@@ -1069,15 +1086,14 @@ html { -webkit-tap-highlight-color: transparent; }
 .tb-extra { display: contents; }
 .th-ico { display: none; color: var(--accent); }
 @media (max-width: 760px), (max-height: 500px) {
-  .hud { top: calc(6px + env(safe-area-inset-top)); left: calc(6px + env(safe-area-inset-left)); right: calc(6px + env(safe-area-inset-right)); gap: 6px; justify-content: flex-start; }
-  .hud-group { gap: 6px; }
-  .chip { min-height: 38px; padding: 3px 9px; font-size: 14px; gap: 6px; border-radius: 12px; }
+  .game-ui { --hud-edge: 6px; --hud-gap: 6px; --chip-h: 44px; --hud-radius: 14px; --bar-reserve: 72px; }
+  .chip { padding: 0 9px; font-size: 14px; gap: 6px; }
   .chip .val { font-size: 16px; }
   .chip-money .val { font-size: 17px; }
   .chip .ico { width: 20px; height: 20px; }
   .chip .delta { font-size: 11.5px; min-height: 0; }
   .chip .period, .chip .sub { font-size: 11.5px; }
-  .chip-clock { padding: 3px 4px 6px 10px; gap: 8px; }
+  .chip-clock { padding: 1px 6px 0 10px; gap: 8px; }
   .clock-time { font-size: 19px; }
   .clock-week { font-size: 13px; }
   .clock-sub { font-size: 11px; }
@@ -1112,33 +1128,42 @@ html { -webkit-tap-highlight-color: transparent; }
   .tb-card { width: 144px; }
   .tb-menu { position: fixed; left: calc(6px + env(safe-area-inset-left)) !important; right: calc(6px + env(safe-area-inset-right)); bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; max-width: none; }
 
-  /* objective card (left) and the skier feed (right) under the HUD; toasts above them */
-  .th-feed { top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); }
-  .left-stack { left: calc(6px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); max-height: calc(100% - var(--hud-h, 44px) - 92px); }
+  /* objective card (left) and the skier feed (right) under the HUD (top / edges: HUD layout tokens); toasts under them */
   .game-ui:has(.th-feed:not(.th-collapsed)) .left-stack { display: none; } /* phones: the open feed and the cards never share the screen */
-  .obj-card { min-width: 0; max-height: calc(100% - var(--hud-h, 44px) - 92px); overflow-y: auto; scrollbar-width: thin; }
-  .th-feed { right: calc(6px + env(safe-area-inset-right)); z-index: 24; }
+  .obj-card { min-width: 0; max-height: calc(100% - var(--below-l) - var(--bar-reserve)); overflow-y: auto; scrollbar-width: thin; }
+  .th-feed { z-index: 24; }
   .th-feed.th-collapsed { width: auto; padding: 2px; border-radius: 14px; }
   .th-feed.th-collapsed .th-head { padding: 7px 8px; gap: 4px; min-height: 36px; }
   .th-feed.th-collapsed .th-title, .th-feed.th-collapsed .th-chev { display: none; }
   .th-feed.th-collapsed .th-badge:empty { display: none; }
   .th-ico { display: flex; }
-  .th-feed:not(.th-collapsed) { width: min(290px, calc(calc(100vw / var(--ui-zoom, 1)) - 12px)); max-height: calc(100% - var(--hud-h, 44px) - 92px); overflow-y: auto; }
-  .toasts { top: var(--toast-top, calc(64px + env(safe-area-inset-top) + var(--hud-h, 44px))); }
+  .th-feed:not(.th-collapsed) { width: min(290px, calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge))); }
   .piste-bar, .lift-bar, .bt-bar { left: calc(6px + env(safe-area-inset-left)) !important; bottom: calc(66px + env(safe-area-inset-bottom)) !important; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 12px) !important; }
-  .legend-card { bottom: calc(66px + env(safe-area-inset-bottom)); right: calc(6px + env(safe-area-inset-right)); width: 250px; max-height: calc(100% - var(--hud-h, 44px) - 90px); overflow-y: auto; padding: 8px 10px; font-size: 12.5px; }
+  .legend-card { bottom: calc(66px + env(safe-area-inset-bottom)); right: calc(6px + env(safe-area-inset-right)); width: 250px; max-height: calc(100% - var(--below) - 66px); overflow-y: auto; padding: 8px 10px; font-size: 12.5px; }
   .game-ui:has(.night-card) .legend-card { display: none; }
   .legend-desc { display: none; }
   .legend-why, .legend-todo { font-size: 12.5px; }
-  .night-card { right: calc(6px + env(safe-area-inset-right)); bottom: calc(70px + env(safe-area-inset-bottom)); width: 236px; }
+  .night-card { bottom: calc(70px + env(safe-area-inset-bottom)); width: 236px; }
 }
 /* portrait phone: two HUD rows (date text hidden: it is in the resort panel), objective card beside the feed button */
 @media (max-width: 560px) {
+  /* two full-width rows: cash, skiers, stars / time block, weather; the compass hangs at the right end, above the feed */
+  .hud { flex-wrap: wrap; }
+  .hud .hud-left, .hud .hud-right { display: contents; }
+  .hud .chip-money { order: 0; flex: 1 1 auto; }
+  .hud .chip-visitors { order: 1; }
+  .hud .chip-rep { order: 2; }
+  .hud .chip-clock { order: 3; flex: 1 1 auto; justify-content: space-between; }
+  .hud .chip-weather { order: 4; }
+  .hud .chip-compass { position: absolute; right: 0; top: calc(100% + var(--hud-gap)); }
   .chip .clock-date { display: none; }
   .clock-season { height: 6px; }
   .clock-season > .season-now { height: 8px; }
-  .obj-card { width: calc(calc(100vw / var(--ui-zoom, 1)) - 104px); max-width: 420px; }
-  .obj-card.collapsed { width: auto; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 104px); }
+  /* the left cards keep clear of the right column (compass, feed button): --left-w */
+  .game-ui { --left-w: calc(100vw / var(--ui-zoom, 1) - 2 * var(--hud-edge) - 108px); }
+  .left-stack > * { max-width: var(--left-w) !important; }
+  .obj-card { width: var(--left-w); max-width: 420px; }
+  .obj-card.collapsed { width: auto; }
   .th-feed.th-shift { right: calc(6px + env(safe-area-inset-right)); }
   .legend-card { left: calc(6px + env(safe-area-inset-left)); width: auto; }
 }
@@ -1146,13 +1171,15 @@ html { -webkit-tap-highlight-color: transparent; }
 @media (max-height: 500px) and (orientation: landscape) {
   .hud { flex-wrap: nowrap; }
   .hud-group { flex-wrap: nowrap; }
+  .hud.hud-two .chip .clock-date { display: none; }   /* the single row does not fit: the dates are in the resort panel */
   .obj-card { width: 290px; }
   /* the bar keeps its own width, centred (no transform: its sheets are position: fixed) */
   .toolbar { width: fit-content; margin: 0 auto; }
   .info-panel, .dock {
-    top: calc(12px + env(safe-area-inset-top) + var(--hud-h, 44px)); bottom: auto; border-radius: var(--radius);
-    max-height: calc(100% - var(--hud-h, 44px) - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); animation: none;
+    bottom: auto; border-radius: var(--radius); animation: none;
   }
+  .info-panel { top: var(--below-r); max-height: calc(100% - var(--below-r) - 72px - env(safe-area-inset-bottom)); }
+  .dock { top: var(--below-l); max-height: calc(100% - var(--below-l) - 72px - env(safe-area-inset-bottom)); }
   .info-panel { left: auto; right: calc(6px + env(safe-area-inset-right)); width: 300px; }
   .dock { right: auto; left: calc(6px + env(safe-area-inset-left)); width: min(392px, calc(calc(100vw / var(--ui-zoom, 1)) - 330px)); }
   .info-panel::before, .dock::before { display: none; }
@@ -1205,15 +1232,14 @@ html { -webkit-tap-highlight-color: transparent; }
 .legend-top span { flex: 1; min-width: 0; }
 .legend-top .btn { flex: none; padding: 2px 8px; font-size: 12px; border-radius: 9px; }
 .legend-top[hidden] { display: none; }
-.night-card.aside { right: auto; left: 12px; }
+.night-card.aside { right: auto; left: var(--hud-l); }
 .game-ui:has(.legend-card) .night-card:not(.aside) { right: 296px; }
 .night-card.aside .nc-ringbox { opacity: .45; }
 /* phone: the info sheet takes the bottom of the screen, so the held card shrinks to its title and buttons, up top */
 @media (max-width: 760px) {
-  .night-card.aside { right: auto; left: calc(6px + env(safe-area-inset-left)); bottom: auto; top: calc(104px + env(safe-area-inset-top)); }
+  .night-card.aside { right: auto; left: var(--hud-l); bottom: auto; top: var(--below-l); }
   .night-card.aside .nc-net, .night-card.aside .nc-stats, .night-card.aside .nc-fb { display: none; }
 }
-@media (max-height: 500px) and (min-width: 761px) { .night-card.aside { right: auto; left: calc(6px + env(safe-area-inset-left)); } }
 
 /* ---------- saving up (src/ui/goal.js): loan burden, build preview card, savings goal, fast-forward digest ---------- */
 .burden { font-size: 13px; font-weight: 800; padding: 3px 8px; border-radius: 8px; margin: 3px 0; line-height: 1.3; color: var(--muted); background: rgba(123, 134, 166, .1); }
@@ -1247,9 +1273,10 @@ html { -webkit-tap-highlight-color: transparent; }
 .money-goal[hidden] { display: none; }
 .money-goal > i, .goal-bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8fb0ff, var(--accent)); border-radius: 0 2px 2px 0; transition: width .4s linear; }
 .money-goal.ready > i, .goal-bar.ready > i { background: var(--good); }
-.chip-goal { gap: 7px; padding-right: 6px; max-width: 320px; flex: none; }
+.chip-goal { gap: 7px; padding-right: 6px; max-width: 320px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .chip-goal[hidden] { display: none; }
-.chip-goal .goal-stack { min-width: 0; gap: 4px; justify-content: center; }
+.chip-goal .goal-stack { flex: 1 1 auto; min-width: 0; gap: 4px; justify-content: center; }
+.chip-goal .goal-bar { min-width: 64px; }
 .goal-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .goal-name { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .goal-eta { font-size: 12.5px; font-weight: 800; color: var(--muted); white-space: nowrap; }
@@ -1260,7 +1287,6 @@ html { -webkit-tap-highlight-color: transparent; }
 .chip-goal .goal-ff.active { color: #fff; background: var(--accent); border-radius: 8px; }
 .goal-sec-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 800; }
 .goal-sec-btns { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-@media (max-width: 1100px) { .chip-goal .goal-name { max-width: 110px; } }
 /* phones: no goal chip (the top bar has no room): the cash chip's bar, its tooltip and the bank panel carry the goal */
 @media (max-width: 760px), (max-height: 500px) { .chip-goal { display: none !important; } }
 .ff-digest .ff-reason { font-size: 15px; font-weight: 900; margin-bottom: 8px; }
