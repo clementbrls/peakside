@@ -64,7 +64,7 @@ const AREAS = {
 
 // Land purchase of the real-terrain maps (Cities: Skylines style), see src/sim/zones.js and docs/GDD.md "Terrains à acheter".
 const REAL_ZONES = {
-  grid: 20,                        // 20 x 20 tiles of 360 m (480 m real)
+  grid: 20,                        // 20 x 20 tiles of 320 m (480 m real)
   start: { left: 1, right: 1, up: 2, down: 1 }, // owned at start: 3 x 4 tiles around the start village (resolveMap
                                    // turns the long side uphill)
   basePrice: 18000,                // price = basePrice x (1 + growth x tiles already bought) x interest, rounded to 1 k
@@ -79,10 +79,10 @@ const REAL_ZONES = {
 // `terrainVersion`: bump it whenever the terrain of a map changes (design, size, cell, seed, villages): saves made
 // on another terrain version cannot be loaded (src/core/save.js shows them as "old map version").
 // Budgets: (size / cell + 1)^2 <= ~130k terrain vertices; ~7k / 11k / 14k firs (treeSpacing + forestCover).
-// Model scale: every map is played as a 3/4 scale model and the UI shows "real" metres (x MODEL_DISPLAY: altitudes,
+// Model scale: every map is played as a 2/3 scale model and the UI shows "real" metres (x MODEL_DISPLAY: altitudes,
 // vertical drops, lengths; slopes unchanged, src/world/altitude.js). Real-terrain maps: 9.6 km of real terrain in a
-// 7.2 km map; hand-made maps: the same lie, so a vertical drop reads like a real resort's.
-const MODEL_DISPLAY = 4 / 3;
+// 6.4 km map; hand-made maps: the same lie, so a vertical drop reads like a real resort's.
+const MODEL_DISPLAY = 3 / 2;
 export const MAPS = [
   {
     id: 'petitbois',
@@ -248,8 +248,8 @@ export const MAPS = [
   {
     // Vallée inconnue: REAL alpine relief (Copernicus DEM GLO-30, src/world/dem.js + procgen.js). The seed picks one of
     // the pre-selected 9.6 km windows of the Alps (src/config/demZones.js, built by tools/dem/build.mjs: playable
-    // windows with a valley entering from one edge and gentle base sites) and one of 8 orientations, played as a 3/4
-    // scale model (7.2 km map, displayScale 4/3: the UI shows real metres, src/world/altitude.js). The valley road enters
+    // windows with a valley entering from one edge and gentle base sites) and one of 8 orientations, played as a 2/3
+    // scale model (6.4 km map, displayScale 3/2: the UI shows real metres, src/world/altitude.js). The valley road enters
     // from the lowest edge; 2-3 bases are placed on the gentlest real shelves / valley floors (ridges or valleys
     // between them) and an access road climbs in hairpins to the start one. The player starts owning the land around
     // the start village and buys the rest tile by tile (src/sim/zones.js); a parking on the valley road + an access
@@ -259,10 +259,10 @@ export const MAPS = [
     difficulty: 2,
     procedural: true,              // the seed (state.mapSeed) picks the zone + orientation: resolveMap(map, {seed})
     dem: 'zones',                  // real terrain: one of DEM_ZONES
-    size: 7200, cell: 18,          // cell = DEM sample spacing (24 m real, 3/4 scale): the whole placement runs on this grid
-    meshDetail: 4,                 // the mesh is 4x finer than the DEM samples (any integer): 1601^2 vertices, 4.5 m triangles
+    size: 6400, cell: 16,          // cell = DEM sample spacing (24 m real, 2/3 scale): the whole placement runs on this grid
+    meshDetail: 4,                 // the mesh is 4x finer than the DEM samples (any integer): 1601^2 vertices, 4 m triangles
     displayScale: MODEL_DISPLAY,   // real metres per game metre (displayed units; resolveMap sets it from the window)
-    terrainVersion: 8,             // bump when the generator changes: an old seed would give another terrain
+    terrainVersion: 9,             // bump when the generator changes: an old seed would give another terrain
                                    // 2: massif with several valleys / bases, gentle low valley side, road, glaciers
                                    // 3: eroded landscape (uplift + stream power + glacial + droplets), 4.8 km
                                    // 4: broad skiable relief (apron + step, small edge valley), relief detail,
@@ -270,7 +270,8 @@ export const MAPS = [
                                    // 5: stepped relief (benches + risers / rock bars, combes, bosses)
                                    // 6: real relief (Copernicus DEM zones, 8 orientations)
                                    // 7: 9.6 km windows at 2/3 scale, start village low, real-altitude climate
-                                   // 8: 3/4 scale (7.2 km map); bump again whenever tools/dem/build.mjs is re-run
+                                   // 8: 3/4 scale (7.2 km map)
+                                   // 9: back to 2/3 scale (6.4 km map), 4x finer mesh; bump again whenever tools/dem/build.mjs is re-run
                                    //    with other zones
     seed: 2026,                    // default seed (dev tools); every game stores its own in state.mapSeed
     terrain: {
@@ -317,10 +318,10 @@ export const MAPS = [
     difficulty: 2,
     dem: 'resorts',                // real terrain: one of DEM_RESORTS, picked by state.mapSite
     site: 'tignes',                // default resort (dev tools); every game stores its own in state.mapSite
-    size: 7200, cell: 18,          // 9.6 km of real terrain at 3/4 scale (see procedural)
-    meshDetail: 4,                 // 4x finer mesh than the DEM samples: 1601^2 vertices, 4.5 m triangles
+    size: 6400, cell: 16,          // 9.6 km of real terrain at 2/3 scale (see procedural)
+    meshDetail: 4,                 // 4x finer mesh than the DEM samples: 1601^2 vertices, 4 m triangles
     displayScale: MODEL_DISPLAY,
-    terrainVersion: 4,             // bump whenever tools/dem/build.mjs or roads.mjs changes a resort (2: 9.6 km windows, 3: OSM roads, 4: 3/4 scale)
+    terrainVersion: 5,             // bump whenever tools/dem/build.mjs or roads.mjs changes a resort (2: 9.6 km windows, 3: OSM roads, 4: 3/4 scale, 5: 2/3 scale again)
     seed: 1,                       // replaced per resort by resolveMap
     terrain: { relief: 1400, shape: 'real', roughness: 0.6, cliffs: 0.3, valleyFloor: 0.12 },
     home: { x: 3200, z: 6000, rot: 0 }, // placeholder (resolveMap)

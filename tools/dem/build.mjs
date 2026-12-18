@@ -42,7 +42,7 @@ const NZONES = +opt('--zones', 50);
 const RESORTS_ONLY = args.includes('--resorts-only'); // keep the zone assets + DEM_ZONES, rebuild the resorts only
 
 export const N = 401, CELL = 24, SIZE = (N - 1) * CELL; // 9600 m
-const GS = 2 / 3;                    // model scale the zones were picked at (6400 m map, before the 3/4 scale): keep
+const GS = 2 / 3;                    // model scale the zones were picked at (6400 m map, the game scale again after a 3/4 trial): keep
                                      // it so a re-run picks the same zones; relief criteria in game metres
 const SCAN_N = 201, SCAN_CELL = 48;  // quick scan on a coarser grid (same window)
 const PAD = 6;                       // margin cells around a crop for the filters
