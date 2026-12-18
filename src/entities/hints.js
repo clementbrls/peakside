@@ -326,7 +326,7 @@ export class HintSystem {
     const { pts, res, d } = pick;
     if (d < target) {
       // the existing lifts do not reach steep enough ground: suggest a lift there first
-      const lift = this._suggestLift('tbar', { slopeTarget: target >= 2 ? 0.48 : 0.32, lenPref: 320 });
+      const lift = this._suggestLift('tbar', { slopeTarget: target >= 2 ? 0.42 : 0.3, lenPref: 320 }); // a lift line's mean slope: the piste's wall is steeper
       if (lift.ok && !lift.locked) {
         lift.tipKey = 'tutorial.tip.steeperLift';
         lift.tipParams = { color: t(`panel.diff.${DIFF_IDS[target]}`).toLowerCase() };

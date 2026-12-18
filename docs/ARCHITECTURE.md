@@ -164,10 +164,10 @@ Ids: `state.nextId++`. Names: auto-generated from name lists in the module's loc
 ## Entity system contracts
 
 ### Pistes (`entities/pistes.js`) — `game.pistes`
-- `preview(points, width)` → `{ valid, reason, length, difficulty (0..3), segmentDifficulties[], cost, trees, polyline }` (no state change).
+- `preview(points, width)` → `{ valid, reason, length, difficulty (0..3), segmentDifficulties[], wall: {slope, i0, i1}, cost, trees, polyline }` (no state change). Difficulty = `classify(wall.slope)`: the steepest mean slope over `PISTE.WALL_LEN` m of centerline (`analyzePolyline` → `wall`, `sustained[]` = slope of the window centred on each sample, so `max(segmentDifficulties) === difficulty`). `wall.i0..i1` = polyline sample range (striped by the piste tool).
 - `create(points, width)` → id (spends via economy, removes trees, emits `pistes:changed`, `sfx build`).
 - `update(id, patch)` (points/width/name/groom/snowmaking/open; snowmaking toggle on first time charges install cost), `remove(id)` (refund 50 % of build cost).
-- Runtime per piste: `getRuntime(id)` → `{ polyline: Float32Array xyz (sampled every 2 m), cumLen: Float32Array, length, difficulty, area }`.
+- Runtime per piste: `getRuntime(id)` → `{ polyline: Float32Array xyz (sampled every 2 m), cumLen: Float32Array, length, difficulty, wallSlope, legacyDifficulty, area }` (`legacyDifficulty` = the pre-2026-12 rule, only for the one-off "grading changed" toast of old saves: `state.pisteGrade`).
 - `sampleAt(id, s, outPos, outDir)` — position at distance s along the centerline (y from polyline), direction tangent.
 - `nearestPoint(x, z, maxDist)` → `{pisteId, s, x, z, dist}` | null (for snapping & junctions).
 - `difficultyColor(d)`; ribbon mesh slightly above terrain (`polygonOffset`), colored border poles (instanced), start sign.

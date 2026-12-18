@@ -11,6 +11,7 @@ import { dispM } from '../world/altitude.js';
 import { allocId } from '../core/state.js';
 
 const FADE_TIME = 0.6; // F2 juice: new ribbons fade in
+const GRADE_VERSION = 2; // state.pisteGrade: 2 = colour from the 50 m wall (older saves: 85th percentile, told once)
 
 export const DIFF_COLORS = ['#5cb85c', '#4a86e8', '#e05a5a', '#2b2b33'];
 const CLOSED_GREY = '#9aa1b3';
@@ -165,8 +166,26 @@ export function analyzePolyline(poly, n) {
     if (s > max) max = s;
   }
   list.sort();
-  const p85 = list[Math.min(starts - 1, Math.ceil(0.85 * (starts - 1)))];
-  return { cum, hcum, windowSlope: win, p85, minSlope: min, maxSlope: max, maxClimb, length: cum[last] };
+  const p85 = list[Math.min(starts - 1, Math.ceil(0.85 * (starts - 1)))]; // old difficulty rule (legacy notice only)
+  // the wall: steepest mean slope over a WALL_LEN window (the whole piste if shorter); it decides the colour.
+  // sustained[i] = slope of the window centred on sample i (shifted inside the piste at both ends), so
+  // max(sustained) === wall.slope and the per-segment preview colours always agree with the piste colour.
+  const K = Math.max(1, Math.min(last, Math.round(PISTE.WALL_LEN / STEP)));
+  const sus = new Float32Array(n);
+  let wSlope = -Infinity, w0 = 0;
+  const susAt = (a) => { const run = hcum[a + K] - hcum[a]; return run > 1e-6 ? (ys[a] - ys[a + K]) / run : 0; };
+  for (let a = 0; a + K <= last; a++) { const s = susAt(a); if (s > wSlope) { wSlope = s; w0 = a; } }
+  if (!(wSlope > -Infinity)) wSlope = 0;
+  if (last >= 1) for (let i = 0; i < n; i++) sus[i] = susAt(Math.min(Math.max(i - (K >> 1), 0), Math.max(0, last - K)));
+  const wall = { slope: Math.max(0, wSlope), i0: w0, i1: Math.min(last, w0 + K) };
+  return { cum, hcum, windowSlope: win, sustained: sus, wall, p85, minSlope: min, maxSlope: max, maxClimb, length: cum[last] };
+}
+
+/** difficulty of the old rule (85th percentile of 10 m windows, black > 60 %): only to tell the player, once, which
+ *  pistes of an older save changed colour (see Pistes.legacyChanges) */
+export function classifyLegacy(an) {
+  const s = an.p85;
+  return s <= 0.25 ? 0 : s <= 0.4 ? 1 : s <= 0.6 ? 2 : 3;
 }
 
 /** lateral offsets of the ribbon vertex columns (border, 4 snow, border) */
@@ -269,8 +288,32 @@ export class PisteSystem {
       ev.on('pistes:changed', () => this._refreshTints(false)),
       ev.on('snow:changed', () => this._refreshTints(false)),     // signature includes the snow version
       ev.on('overlay:changed', () => this._refreshTints(false)),  // ... and the snow overlay
+      ev.on('game:loaded', () => this._noticeRegrade()),
     );
     if (g.state.pistes.length) this._rebuildAll();
+    this._checkRegrade();
+  }
+
+  /**
+   * Saves made before the "wall" grading (state.pisteGrade < GRADE_VERSION): the colours are recomputed on load like
+   * always; count the pistes whose colour changed so the player is told once (toast on 'game:loaded').
+   */
+  _checkRegrade() {
+    const s = this.game.state;
+    if ((s.pisteGrade | 0) >= GRADE_VERSION) return;
+    let changed = 0;
+    for (const p of s.pistes) {
+      const rt = this.items.get(p.id)?.rt;
+      if (rt && rt.legacyDifficulty !== rt.difficulty) changed++;
+    }
+    s.pisteGrade = GRADE_VERSION;
+    this._regraded = changed;
+  }
+
+  _noticeRegrade() {
+    const n = this._regraded | 0;
+    this._regraded = 0;
+    if (n > 0) this.game.events.emit('toast', { text: 'piste.reclassified', params: { n }, kind: 'info', ms: 9000 });
   }
 
   rebuildFromState() { this.game.undo?.clear(); this._rebuildAll(); this.markers?.refresh(); }
@@ -388,11 +431,13 @@ export class PisteSystem {
     const { poly, n } = buildCenterline(pts, (x, z) => g.terrain.heightAt(x, z));
     const an = analyzePolyline(poly, n);
     res.polyline = poly; res.n = n; res.length = an.length; res.area = an.length * w;
-    res.difficulty = classify(an.p85);
+    res.difficulty = classify(an.wall.slope);
+    res.wall = an.wall;
     const segD = new Uint8Array(Math.max(0, n - 1)), segBad = new Uint8Array(Math.max(0, n - 1));
+    const S = an.sustained;
     for (let k = 0; k < n - 1; k++) {
       const a = an.windowSlope[k], b = an.windowSlope[k + 1];
-      segD[k] = classify((a + b) / 2);
+      segD[k] = classify(Math.max(S[k], S[k + 1]));
       const climbs = (v) => v < PISTE.MIN_DESCENT && -v * WIN * STEP >= CLIMB_TOLERANCE;
       segBad[k] = (climbs(a) || climbs(b) || a > PISTE.MAX_SLOPE || b > PISTE.MAX_SLOPE) ? 1 : 0;
     }
@@ -847,7 +892,8 @@ export class PisteSystem {
       if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
     }
     return {
-      polyline: poly, cumLen: an.cum, length: an.length, difficulty: classify(an.p85), area: an.length * w,
+      polyline: poly, cumLen: an.cum, length: an.length, difficulty: classify(an.wall.slope), area: an.length * w,
+      legacyDifficulty: classifyLegacy(an), wallSlope: an.wall.slope,
       n, width: w, minX: minX - w / 2, maxX: maxX + w / 2, minZ: minZ - w / 2, maxZ: maxZ + w / 2,
       windowSlope: an.windowSlope,
     };

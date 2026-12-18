@@ -1,4 +1,4 @@
-// Stacked toasts listening to the `toast` event: { text, kind: 'info'|'good'|'bad'|'money', params? }
+// Stacked toasts listening to the `toast` event: { text, kind: 'info'|'good'|'bad'|'money', params?, ms? (lifetime) }
 import { el } from './dom.js';
 import { t } from '../core/i18n.js';
 
@@ -22,10 +22,11 @@ export class Toasts {
     if (last && last.dataset.text === text) { last.classList.remove('out'); last._until = performance.now() + LIFETIME; this._bump(last); return; }
     const node = el('div', { class: `toast toast-${kind}`, role: 'status', dataset: { text } }, text);
     if (p.color) node.style.borderLeft = `5px solid ${p.color}`; // multiplayer: the player who did it
-    node._until = performance.now() + LIFETIME;
+    const life = p.ms > 0 ? p.ms : LIFETIME;
+    node._until = performance.now() + life;
     this.root.append(node);
     while (this.root.children.length > MAX) this.root.firstElementChild.remove();
-    this._schedule(node);
+    this._schedule(node, life);
   }
 
   _bump(node) {
@@ -34,7 +35,7 @@ export class Toasts {
     node.classList.add('bump');
   }
 
-  _schedule(node) {
+  _schedule(node, life = LIFETIME) {
     const tick = () => {
       if (!node.isConnected) return;
       const left = node._until - performance.now();
@@ -43,7 +44,7 @@ export class Toasts {
         setTimeout(() => node.remove(), 350);
       } else setTimeout(tick, left);
     };
-    setTimeout(tick, LIFETIME);
+    setTimeout(tick, life);
   }
 
   dispose() {
