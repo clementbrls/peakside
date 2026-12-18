@@ -1283,6 +1283,58 @@ export class Graph {
     return (h >= 0 && this._routesHome[h]) || this._routes.home;
   }
 
+  /**
+   * Day plan of a skier who just arrived (skiers.js _planDay): forward Dijkstra from `root` over what a level-L skier
+   * may use to get somewhere: walks (time x CHOICE.WALK_AV), compatible pistes (same rule as the level-aware ways home:
+   * FIT >= 0 or a short "too hard" bit <= CHOICE.HARD_TOL), lifts usable now (ride + CHOICE.WAIT_AV x average wait).
+   * Never rides down; at most CHOICE.PLAN_WALK_MAX m on foot in all (walk links chain up on flat ground). Per node:
+   * `cost` (felt seconds), `gain` (pleasure metres skied on the way, as the lift values count them), `foot` (1: reached
+   * on foot only) and `prev` (edge into the node, -1 at the root). `waitOf(liftId)` = the wait a skier expects there
+   * (s-sim; default: the lift edge's average wait). Cached per (root, level) for the graph version and at most `ttl`
+   * s-sim of the caller's clock (lines move), so a morning of arrivals costs a few Dijkstras.
+   * @returns {{cost:Float32Array, gain:Float32Array, foot:Uint8Array, prev:Int32Array}|null}
+   */
+  planTree(root, L, now = 0, waitOf = null, ttl = 2) {
+    this._flush();
+    const N = this.nodes.length;
+    if (!(root >= 0 && root < N) || !(L >= 0 && L < 4) || this._eLvl.length !== this.edges.length) return null;
+    if (!this._plans || this._plansVer !== this.version) { this._plans = new Map(); this._plansVer = this.version; }
+    const key = root * 4 + L;
+    let tr = this._plans.get(key);
+    if (tr && now - tr.at <= ttl && now >= tr.at) return tr;
+    if (!tr) { tr = { cost: new Float32Array(N), gain: new Float32Array(N), walk: new Float32Array(N), foot: new Uint8Array(N), prev: new Int32Array(N), at: 0 }; this._plans.set(key, tr); }
+    tr.at = now;
+    const { cost, gain, walk, foot, prev } = tr;
+    cost.fill(INF); gain.fill(0); walk.fill(0); foot.fill(0); prev.fill(-1);
+    foot[root] = 1;
+    const WMAX = CHOICE.PLAN_WALK_MAX;
+    const edges = this.edges, out = this.out, eLvl = this._eLvl, lb = 1 << L;
+    const FW = CHOICE.FIT_W;
+    const heap = this._heap;
+    heap.clear();
+    cost[root] = 0; heap.push(0, root);
+    while (heap.size) {
+      const u = heap.popVal();
+      const cu = cost[u];
+      for (const ei of out[u]) {
+        const e = edges[ei];
+        const k = e.kind;
+        if (k === 'down' || !e.usable) continue;
+        let c, gn = 0, wk = 0;
+        if (k === 'walk') { wk = e.len; if (walk[u] + wk > WMAX) continue; c = e.cost * CHOICE.WALK_AV; }
+        else if (k === 'lift') { const ride = e.ride || 0; c = ride + CHOICE.WAIT_AV * (waitOf ? waitOf(e.liftId) : Math.max(0, e.cost - ride)); }
+        else {
+          if (!(eLvl[ei] & lb)) continue;
+          c = e.cost;
+          gn = Math.max(0, -e.dy) * (FW[FIT[L][e.difficulty]] ?? 0);
+        }
+        const nd = cu + c;
+        if (nd < cost[e.to]) { cost[e.to] = nd; gain[e.to] = gain[u] + gn; walk[e.to] = walk[u] + wk; foot[e.to] = k === 'walk' ? foot[u] : 0; prev[e.to] = ei; heap.push(nd, e.to); }
+      }
+    }
+    return tr;
+  }
+
   /** descent value / exit flag of a node for a level (0 when unknown) */
   vDownAt(n, L) { const i = n * 4 + L; return i >= 0 && i < this._vDown.length ? this._vDown[i] : 0; }
   exitAt(n, L) { const i = n * 4 + L; return i >= 0 && i < this._exit.length ? this._exit[i] === 1 : false; }

@@ -277,6 +277,10 @@ export const CHOICE = {
   PLAN_NO_WAY_BACK: 0.01, // lift-model addition: weight x of a top from which the way home (needs a lift) can no longer fit before 16:30
   ACCESS_SHARE_HOME: 0.8,  // several villages / bases: a lift the bottom's own village needs for >= 80 % of its reach is its access lift
   LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
+  // day plan (skiers.js _planDay, Dec. 2026): at the first choice of the day a skier weighs every lift he can reach
+  // (walks, pistes of his level, lifts) over this many clock minutes: U = (metres skied on the way + (H - way) x u) / H
+  PLAN_HORIZON: 480,       // (the lift day: a lap takes ~2-3 clock hours at the TRAVEL scales, so a shorter horizon never pays a detour)
+  PLAN_WALK_MAX: 250,      // m on foot at most on the way to the planned lift (the local choice walks <= 2 links)
 };
 /** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
 /** patrollers of a patrol building: the player's choice (b.patrollers) or the type's default team */
