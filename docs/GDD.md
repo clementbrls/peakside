@@ -62,10 +62,10 @@ L'Accueil (billetterie + parking) est pré-placé dans chaque village (pied de p
 |---|---|---|---|---|---|---|---|---|---|
 | Tapis roulant | 2,5 k | 30 | 40 | 1/s | 2,5 m/s | 120 m | 20 m | 0 | pente ≤ 25 %, débutants |
 | Téléski | 12 k | 55 | 200 | 0,83/s | 6,5 | 700 | 220 | 0 | débutants le détestent |
-| Télésiège 2 | 45 k | 130 | 450 | 1/s | 6 | 1000 | 330 | ★1 | fermé par tempête |
-| TSD 4 | 150 k | 260 | 1100 | 1,54/s | 10 | 1400 | 450 | ★2 | fermé par tempête |
-| TSD 6 | 280 k | 380 | 1900 | 2,3/s | 10 | 1700 | 550 | ★3 | fermé par tempête |
-| Télécabine 8 | 380 k | 450 | 2400 | 2,67/s | 12 | 2600 | 900 | ★4 | ouvert par tempête, le plus confortable |
+| Télésiège 2 | 32 k | 95 | 450 | 1/s | 6 | 1000 | 330 | ★1 | fermé par tempête |
+| TSD 4 | 105 k | 185 | 1100 | 1,54/s | 10 | 1400 | 450 | ★2 | fermé par tempête |
+| TSD 6 | 200 k | 270 | 1900 | 2,3/s | 10 | 1700 | 550 | ★3 | fermé par tempête |
+| Télécabine 8 | 270 k | 320 | 2400 | 2,67/s | 12 | 2600 | 900 | ★4 | ouvert par tempête, le plus confortable |
 
 Les limites (longueur entre gares et dénivelé) obligent à enchaîner les remontées pour monter les grandes faces ; pendant la pose, l'aperçu affiche « longueur / max » et « dénivelé / max » et la gare amont s'arrête d'elle-même à la limite. Les valeurs de référence sont dans `src/config/balance.js` (LIFTS).
 
@@ -143,9 +143,10 @@ Le prix « juste » est affiché comme conseil. Trop de skieurs pour la capacit�
 
 ### Repères d'équilibrage (à vérifier avec `tools/balance-sim.mjs`)
 - Petit Bois, saison 1 : ~80 k€ investis (téléski + tapis + 2 pistes + café/location), 60–110 visiteurs/semaine, bénéfice ≈ 40–80 k€ sur la saison. ★2 atteignable en saison 2.
-- Station moyenne (Val Mélèze, saison 3–4) : ~500 visiteurs/semaine, ~37 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
+- Station moyenne (Val Mélèze, saison 3–4) : ~500–600 visiteurs/semaine, ~45 k€ de recettes/semaine, ~15 k€ de charges/semaine (×1,5 d'une journée).
 - Le passage jours → semaines garde la progression par saison (une semaine rapporte 1,5 ancien jour, 20 semaines ≈ 30 jours) ; à la minute de jeu, on progresse donc 1,5× plus vite qu'avant.
 - Hébergements d'investisseurs : revenus liés (taxe + forfaits/repas des clients logés) ≤ ~25 % des recettes à ★4 ; un bonus agréable, pas la source principale.
+- **Rythme** : on ne doit jamais attendre longtemps sans rien pouvoir construire. Un joueur qui achète dès qu'il peut (`tools/balance-sim.mjs --pace`) passe au plus ~5–8 semaines sans achat en saison 1 (le premier télésiège arrive vers la semaine 8–10 au Petit Bois), ~10 semaines ensuite ; au-delà, c'est une étoile qui manque (objectif affiché), pas l'argent.
 - Un investissement « normal » doit être amorti en **1 à 3 saisons** ; (l'hôtel est offert par les investisseurs). Jamais d'argent infini trop tôt : la saison 5+ doit toujours proposer un gros objectif (TSD6, télécabine).
 
 ## 8. Météo & neige

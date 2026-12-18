@@ -3,6 +3,8 @@
 //        node tools/balance-sim.mjs --travel 2,2,2   (balance.js TRAVEL lift,ski,walk speed scales; same as --set TRAVEL.X=..)
 //        node tools/balance-sim.mjs --events [compare|engaged|ignore] [--seasons 3]   (F4 daily events: compares a
 //        season without events, a player who answers every event, and one who ignores them)
+//        node tools/balance-sim.mjs --pace [--map petitbois] [--seasons 2]   (dead time: weeks without a purchase for a
+//        player who buys as soon as the cash allows; a timeline with --map or --verbose)
 // Simulates N seasons per map with a scripted "reasonable player" (ordered build list, ~20 % cash buffer,
 // ticket near the fair price, one loan in season 2; lodging is built for free by simulated INVESTORS, see below) using the REAL demand formulas (src/sim/demand.js)
 // and the numbers of src/config/balance.js / maps.js. Lift capacity caps effective rides and queues
@@ -758,8 +760,8 @@ function targetsCheck(allRuns) {
     const rs = allRuns.valmeleze;
     const m = (f) => avg(rs.flatMap((r) => [2, 3].map((i) => f(r.seasons[i]))));
     const vis = m((x) => x.st.visitors / x.st.days), rev = m((x) => (x.st.ticket + x.st.food + x.st.rental + x.st.school + x.st.lodging) / x.st.days), cost = m((x) => (x.st.upLift + x.st.upB + x.st.groom + x.st.interest) / x.st.days);
-    console.log(`${ok(vis >= 400 && vis <= 600)} Val Meleze S3-4 visitors/week ~500: ${vis.toFixed(0)}`);
-    console.log(`${ok(rev >= 30e3 && rev <= 48e3)} Val Meleze S3-4 revenue/week ~37k: ${fmt(rev)}`);
+    console.log(`${ok(vis >= 400 && vis <= 650)} Val Meleze S3-4 visitors/week ~500-600: ${vis.toFixed(0)}`);
+    console.log(`${ok(rev >= 34e3 && rev <= 54e3)} Val Meleze S3-4 revenue/week ~45k: ${fmt(rev)}`);
     console.log(`${ok(cost >= 10.5e3 && cost <= 19.5e3)} Val Meleze S3-4 costs/week ~15k: ${fmt(cost)}`);
   }
   for (const id in allRuns) {
@@ -814,7 +816,125 @@ function eventsReport() {
   }
 }
 
-if (EV_MODE) eventsReport();
+// ---------------------------------------------------------------- --pace: dead time for an eager player
+// How long does a player who buys the next plan item as soon as the cash allows (a 2-week reserve) wait with nothing
+// affordable to build? Weekly buys (not every 3 weeks), the tutorial missions' rewards (approximated from the plan:
+// first lift, food, rental, blue, school, chair, visitors, profitable season, ★2) and a loan in season 2 like the
+// scripted player. A "stall" = consecutive weeks where the next unlocked item is out of reach. Waiting for a star
+// (item locked) is reported apart: it has a goal on screen. Real time: one week = TIME.DAY_SECONDS at x1.
+const PACE = flag('pace');
+function paceRun(map, seed, nSeasons) {
+  const rng = mulberry32(seed);
+  simClimate(map);
+  const S = newGame(map, rng);
+  S.evRng = mulberry32((Math.imul(seed, 2654435761) ^ 0x5bd1e995) >>> 0);
+  const plan = PLANS[map.id];
+  const done = new Set(), log = [];
+  const reward = (id) => { if (done.has(id)) return 0; done.add(id); const m = B.MISSIONS.find((x) => x.id === id); const r = Math.round((m ? m.reward : 0) * (map.rewardScale || 1)); S.money += r; return r; };
+  const missions = (vis) => {
+    let r = 0;
+    if (S.lifts.length) r += reward('firstLift') + reward('firstPiste') + (vis > 0 ? reward('firstSkiers') : 0);
+    if ((S.blds.restaurant || 0) + (S.blds.cafe || 0)) r += reward('firstFood');
+    if (S.blds.rental) r += reward('rental');
+    const c = connected(S);
+    if (c[1] > 0) r += reward('bluePiste');
+    if (c[0] > 0 && c[1] > 0 && c[2] > 0) r += reward('threeColors');
+    if (S.blds.school) r += reward('school');
+    if (S.lifts.some((l) => l.type !== 'carpet' && l.type !== 'tbar')) r += reward('chairlift');
+    if (vis >= map.missionVisitors[0]) r += reward('visitors1');
+    if (vis >= map.missionVisitors[1]) r += reward('visitors2');
+    if (S.stars >= 2) r += reward('stars2');
+    if (S.stars >= 3) r += reward('stars3');
+    return r;
+  };
+  const buy = (wk) => {
+    // a real player does not save for the big lift while a cheaper planned item is affordable: look up to 3 open
+    // items ahead and take any that fits (plan order otherwise)
+    const got = [];
+    let seen = 0;
+    for (let i = 0; i < plan.length && seen < 3; i++) {
+      if (S.bought.has(i)) continue;
+      const it = plan[i];
+      if (itemStars(it) > S.stars) continue;
+      seen++;
+      const cost = itemCost(map, it);
+      if (S.money - cost < 2 * dailyFixed(S)) continue;
+      seen--;
+      S.money -= cost; S.bought.add(i); got.push(itemName(it));
+      if (it.k === 'lift') { S.lifts.push({ type: it.type, len: it.len, access: !!it.access }); for (const [d, len] of it.pistes) S.pistes.push({ d, len }); }
+      else if (it.k === 'bld') addBld(S, it.type);
+      else if (it.k === 'land') S.land = (S.land || 0) + it.n;
+      else S.snowLen += it.len;
+    }
+    return got;
+  };
+  const nextOpen = () => { for (let i = 0; i < plan.length; i++) if (!S.bought.has(i) && itemStars(plan[i]) <= S.stars) return plan[i]; return null; };
+  const nextAny = () => { for (let i = 0; i < plan.length; i++) if (!S.bought.has(i)) return plan[i]; return null; };
+  let wk = 0;
+  for (let s = 1; s <= nSeasons; s++) {
+    S.season = s; S.seasonNet = 0; resetSnow(S); S.wx = 'cloudy'; S.k = 1.0; S.price = null;
+    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
+    const got0 = buy(wk);
+    missions(0); got0.push(...buy(wk));
+    if (s === 2 && S.loans.length === 0) {
+      const next = nextOpen();
+      if (next) {
+        const need = itemCost(map, next), room = maxDebt(S) - debt(S);
+        const ok = B.LOANS.AMOUNTS.filter((a) => a <= room && a <= need * 1.1 + 1).pop();
+        if (ok && S.money < need) { const rem = ok * (1 + B.LOANS.FLAT_INTEREST); S.money += ok; S.loans.push({ remaining: rem, daily: rem / B.LOANS.DURATION_DAYS, days: B.LOANS.DURATION_DAYS }); got0.push('loan ' + fmt(ok)); got0.push(...buy(wk)); }
+      }
+    }
+    if (got0.length) log.push({ wk, s, d: 0, got: got0, money: S.money });
+    for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) {
+      S.day = day; wk++;
+      const v0 = st.visitors; simDay(S, plan, st);
+      const vis = st.visitors - v0;
+      const rw = missions(vis);
+      if (day === B.TIME.SEASON_WEEKS && S.seasonNet > 0) reward('profitableSeason');
+      const got = buy(wk);
+      // the next planned item waits for a star: a player with cash adds lifts / km (the stars need km too)
+      if (!got.length && !nextOpen() && nextAny()) { const n0 = S.built.length; if (extraLift(S)) got.push(...S.built.slice(n0)); }
+      const nx = nextOpen(), na = nextAny();
+      log.push({ wk, s, d: day, got, money: S.money, vis, rw, waitFor: !got.length && nx ? itemName(nx) + ' ' + fmt(itemCost(map, nx)) : null, locked: !got.length && !nx && na ? itemName(na) + ' ★' + itemStars(na) : null, stars: S.stars });
+    }
+  }
+  return log;
+}
+function paceReport() {
+  const nS = +opt('seasons', 2), runs = +opt('runs', 5), WEEK_MIN = B.TIME.DAY_SECONDS / 60;
+  console.log(`Peakside pace — eager player (buys weekly, 2-week reserve, mission rewards). 1 week = ${WEEK_MIN} min at x1, ${WEEK_MIN / 4} min at x4.`);
+  for (const map of MAPS) {
+    if (ONLY && map.id !== ONLY) continue;
+    if (!PLANS[map.id]) continue;
+    const stalls = [], firstHour = [], lockedW = [], gaps = [];
+    let sample = null;
+    for (let r = 0; r < runs; r++) {
+      const log = paceRun(map, 1000 + r * 7919, nS);
+      if (!sample) sample = log;
+      let cur = 0, longest = 0, cash1h = 0, lk = 0;
+      for (const e of log) {
+        if (e.waitFor) { cur++; longest = Math.max(longest, cur); if (e.wk * WEEK_MIN <= 60) cash1h++; } else cur = 0;
+        if (e.locked) lk++;
+      }
+      stalls.push(longest); firstHour.push(cash1h); lockedW.push(lk);
+      // longest run of weeks without any purchase, per season (a purchase at week 0 of a season counts)
+      const g = [];
+      for (let ss = 1; ss <= nS; ss++) { let run = 0, mx = 0; for (const e of log) { if (e.s !== ss) continue; if (e.got.length) run = 0; else { run++; mx = Math.max(mx, run); } } g.push(mx); }
+      gaps.push(g);
+    }
+    console.log(`\n=== ${map.id} (start ${fmt(map.startMoney)}) ===`);
+    console.log(`longest stretch with nothing affordable: ${stalls.map((w) => w + ' wk').join(', ')}  (= up to ${Math.max(...stalls) * WEEK_MIN} min at x1, ${Math.max(...stalls) * WEEK_MIN / 4} min at x4)`);
+    console.log(`longest run of weeks without a purchase, per season (S1/S2/...): ${gaps.map((g) => g.join('/')).join(', ')}`);
+    console.log(`weeks waiting for cash within the first hour at x1 (15 weeks): ${firstHour.join(', ')}; weeks waiting for a star: ${lockedW.join(', ')}`);
+    if (VERBOSE || ONLY) for (const e of sample) {
+      const what = e.got.length ? 'BUY ' + e.got.join(', ') : e.waitFor ? '  … waiting for ' + e.waitFor : e.locked ? '  … next is locked: ' + e.locked : '  (plan done)';
+      console.log(`  S${e.s} w${String(e.d).padStart(2)} t=${String(Math.round(e.wk * WEEK_MIN)).padStart(3)}min  cash ${fmt(e.money).padStart(7)}  vis ${String(e.vis ?? '-').padStart(4)}${e.rw ? '  +mission ' + fmt(e.rw) : ''}  ${what}`);
+    }
+  }
+}
+
+if (PACE) paceReport();
+else if (EV_MODE) eventsReport();
 else {
   console.log('Peakside balance simulation — aggregate model, scripted player');
   console.log(`SANDBOX start ${fmt(B.LIFTS ? 5e6 : 0)} (not simulated). ${RUNS} runs/map, ${SEASONS} seasons.`);

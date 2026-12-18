@@ -93,11 +93,13 @@ export const TRAVEL = {
 export const LIFTS = {
   carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
   tbar:     { cost: 12000,  costPerM: 55,  upkeep: 300,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
-  chair2:   { cost: 45000,  costPerM: 130, upkeep: 675,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
-  chair4:   { cost: 150000, costPerM: 260, upkeep: 1650, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  chair6:   { cost: 280000, costPerM: 380, upkeep: 2850, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  gondola:  { cost: 380000, costPerM: 450, upkeep: 3600, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
+  chair2:   { cost: 32000,  costPerM: 95,  upkeep: 675,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
+  chair4:   { cost: 105000, costPerM: 185, upkeep: 1650, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  chair6:   { cost: 200000, costPerM: 270, upkeep: 2850, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  gondola:  { cost: 270000, costPerM: 320, upkeep: 3600, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
 };
+// Chair / gondola prices (-30 % in Dec. 2026): the first chairlift took 10-15 weeks of saving (10-15 min at x4) and a
+// TSD 4 a whole season at Petit Bois; `node tools/balance-sim.mjs --pace` measures the weeks without a purchase.
 // download: skiers may ride it DOWN (top -> bottom) on the way home (valley access, closed valley runs): every
 // cable lift with seats (chairs, gondola), never a surface lift. See QUEUE.DOWN_* and docs/ARCHITECTURE.md.
 // maxLen = 3D length between stations, maxRise = vertical drop between them (m): big faces need lifts in a row.
