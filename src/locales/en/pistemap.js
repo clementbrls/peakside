@@ -9,6 +9,8 @@ export default {
   'pmap.decimal': '.',
   'pmap.file': 'piste-map',
   'pmap.view': 'View',
+  'pmap.hiddenNote': '{n} piste(s) partly hidden by the relief (dashed): try another view ({view}), or Top',
+  'pmap.hiddenLegend': 'Hidden by the relief',
   'pmap.view.auto': 'Auto', 'pmap.view.n': 'N', 'pmap.view.e': 'E', 'pmap.view.s': 'S', 'pmap.view.w': 'W', 'pmap.view.top': 'Above',
   'pmap.viewTip.auto': 'The side the runs are best seen from',
   'pmap.viewTip.n': 'Seen from the north', 'pmap.viewTip.e': 'Seen from the east', 'pmap.viewTip.s': 'Seen from the south', 'pmap.viewTip.w': 'Seen from the west',

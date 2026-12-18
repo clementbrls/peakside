@@ -517,20 +517,31 @@ export async function renderPanoMap(game, opts = {}) {
   // pistes: visible stretches, sampled ~every 2 px
   const lw = clamp((W / 1000) * 3.6, 2.6 * U, 4.4 * U);
   const pisteRuns = [];
+  let hiddenN = 0; // pistes with a good part behind the relief (dashed "seen through", note in the window)
   for (const [n, p] of data.pistes.entries()) {
-    const A = p.P, pts2 = [];
-    let last = null;
+    const A = p.P, pts2 = [], back = [];
+    let last = null, nIn = 0, nHid = 0;
     for (let i = 0; i < A.length; i += 3) {
       const y = E.ex(A[i + 1]);
       const q = proj(A[i], y, A[i + 2]);
       if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 2 && i !== A.length - 3) continue;
-      q[2] = q[2] && seen(A[i], y + 1, A[i + 2]);
+      const front = q[2], vis = front && seen(A[i], y + 1, A[i + 2]);
+      q[2] = vis;
       pts2.push(q); last = q;
+      back.push([q[0], q[1], front && !vis]); // behind a ridge but in the frame
+      if (front) { nIn++; if (!vis) nHid++; }
     }
-    pisteRuns.push({ p, runs: runsOf(pts2) });
+    if (nIn && nHid / nIn > 0.25) hiddenN++;
+    pisteRuns.push({ p, runs: runsOf(pts2), hid: runsOf(back) });
     if (await tick(0.55 + 0.25 * (n / Math.max(1, data.pistes.length)))) return null;
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // hidden stretches first, under everything: pale dashes in the piste colour, as if seen through the mountain
+  ctx.save();
+  ctx.setLineDash([3.2 * U, 3.4 * U]); ctx.globalAlpha = 0.55;
+  for (const q of pisteRuns) for (const r of q.hid) strokePath(ctx, r, PISTE_COLORS[q.p.diff] || PISTE_COLORS[1], lw * 0.6);
+  ctx.restore();
+  data.hiddenN = hiddenN; // footer legend entry + the window's note
   for (const q of pisteRuns) for (const r of q.runs) strokePath(ctx, r, 'rgba(255,255,255,0.96)', lw + 2.4 * U);
   for (let d = 0; d <= 3; d++) for (const q of pisteRuns) if (q.p.diff === d) for (const r of q.runs) strokePath(ctx, r, PISTE_COLORS[d], lw);
 
@@ -664,6 +675,7 @@ export async function renderPanoMap(game, opts = {}) {
   const F = { mx: PAD, my: 0, mw: W - 2 * PAD, mh: Hr };
   drawHeader(ctx, F, data);
   drawFooter(ctx, F, data);
+  delete data.hiddenN; // the data may be reused for the top view (nothing hidden there)
   grain(ctx, W, H);
   // a printed frame
   ctx.lineWidth = 2.2 * U; ctx.strokeStyle = INK;
@@ -671,7 +683,7 @@ export async function renderPanoMap(game, opts = {}) {
   ctx.lineWidth = 0.8 * U;
   ctx.strokeRect(7 * U, 7 * U, W - 14 * U, H - 14 * U);
   progress(1);
-  return { canvas, yaw };
+  return { canvas, yaw, hiddenN };
 }
 
 /** label of a viewpoint for the UI */
