@@ -169,14 +169,10 @@ export const PATROL = {
   // end of the day (skiers.nightReady): at TIME.DAY_END_MIN the night waits until every skier is home or stuck on the
   // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim for the ones still on
   // their way. The stuck ones are collected in turn by one rescue helicopter (src/sim/helicopter.js) and flown to the
-  // valley hospital (they leave the game); each costs HELI_COST and HELI_REPUTATION. The night waits until it has left.
+  // valley hospital (they leave the game); free, no reputation loss (the pressure is in the skiers' thoughts). The night waits until it has left.
   DUSK_MAX_WAIT: 120,
   HELI_FROM_MIN: 17 * 60,   // clock minutes: from then on (and until the night) stuck skiers are picked up at once
   HELI_SCALE: 2.5,          // model size (readable next to the buildings)
-  HELI_COST: 1000,          // € per evacuated casualty (expense category 'heli')
-  HELI_REPUTATION: -0.5,    // per evacuated casualty, at once (the slopes were unsafe)...
-  HELI_REP_REF: 300,        // ...up to this many skiers that day; above, x HELI_REP_REF / skiers (the accident RATE matters:
-                            // a real-size resort with no posts had ~11 evacuations a day, -5.5 at once vs ~+2 a night)
   HELI_SPEED: 90,           // m/s (sim time) cruising
   HELI_CLIMB: 10,           // m/s climbing / descending
   HELI_CRUISE: 70,          // m above the ground while cruising

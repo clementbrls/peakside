@@ -15,6 +15,7 @@ export default {
   'ui.period.lateSeason': 'Fin de saison',
   'ui.weather.sunny': 'Ensoleillé', 'ui.weather.cloudy': 'Nuageux', 'ui.weather.snow': 'Neige', 'ui.weather.storm': 'Tempête',
   'ui.speed.pause': 'Pause', 'ui.speed.x1': 'Vitesse x1', 'ui.speed.x2': 'Vitesse x2', 'ui.speed.x4': 'Vitesse x4',
+  'ui.ff.start': 'Aller à ce soir (simulation accélérée de la fin de journée)', 'ui.ff.stop': 'Arrêter l\'avance rapide',
   'ui.hud.money': 'Trésorerie',
   'ui.hud.moneyBank': 'Trésorerie : cliquez pour ouvrir la banque',
   'ui.hud.visitors': 'Skieurs présents / visiteurs de la semaine',

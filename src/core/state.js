@@ -46,7 +46,7 @@ export function dayLiftStats(state) {
  */
 export function dayPatrolStats(state) {
   const today = state.stats.today;
-  return today.patrol || (today.patrol = { injuries: 0, rescued: 0, respSum: 0, limped: 0, healed: 0, heli: 0, heliCost: 0, byPiste: {}, slowByPiste: {} });
+  return today.patrol || (today.patrol = { injuries: 0, rescued: 0, respSum: 0, limped: 0, healed: 0, heli: 0, byPiste: {}, slowByPiste: {} });
 }
 
 /**
@@ -85,7 +85,7 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
     sandbox: !!sandbox,
     money: sandbox ? SANDBOX.startMoney : map.startMoney,
     time: { season: 1, day: 1, minutes: TIME.DAY_START_MIN, speed: 1, phase: 'day', weeks: true }, // day = week of the season
-    prices: { ticket: PRICES.TICKET_DEFAULT, foodMult: 1, lodgingMult: 1 },
+    prices: { ticket: PRICES.TICKET_DEFAULT, foodMult: 1, lodgingMult: 1, followAdvised: true },   // followAdvised: the ticket follows the advised price (new games)
     reputation: REPUTATION.START,
     stars: 0,
     weather: {
