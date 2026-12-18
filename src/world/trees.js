@@ -1,15 +1,22 @@
-// Instanced low-poly firs: deterministic placement, forest clustering, removal API. Never on rock (terrain.rockAt).
-// The full candidate list is generated once per map (independent of quality) so tree indices are stable
-// across sessions; the quality preset only hides a stable random fraction of them.
+// Instanced low-poly trees (spruce, fir, arolla / mountain pine): placement in src/world/forest.js (forest fields on
+// the natural ground + clumped sampling at the real density of a forest), removal API, snow on the tips by altitude,
+// a light forest floor tint under dense stands, and two levels of detail:
+//  - FAR: every tree as a 4-triangle pyramid (one static InstancedMesh per species, slots ordered by species and by
+//    256 m chunk, instance colour = snow tint); a removed tree gets a zero matrix (slot kept);
+//  - NEAR: the detailed species meshes, refilled from the far buffers (a copy of the chunks around the camera) when
+//    the camera has moved NEAR_MARGIN since the last fill; bounded by NEAR_CAP instances (the radius shrinks).
+// Both vertex shaders test the same distance (instance origin to the camera, uniform uLod = camera xyz, R^2): far
+// collapses its instance when d < R, near when d >= R, so the two levels are exact complements (no double drawing,
+// no gap). Only the near level casts shadows.
+// The full tree list is generated once per map (independent of quality) so tree indices are stable across sessions;
+// the quality preset only hides a stable random fraction of them (rank).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createSimplex, fbm, mulberry32, smoothstep as sm, clamp } from '../core/rng.js';
-import { VILLAGE_FLAT } from './heightgen.js';
-import { getHomes } from '../config/maps.js';
+import { smoothstep as sm, clamp } from '../core/rng.js';
 import { naturalDepthAt, aspectVersion } from '../sim/snow.js';
 import { BUILDINGS, PISTE, LIFT_TREE_CORRIDOR } from '../config/balance.js';
+import { placeForest, KINDS } from './forest.js';
 
-const SPACING = 4.4;       // jittered grid spacing of candidate positions (m)
 const GRID_CELL = 16;      // spatial index cell (m)
 const TREE_RADIUS = 1.5;   // collision margin used by removal tests
 // Bump whenever the placement rules change: tree indices then mean other trees, so a save made with another
@@ -18,44 +25,84 @@ const TREE_RADIUS = 1.5;   // collision margin used by removal tests
 // 3: dense forest cores low on the mountain (extra candidates inside the forest masses).
 // 4: real-terrain maps: forest by REAL altitude (map.treeAlt), denser, cores in most of the low forest.
 // 5: real-terrain maps on a finer mesh (map.meshDetail).
-const TREE_GEN = 5;
-const DENSE_SPACING = 5;   // target spacing (m) of the firs inside a low forest core
-const DENSE_EXTRA = 6;     // max extra candidates per grid cell in a core (big maps have a coarse grid)
-const DENSE_FILL = 0.85;   // acceptance of an extra candidate (x forest density x core strength)
-// instance budget (high quality): past it a random share of the firs is not drawn (the forest floor tint still counts
-// them all, so a thinned forest keeps its dark mass); low / medium quality draw their usual share of the budget
-const MAX_DRAWN = 50000;
+// 6: src/world/forest.js: forest fields on the natural ground (terrain edits no longer shift indices), landform-driven
+//    forest on the real maps (gentle ground cleared, avalanche paths, aspect-dependent ecotone), clumped sampling at a
+//    budget-driven spacing, 4 species.
+// 7: real density (closed canopy at map.treeSpacing, no instance budget: far / near levels of detail), 3 species
+//    (no bare larch), rotation / quality rank hashed from the index.
+const TREE_GEN = 7;
+// hard cap on the tree count of a map: past it src/world/forest.js widens the spacing (thins the whole map)
+const TREE_CAP = 400000;
+const CHUNK = 256;         // near-level chunks (m): the near meshes are refilled chunk by chunk
+const NEAR_R = 1200;       // near-level radius (m, 3D distance to the camera), shrunk to keep NEAR_CAP
+const NEAR_MARGIN = 64;    // refill when the camera has moved that far since the last fill
+const NEAR_CAP = { high: 60000, medium: 40000, low: 24000 };
+const MASK_CELL = 10;      // forest floor mask: density grid spacing target (m), upsampled to the terrain vertices
 
 const COL = {
-  trunk: new THREE.Color('#7a5a48'),
-  darkLow: new THREE.Color('#3f6e5a'),
-  darkTip: new THREE.Color('#6c9a82'),
-  lightLow: new THREE.Color('#5b8c6e'),
-  lightTip: new THREE.Color('#8fb89a'),
+  trunk: new THREE.Color('#6e5444'),
   snow: new THREE.Color('#eef3f9'),
+  // Norway spruce: the dark mass of the Alpine forest
+  spruceLow: new THREE.Color('#2f5a4a'), spruceTip: new THREE.Color('#5f8a74'),
+  // silver fir / young spruce: a little lighter
+  firLow: new THREE.Color('#44735c'), firTip: new THREE.Color('#7ea58b'),
+  // arolla / mountain pine: deep, slightly blue green, blunt columnar crown
+  pineLow: new THREE.Color('#2d4f4a'), pineTip: new THREE.Color('#557868'),
 };
 
-/** build a merged fir geometry with baked vertex colors */
-function buildFir({ height, radius, low, tip, tiers }) {
+/**
+ * Tree kinds of src/world/forest.js (SPRUCE, FIR, PINE): near model and far silhouette (sizes x the per-tree scale,
+ * ~0.6-1.6). The far pyramid covers the near crown: base at the lowest tier, apex at the top.
+ */
+const KIND_DEFS = [
+  { height: 10, radius: 2.45, low: COL.spruceLow, tip: COL.spruceTip, tiers: 3 },
+  { height: 7, radius: 2.15, low: COL.firLow, tip: COL.firTip, tiers: 2 },
+  { height: 7.5, radius: 2.1, low: COL.pineLow, tip: COL.pineTip, tiers: 3, taper: 0.3, snowTip: 0.4 },
+];
+
+/** build a merged fir geometry with baked vertex colors (stacked open cones on a trunk) */
+function buildFir({ height, radius, low, tip, tiers, sides = 6, snowTip = 0.55, snowTiers = 0.25, taper = 0.55 }) {
   const parts = [];
   const trunkH = height * 0.2;
-  const trunk = new THREE.CylinderGeometry(radius * 0.09, radius * 0.13, trunkH, 5, 1);
-  trunk.translate(0, trunkH / 2, 0);
-  paint(trunk, COL.trunk, COL.trunk, 0, trunkH);
-  parts.push(trunk);
+  parts.push(trunkGeo(radius * 0.09, radius * 0.13, trunkH));
   const foliageH = height - trunkH * 0.6;
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
-    const r = radius * (1 - t * 0.55);
+    const r = radius * (1 - t * taper);
     const h = (foliageH / tiers) * 1.55;
     const y0 = trunkH * 0.6 + foliageH * t * 0.82;
-    const cone = new THREE.ConeGeometry(r, h, 6, 1, true);
+    const cone = new THREE.ConeGeometry(r, h, sides, 1, true);
     cone.translate(0, y0 + h / 2, 0);
     // vertex gradient: dark base -> lighter tip; the topmost tier gets a snowy tip
-    const tipCol = i === tiers - 1 ? tip.clone().lerp(COL.snow, 0.55) : tip.clone().lerp(COL.snow, 0.25);
+    const tipCol = tip.clone().lerp(COL.snow, i === tiers - 1 ? snowTip : snowTiers);
     paint(cone, low, tipCol, y0, y0 + h);
     parts.push(cone);
   }
+  return merge(parts);
+}
+
+/** far silhouette: one open 4-sided pyramid (4 triangles), the crown's outline and colours, no trunk */
+function buildFar({ height, radius, low, tip, tiers, snowTip = 0.55, taper = 0.55 }) {
+  const trunkH = height * 0.2, foliageH = height - trunkH * 0.6;
+  const y0 = trunkH * 0.3; // a little lower than the crown: no gap under it on a slope
+  const top = trunkH * 0.6 + foliageH * ((tiers - 1) / tiers) * 0.82 + (foliageH / tiers) * 1.55;
+  // the tiers overlap: the outline is a little narrower than the lowest tier; blunt crowns (pine) wider at the top
+  const r = radius * (0.92 + 0.1 * (0.55 - taper));
+  const geo = new THREE.ConeGeometry(r, top - y0, 4, 1, true);
+  geo.translate(0, y0 + (top - y0) / 2, 0);
+  paint(geo, low.clone().lerp(tip, 0.15), tip.clone().lerp(COL.snow, snowTip * 0.8), y0, top);
+  return merge([geo]);
+}
+
+function trunkGeo(rTop, rBottom, h) {
+  // open 4-sided trunk (8 triangles): its ends are in the ground and in the crown
+  const trunk = new THREE.CylinderGeometry(rTop, rBottom, h, 4, 1, true);
+  trunk.translate(0, h / 2, 0);
+  paint(trunk, COL.trunk, COL.trunk, 0, h);
+  return trunk;
+}
+
+function merge(parts) {
   const geo = mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g), false);
   parts.forEach((g) => g.dispose());
   return geo;
@@ -75,26 +122,46 @@ function paint(geo, c0, c1, y0, y1) {
   if (geo.attributes.uv) geo.deleteAttribute('uv');
 }
 
+/**
+ * Level-of-detail test injected in a material's vertex shader (also the near level's shadow depth material): the
+ * SAME expression on both levels, `near` keeps the instances closer than R, the far level the others.
+ */
+function lodShader(mat, near, uLod) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLod = uLod;
+    sh.vertexShader = 'uniform vec4 uLod;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+	{ vec3 lodD = instanceMatrix[3].xyz - uLod.xyz; float lodIn = step(dot(lodD, lodD), uLod.w); transformed *= ${near ? 'lodIn' : '1.0 - lodIn'}; }
+#endif`);
+  };
+  mat.customProgramCacheKey = () => (near ? 'trees-lod-near' : 'trees-lod-far');
+  return mat;
+}
+
 export class Trees {
   constructor(game) {
     this.game = game;
     this.map = game.map;
-    this.count = 0; // total candidates (stable ids)
-    this.meshes = [];
+    this.count = 0; // total trees (stable ids)
+    this.meshes = [];   // near level, one per kind
+    this.far = [];      // far level, one per kind
     this.group = new THREE.Group();
     this.group.name = 'trees';
     this._removed = null;
     this._stamp = null;
     this._stampId = 0;
+    this._uLod = { value: new THREE.Vector4(0, 1e9, 0, 0) };
+    this._near = { x: 0, y: 1e9, z: 0, r: 0, dirty: true, n: 0, ms: 0 };
   }
 
   init() {
     this._generate();
+    if (this.game.terrain) this.game.terrain.naturalHeights = null; // only the placement needed the unedited ground
     this._buildMeshes();
     this._applyState();
     this.game.scene.add(this.group);
     // snow by altitude: firs lose their snowy tips below the snowline (instance colour, recomputed on snow changes)
-    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this._refresh(); });
+    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this._refreshColors(); });
     const st = this.game.state;
     if ((st.treeGen | 0) !== TREE_GEN) {
       const net = (st.pistes?.length || 0) + (st.lifts?.length || 0) + (st.removedTrees?.length || 0);
@@ -109,6 +176,10 @@ export class Trees {
     const g = this.game, st = g.state;
     st.removedTrees.length = 0;
     this._removed.fill(0);
+    this._writeMatrices();
+    this._countStanding();
+    this._maskSplatAll();
+    this._batch = true; // one mask / colour pass at the end
     for (const p of st.pistes || []) {
       const rt = g.pistes?.getRuntime?.(p.id);
       if (rt && rt.n >= 2 && g.pistes._treePts) this.removeInPolyline(g.pistes._treePts(rt.polyline, rt.n), (p.width || PISTE.WIDTH_DEFAULT) / 2);
@@ -118,13 +189,15 @@ export class Trees {
       const def = BUILDINGS[b.type];
       if (def) this.removeInRect(b.x, b.z, def.w + 4, def.d + 4, b.rot || 0);
     }
+    this._batch = false;
     st.treeGen = TREE_GEN;
-    this._refresh();
+    this._uploadFar();
     this._forestMask();
   }
 
   rebuildFromState() {
     this._removed.fill(0);
+    this._writeMatrices();
     this._applyState();
   }
 
@@ -132,120 +205,26 @@ export class Trees {
     this._offSnow?.();
     this._offLoad?.();
     this.group.removeFromParent();
-    for (const m of this.meshes) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
+    for (const m of [...this.meshes, ...this.far]) {
+      m.geometry.dispose(); m.material.dispose(); m.customDepthMaterial?.dispose(); m.dispose?.();
+    }
     this.meshes.length = 0;
+    this.far.length = 0;
   }
 
   // ------------------------------------------------------------------ generation
   _generate() {
     const { game, map } = this;
     const terrain = game.terrain;
-    const noise = createSimplex(map.seed + 777);
-    const rnd = mulberry32(map.seed * 31 + 5);
-    const size = map.size;
-    const maxH = Math.max(1, terrain.maxHeight);
-    let minH = Infinity;
-    for (const v of terrain.heights) if (v < minH) minH = v;
-    if (!(minH < maxH)) minH = 0;
-    // treeline (fraction of the relief): firs are densest in the valley / at the foot of the runs, thin out on the
-    // way up and stop well below the summits (open alpine pastures + rock up there)
-    const treeline = map.treeline ?? 0.58;
-    const spacing = map.treeSpacing ?? SPACING; // bigger maps use a coarser grid (instance budget)
-    const cover = map.forestCover ?? 0; // raises the forest-mass threshold: fewer, still dense forests
-    const TA = map.treeAlt || null;     // real-terrain maps: forest limits in game y (src/world/procgen.js)
-    const coreShare = map.forestCores ?? 0.5; // share of the low forest that gets a dense core
-    // forest-mass noise: frequency of the masses, weight of the small clearings (real maps: km-wide masses)
-    const FN = { f: 0.0045, w: 0.4, ...(map.forestNoise || {}) };
-    const xs = [], zs = [], ys = [], scl = [], rot = [], variant = [], rank = [];
-    const homes = getHomes(map); // every base area gets a tree-free village and open meadows around it
-    const out = { d: 0, a: 0, h: 0 };
-    /** forest density 0..1 at (x, z) into `out` (d = 0: no tree there); out.a = relative altitude, out.h = height */
-    const dens = (x, z) => {
-      out.d = 0;
-      const edge = Math.min(x, z, size - x, size - z);
-      if (edge < 9) return out;
-      let dh = Infinity;
-      for (const hm of homes) dh = Math.min(dh, Math.hypot(x - hm.x, z - hm.z));
-      if (dh < VILLAGE_FLAT + 14) return out;
-      const h = terrain.heightAt(x, z);
-      const slope = terrain.slopeAt(x, z);
-      if (slope > 0.85) return out;
-      if (terrain.rockAt && terrain.rockAt(x, z) > 0.2) return out; // never on rock bands / cliffs
-      if (terrain.onRoad && terrain.onRoad(x, z, true)) return out; // road corridor (procedural map) is cleared
-      if (terrain.glacierAt && terrain.glacierAt(x, z) > 0.15) return out; // nor on glaciers
-      // forest masses (large scale) broken by clearings; partial density at the edges makes glades
-      const f = fbm(noise, x * FN.f, z * FN.f, 3) + FN.w * fbm(noise, x * 0.02 + 20, z * 0.02, 2);
-      const a = (h - minH) / (maxH - minH); // 0 = valley floor, 1 = highest summit
-      // near-continuous forest low down, few clearings: the lower third of the relief, or (real-terrain maps) up to
-      // ~400 m under the real tree limit
-      const low = TA ? 1 - sm(TA.dense, TA.full, h) : 1 - sm(0.12, 0.45, a);
-      const thr = cover - 0.2 * low;
-      let d = sm(-0.08 + thr, 0.28 + thr, f);
-      // thins out above ~1/3 of the relief, none above the treeline (real maps: open forest up to the real tree limit,
-      // scattered firs ~100 m above, out.a = 0 below the dense limit for the forest cores)
-      if (TA) d *= 1 - 0.85 * sm(TA.full, TA.top - (TA.top - TA.full) * 0.25, h) - 0.15 * sm(TA.full, TA.top, h);
-      else d *= 1 - sm(treeline - 0.3, treeline, a);
-      if (d > 0) {
-        // crests and secondary summits stay bare too: height above the mean of the surroundings (~90 m away)
-        const R = 90;
-        const m = (terrain.heightAt(x + R, z) + terrain.heightAt(x - R, z) + terrain.heightAt(x, z + R) + terrain.heightAt(x, z - R)) / 4;
-        d *= 1 - sm(6, 30, h - m);
-      }
-      d *= sm(9, 30, edge);
-      d *= 1 - sm(0.5, 0.85, slope) * 0.9;
-      d *= sm(VILLAGE_FLAT + 14, VILLAGE_FLAT + 100, dh); // open meadows around the village
-      out.d = d; out.a = TA ? sm(TA.dense, TA.full, h) * 0.5 : a; out.h = h;
-      return out;
-    };
-    const push = (x, z, h, sR, vR, rR, qR) => {
-      xs.push(x); zs.push(z); ys.push(h);
-      scl.push((0.8 + sR * 0.65) * (map.treeScale ?? 1));
-      rot.push(rR * Math.PI * 2);
-      variant.push(vR < 0.55 ? 0 : 1);
-      rank.push(qR);
-    };
-    // Dense forest cores (TREE_GEN 3): deep inside the low forest masses the candidate grid alone is too sparse to
-    // read as a forest, so up to DENSE_EXTRA more candidates per cell are tried there (own random stream, so the
-    // main grid's sequence is unchanged), aiming at a fir every ~DENSE_SPACING m.
-    const rnd2 = mulberry32(map.seed * 97 + 11);
-    const extraN = Math.max(0, Math.min(DENSE_EXTRA, Math.round((spacing / DENSE_SPACING) ** 2) - 1));
-    const steps = Math.floor(size / spacing);
-    for (let j = 1; j < steps; j++) {
-      for (let i = 1; i < steps; i++) {
-        // always consume the same random numbers so the sequence stays stable
-        const jx = rnd(), jz = rnd(), pRand = rnd(), sRand = rnd(), vRand = rnd(), rRand = rnd(), qRand = rnd();
-        const x = (i + jx - 0.5) * spacing;
-        const z = (j + jz - 0.5) * spacing;
-        const c = dens(x, z);
-        const d0 = c.d, a0 = c.a;
-        if (pRand < d0 * map.treeDensity * 2.1) push(x, z, c.h, sRand, vRand, rRand, qRand);
-        // forest core: the cell is (nearly) full forest and low on the mountain
-        if (!extraN || d0 < 0.7) continue;
-        // only some forests become this dense: a broad noise picks the zones (about half of the low forest)
-        const zone = fbm(noise, x * 0.0022 + 57, z * 0.0022 - 31, 2);
-        const zc = 0.08 - 0.5 * (coreShare - 0.5); // zone noise threshold: 0.5 = about half of the low forest
-        const core = sm(0.7, 0.95, d0) * (1 - sm(0.25, 0.42, a0)) * sm(zc - 0.1, zc + 0.1, zone);
-        if (core <= 0) continue;
-        for (let k = 0; k < extraN; k++) {
-          const x2 = (i - 0.5 + rnd2()) * spacing, z2 = (j - 0.5 + rnd2()) * spacing;
-          const p2 = rnd2(), s2 = rnd2(), v2 = rnd2(), r2 = rnd2(), q2 = rnd2();
-          const c2 = dens(x2, z2);
-          if (p2 < c2.d * core * DENSE_FILL) push(x2, z2, c2.h, s2 * 0.85, v2, r2, q2);
-        }
-      }
-    }
-    this.count = xs.length;
-    this.x = Float32Array.from(xs);
-    this.z = Float32Array.from(zs);
-    this.y = Float32Array.from(ys);
+    const f = placeForest(terrain, map, TREE_CAP);
+    this.count = f.count;
+    this.x = f.x; this.z = f.z; this.y = f.y;
+    this.scale = f.scale; this.rot = f.rot; this.variant = f.variant; this.rank = f.rank;
+    this._fullDensity = f.fullDensity; // trees per m2 in a full forest (forest floor mask)
+    this.spacing = f.spacing; this._fill = f.fill;
     // altitude the snow "sees" at each tree: + on north faces, - on south faces (src/sim/snow.js aspectShift)
     this.snowY = new Float32Array(this.count);
     this._snowAlt(terrain);
-    this.scale = Float32Array.from(scl);
-    this.rot = Float32Array.from(rot);
-    this.variant = Uint8Array.from(variant);
-    this.rank = Float32Array.from(rank);
-    this._budget = Math.min(1, MAX_DRAWN / Math.max(1, this.count));
     this._removed = new Uint8Array(this.count);
     this._stamp = new Uint32Array(this.count);
     this._buildGrid();
@@ -268,76 +247,294 @@ export class Trees {
     for (let i = 0; i < this.count; i++) this.gridItems[fill[cellOf[i]]++] = i;
   }
 
-  _buildMeshes() {
-    const q = this.game.quality;
-    const geos = [
-      buildFir({ height: 9, radius: 2.6, low: COL.darkLow, tip: COL.darkTip, tiers: 3 }),
-      buildFir({ height: 6.4, radius: 2.2, low: COL.lightLow, tip: COL.lightTip, tiers: 2 }),
-    ];
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    for (let v = 0; v < 2; v++) {
-      let cap = 0;
-      for (let i = 0; i < this.count; i++) if (this.variant[i] === v) cap++;
-      const m = new THREE.InstancedMesh(geos[v], v === 0 ? mat : mat.clone(), Math.max(1, cap));
-      m.count = 0;
-      m.frustumCulled = false;
-      m.castShadow = q.shadows > 0;
-      m.receiveShadow = false;
-      m.name = `firs-${v}`;
-      this.meshes.push(m);
-      this.group.add(m);
+  /**
+   * Instance slots: the trees shown at this quality, per kind, ordered by chunk (so a chunk's trees are one
+   * contiguous range of the far buffers: the near refill copies ranges). slot[i] = slot in far[variant[i]], or -1.
+   */
+  _buildSlots() {
+    const nc = Math.ceil(this.map.size / CHUNK), NC = nc * nc;
+    this.nc = nc;
+    const dens = this.game.quality?.treeDensity ?? 1;
+    const start = new Int32Array(KINDS * (NC + 1));
+    const cid = new Int32Array(this.count);
+    const ymin = new Float32Array(NC).fill(Infinity), ymax = new Float32Array(NC).fill(-Infinity);
+    let shown = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (!(this.rank[i] < dens)) { cid[i] = -1; continue; }
+      const c = clamp(Math.floor(this.z[i] / CHUNK), 0, nc - 1) * nc + clamp(Math.floor(this.x[i] / CHUNK), 0, nc - 1);
+      cid[i] = c;
+      start[this.variant[i] * (NC + 1) + c + 1]++;
+      const y = this.y[i] - 0.15; // the instance origin (the shader's distance test)
+      if (y < ymin[c]) ymin[c] = y;
+      if (y > ymax[c]) ymax[c] = y;
+      shown++;
     }
+    const kindN = new Int32Array(KINDS);
+    for (let v = 0; v < KINDS; v++) {
+      const o = v * (NC + 1);
+      for (let c = 0; c < NC; c++) start[o + c + 1] += start[o + c];
+      kindN[v] = start[o + NC];
+    }
+    const slot = new Int32Array(this.count), next = start.slice();
+    for (let i = 0; i < this.count; i++) slot[i] = cid[i] < 0 ? -1 : next[this.variant[i] * (NC + 1) + cid[i]]++;
+    this.slot = slot; this.chunkStart = start; this.chunkYmin = ymin; this.chunkYmax = ymax; this.kindN = kindN;
+    this.shown = shown;
+  }
+
+  _buildMeshes() {
+    const q = this.game.quality || {};
+    this._buildSlots();
+    const shadows = q.shadows > 0;
+    const quality = q.treeDensity >= 1 ? 'high' : q.treeDensity >= 0.8 ? 'medium' : 'low';
+    this._nearCap = NEAR_CAP[quality];
+    const NC = this.nc * this.nc;
+    let nearCap = 0; // the near meshes never hold more than the densest chunks within NEAR_CAP: size them on it
+    for (let v = 0; v < KINDS; v++) {
+      const o = v * (NC + 1);
+      let best = 0;
+      for (let c = 0; c < NC; c++) best = Math.max(best, this.chunkStart[o + c + 1] - this.chunkStart[o + c]);
+      nearCap = Math.max(nearCap, best);
+    }
+    const farMat = lodShader(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), false, this._uLod);
+    const nearMat = lodShader(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), true, this._uLod);
+    const depthMat = lodShader(new THREE.MeshDepthMaterial(), true, this._uLod);
+    for (let v = 0; v < KINDS; v++) {
+      const def = KIND_DEFS[v], n = this.kindN[v];
+      // buffers set directly (the constructor would write an identity matrix per instance)
+      const far = new THREE.InstancedMesh(buildFar(def), farMat, 1);
+      far.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 16), 16);
+      far.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 3), 3);
+      far.count = n;
+      far.frustumCulled = false;
+      far.castShadow = false;
+      far.receiveShadow = false;
+      far.name = `trees-far-${v}`;
+      this.far.push(far);
+      this.group.add(far);
+      // near capacity: the near cap, or every shown tree of the kind if fewer
+      const cap = Math.max(1, Math.min(n, this._nearCap + nearCap));
+      const near = new THREE.InstancedMesh(buildFir(def), nearMat, 1);
+      near.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage);
+      near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      near.count = 0;
+      near.frustumCulled = false;
+      near.castShadow = shadows;
+      if (shadows) near.customDepthMaterial = depthMat;
+      near.receiveShadow = false;
+      near.name = `trees-${v}`;
+      this.meshes.push(near);
+      this.group.add(near);
+    }
+    this._writeMatrices();
+  }
+
+  /** far instance matrices of every shown tree (T x Ry x S), a zero matrix for the removed ones */
+  _writeMatrices() {
+    if (!this.far.length) return;
+    const arrs = this.far.map((m) => m.instanceMatrix.array);
+    for (let i = 0; i < this.count; i++) {
+      const s = this.slot[i];
+      if (s < 0) continue;
+      const a = arrs[this.variant[i]], o = s * 16;
+      if (this._removed[i]) { a.fill(0, o, o + 16); continue; }
+      const k = this.scale[i], ky = k * (0.9 + (0.2 * ((i * 7919) % 13)) / 13), r = this.rot[i];
+      const c = Math.cos(r), sn = Math.sin(r);
+      a[o] = c * k; a[o + 1] = 0; a[o + 2] = -sn * k; a[o + 3] = 0;
+      a[o + 4] = 0; a[o + 5] = ky; a[o + 6] = 0; a[o + 7] = 0;
+      a[o + 8] = sn * k; a[o + 9] = 0; a[o + 10] = c * k; a[o + 11] = 0;
+      a[o + 12] = this.x[i]; a[o + 13] = this.y[i] - 0.15; a[o + 14] = this.z[i]; a[o + 15] = 1;
+    }
+    this._uploadFar();
+  }
+
+  _uploadFar() {
+    for (const m of this.far) {
+      m.instanceMatrix.clearUpdateRanges();
+      m.instanceMatrix.needsUpdate = true;
+    }
+    this._near.dirty = true;
   }
 
   // ------------------------------------------------------------------ state / instances
   _applyState() {
-    for (const idx of this.game.state.removedTrees) if (idx >= 0 && idx < this.count) this._removed[idx] = 1;
-    this._refresh();
+    const st = this.game.state;
+    for (const idx of st.removedTrees) if (idx >= 0 && idx < this.count && !this._removed[idx]) {
+      this._removed[idx] = 1;
+      const s = this.slot ? this.slot[idx] : -1;
+      if (s >= 0) this.far[this.variant[idx]].instanceMatrix.array.fill(0, s * 16, s * 16 + 16);
+    }
+    if (this.far.length) this._uploadFar();
+    this._countStanding();
+    this._refreshColors();
+    this._maskSplatAll();
     this._forestMask();
   }
 
+  _countStanding() {
+    let n = 0;
+    if (this.slot) for (let i = 0; i < this.count; i++) if (this.slot[i] >= 0 && !this._removed[i]) n++;
+    this.visibleCount = n;
+  }
+
   /**
-   * Forest mask 0..1 per terrain vertex (terrain.forest: darker forest floor under the firs, src/world/terrain.js):
-   * standing firs (all of them, whatever the quality setting) splatted on the vertex grid, blurred twice. Recoloured
-   * in [x0, x1] x [z0, z1] (default: everywhere).
+   * per-frame: level-of-detail uniform (camera position, R^2) and the near refill when the camera has moved
+   * NEAR_MARGIN since the last one (or trees changed)
+   */
+  update() {
+    const cam = this.game.camera;
+    if (!cam || !this.far.length) return;
+    const p = cam.position, N = this._near;
+    const dx = p.x - N.x, dy = p.y - N.y, dz = p.z - N.z;
+    if (N.dirty || dx * dx + dy * dy + dz * dz > NEAR_MARGIN * NEAR_MARGIN) this._refillNear(p.x, p.y, p.z);
+    this._uLod.value.set(p.x, p.y, p.z, N.r * N.r);
+  }
+
+  /** copy the chunks around (px, py, pz) from the far buffers into the near meshes; sets the near radius */
+  _refillNear(px, py, pz) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const N = this._near, nc = this.nc, NC = nc * nc, st = this.chunkStart;
+    N.x = px; N.y = py; N.z = pz; N.dirty = false;
+    // chunks that may hold a tree within NEAR_R of the camera (+ the margin), nearest first
+    const lim = NEAR_R + NEAR_MARGIN, cand = this._cand || (this._cand = []);
+    cand.length = 0;
+    for (let c = 0; c < NC; c++) {
+      if (!(this.chunkYmax[c] >= this.chunkYmin[c])) continue; // empty
+      const cx = (c % nc) * CHUNK, cz = Math.floor(c / nc) * CHUNK;
+      const ex = px < cx ? cx - px : px > cx + CHUNK ? px - cx - CHUNK : 0;
+      const ez = pz < cz ? cz - pz : pz > cz + CHUNK ? pz - cz - CHUNK : 0;
+      const ey = py < this.chunkYmin[c] ? this.chunkYmin[c] - py : py > this.chunkYmax[c] ? py - this.chunkYmax[c] : 0;
+      const d = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (d < lim) cand.push(d, c);
+    }
+    const order = [];
+    for (let k = 0; k < cand.length; k += 2) order.push(k);
+    order.sort((a, b) => cand[a] - cand[b]);
+    // take the nearest chunks while the total stays under the cap; the radius then stops before the first one left
+    let total = 0, r = NEAR_R;
+    const take = [];
+    for (const k of order) {
+      const c = cand[k + 1];
+      let n = 0;
+      for (let v = 0; v < KINDS; v++) n += st[v * (NC + 1) + c + 1] - st[v * (NC + 1) + c];
+      if (total + n > this._nearCap) { r = Math.min(r, cand[k] - NEAR_MARGIN); break; }
+      total += n;
+      take.push(c);
+    }
+    N.r = Math.max(0, r);
+    let drawn = 0;
+    for (let v = 0; v < KINDS; v++) {
+      const far = this.far[v], near = this.meshes[v], o = v * (NC + 1);
+      const fm = far.instanceMatrix.array, fc = far.instanceColor.array;
+      const nm = near.instanceMatrix.array, ncol = near.instanceColor.array, cap = near.instanceMatrix.count;
+      let n = 0;
+      for (const c of take) {
+        const a = st[o + c], b = Math.min(st[o + c + 1], a + cap - n);
+        if (b <= a) continue;
+        nm.set(fm.subarray(a * 16, b * 16), n * 16);
+        ncol.set(fc.subarray(a * 3, b * 3), n * 3);
+        n += b - a;
+      }
+      near.count = n;
+      near.instanceMatrix.clearUpdateRanges(); near.instanceMatrix.addUpdateRange(0, n * 16); near.instanceMatrix.needsUpdate = true;
+      near.instanceColor.clearUpdateRanges(); near.instanceColor.addUpdateRange(0, n * 3); near.instanceColor.needsUpdate = true;
+      drawn += n;
+    }
+    N.n = drawn;
+    N.ms = t0 ? performance.now() - t0 : 0;
+  }
+
+  /** level-of-detail numbers (dev / reports): trees, far instances, near instances and radius, triangles submitted */
+  lodStats() {
+    let farTris = 0, nearTris = 0, far = 0, near = 0;
+    for (let v = 0; v < KINDS; v++) {
+      const f = this.far[v], m = this.meshes[v];
+      if (!f) continue;
+      far += f.count; near += m.count;
+      farTris += f.count * (f.geometry.attributes.position.count / 3);
+      nearTris += m.count * (m.geometry.attributes.position.count / 3);
+    }
+    return { trees: this.count, shown: this.shown, standing: this.visibleCount, far, near, nearR: this._near.r, farTris, nearTris, refillMs: this._near.ms };
+  }
+
+  // ------------------------------------------------------------------ forest floor mask
+  /** splat grid of the standing trees (bilinear, ~MASK_CELL), kept between removals */
+  _maskSplatAll() {
+    const ter = this.game.terrain;
+    if (!ter || !ter.heights) return;
+    const kc = Math.max(1, Math.round(MASK_CELL / ter.cell)), cc = ter.cell * kc, cn = Math.ceil(ter.n / kc), CV = cn + 1;
+    this._mk = { kc, cc, cn, CV, inv: 1 / cc };
+    this._ma = new Float32Array(CV * CV);
+    this._mb = new Float32Array(CV * CV);
+    this._mc = new Float32Array(CV * CV);
+    for (let i = 0; i < this.count; i++) if (!this._removed[i]) this._maskSplat(i, 1);
+  }
+
+  _maskSplat(i, w) {
+    const K = this._mk, a = this._ma;
+    if (!K) return;
+    let fx = this.x[i] * K.inv, fz = this.z[i] * K.inv;
+    const ix = fx | 0, iz = fz | 0;
+    if (ix < 0 || iz < 0 || ix >= K.cn || iz >= K.cn) return;
+    fx -= ix; fz -= iz;
+    const j = iz * K.CV + ix;
+    a[j] += w * (1 - fx) * (1 - fz); a[j + 1] += w * fx * (1 - fz); a[j + K.CV] += w * (1 - fx) * fz; a[j + K.CV + 1] += w * fx * fz;
+  }
+
+  /**
+   * Forest mask 0..1 per terrain vertex (terrain.forest: a light, smooth tint of the snow under DENSE stands only,
+   * src/world/terrain.js): the splat grid blurred twice (~30 m), as a share of a full forest's density, upsampled to
+   * the vertices. Recomputed in [x0, z0, x1, z1] (default: everywhere).
    */
   _forestMask(rect = null) {
     const ter = this.game.terrain;
-    if (!ter || !ter.heights) return;
-    const V = ter.V, n = ter.n, cell = ter.cell, inv = 1 / cell;
-    let a = new Float32Array(V * V);
-    for (let i = 0; i < this.count; i++) {
-      if (this._removed[i]) continue;
-      const ix = Math.round(this.x[i] * inv), iz = Math.round(this.z[i] * inv);
-      if (ix >= 0 && iz >= 0 && ix <= n && iz <= n) a[iz * V + ix] += 1;
-    }
-    // trees per (16 m) cell -> scale-independent density: firs per 100 m2
-    const per = 100 / (cell * cell);
-    for (let pass = 0; pass < 2; pass++) {
-      const b = new Float32Array(V * V);
-      for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
+    if (!ter || !ter.heights || !this._mk) return;
+    const V = ter.V, n = ter.n, cell = ter.cell, { kc, cc, cn, CV } = this._mk;
+    // node range to blur (+2 nodes: the two 3x3 passes), clamped
+    const nr = (v, d) => clamp(Math.floor(v / cc) + d, 0, cn);
+    const bx0 = rect ? nr(rect[0], -3) : 0, bx1 = rect ? nr(rect[2], 3) : cn, bz0 = rect ? nr(rect[1], -3) : 0, bz1 = rect ? nr(rect[3], 3) : cn;
+    const blur = (src, dst, x0, x1, z0, z1) => {
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
         let s = 0, c = 0;
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
           const xx = x + dx, zz = z + dz;
-          if (xx < 0 || zz < 0 || xx > n || zz > n) continue;
-          s += a[zz * V + xx] * (dx || dz ? (dx && dz ? 0.5 : 0.75) : 1); c += dx || dz ? (dx && dz ? 0.5 : 0.75) : 1;
+          if (xx < 0 || zz < 0 || xx > cn || zz > cn) continue;
+          const w = dx || dz ? (dx && dz ? 0.5 : 0.75) : 1;
+          s += src[zz * CV + xx] * w; c += w;
         }
-        b[z * V + x] = s / c;
+        dst[z * CV + x] = s / c;
       }
-      a = b;
+    };
+    blur(this._ma, this._mb, Math.max(0, bx0 - 1), Math.min(cn, bx1 + 1), Math.max(0, bz0 - 1), Math.min(cn, bz1 + 1));
+    blur(this._mb, this._mc, bx0, bx1, bz0, bz1);
+    const a = this._mc;
+    // trees per node -> share of a full forest: only near-closed stands tint the ground
+    const full = (this._fullDensity || 1 / 64) * cc * cc * (this.game.quality?.treeDensity ?? 1);
+    let F = ter.forest;
+    if (!F || F.length !== V * V) F = ter.forest = new Float32Array(V * V);
+    const ix0 = rect ? Math.max(0, Math.floor(rect[0] / cell)) : 0, ix1 = rect ? Math.min(n, Math.ceil(rect[2] / cell)) : n;
+    const iz0 = rect ? Math.max(0, Math.floor(rect[1] / cell)) : 0, iz1 = rect ? Math.min(n, Math.ceil(rect[3] / cell)) : n;
+    const ik = 1 / kc, invFull = 1 / full;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      let fz = iz * ik;
+      const cz = Math.min(cn - 1, fz | 0);
+      fz -= cz;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        let fx = ix * ik;
+        const cx = Math.min(cn - 1, fx | 0);
+        fx -= cx;
+        const j = cz * CV + cx;
+        const v = ((a[j] * (1 - fx) + a[j + 1] * fx) * (1 - fz) + (a[j + CV] * (1 - fx) + a[j + CV + 1] * fx) * fz) * invFull;
+        F[iz * V + ix] = sm(0.45, 0.85, v);
+      }
     }
-    // ~1 fir / 100 m2 (a 10 m spacing) = full forest; a few scattered firs barely tint the ground
-    for (let i = 0; i < a.length; i++) { const d = a[i] * per; a[i] = d <= 0.15 ? 0 : sm(0.15, 1.0, d); }
-    ter.forest = a;
-    if (rect) ter.recolorArea(rect[0], rect[1], rect[2], rect[3]);
-    else ter.recolorSnow();
+    if (rect) ter.recolorArea?.(rect[0], rect[1], rect[2], rect[3]);
+    else ter.recolorSnow?.();
   }
 
   _visible(i) {
-    return this.rank[i] < this.game.quality.treeDensity * (this._budget ?? 1);
+    return this.slot ? this.slot[i] >= 0 : this.rank[i] < (this.game.quality?.treeDensity ?? 1);
   }
 
-  /** rewrite instance matrices (compacting removed / quality-hidden trees) */
   /** altitude the snow "sees" at each tree (rebuilt when the exposure changes: real maps, towards spring) */
   _snowAlt(terrain = this.game.terrain) {
     if (!this.snowY) return;
@@ -345,32 +542,26 @@ export class Trees {
     this._snowAltV = aspectVersion();
   }
 
-  _refresh() {
+  /** instance colours (snow tint) of the far level; the near level copies them at its next refill */
+  _refreshColors() {
+    if (!this.far.length) return;
     if (this.snowY && this._snowAltV !== aspectVersion()) this._snowAlt();
-    const m4 = _m4, pos = _v3, quat = _q, scl = _s;
-    const up = _up;
-    const counts = [0, 0];
     const w = this.game.state?.weather;
+    const cols = this.far.map((m) => m.instanceColor.array);
     for (let i = 0; i < this.count; i++) {
-      if (this._removed[i] || !this._visible(i)) continue;
-      const v = this.variant[i];
-      const k = this.scale[i];
-      pos.set(this.x[i], this.y[i] - 0.15, this.z[i]);
-      quat.setFromAxisAngle(up, this.rot[i]);
-      scl.set(k, k * (0.9 + 0.2 * ((i * 7919) % 13) / 13), k);
-      m4.compose(pos, quat, scl);
-      // snowy (white = baked colours) above the snowline, plain green below it (a few trees keep some snow)
-      const d = naturalDepthAt(w, this.snowY ? this.snowY[i] : this.y[i]) + (((i * 2654435761) >>> 0) % 100) * 0.2 - 10;
-      _tint.copy(BARE_TINT).lerp(_white, sm(18, 45, d));
-      this.meshes[v].setColorAt(counts[v], _tint);
-      this.meshes[v].setMatrixAt(counts[v]++, m4);
+      const s = this.slot[i];
+      if (s < 0) continue;
+      // snowy (white = baked colours) above the snowline, plain green below it (a few trees keep some snow); each
+      // tree a little darker or lighter, so a stand has a texture instead of one flat green
+      const hsh = ((i * 2654435761) >>> 0) % 100;
+      const d = naturalDepthAt(w, this.snowY[i]) + hsh * 0.2 - 10;
+      const k = sm(18, 45, d), br = 0.86 + 0.0019 * ((i * 40503) % 101), a = cols[this.variant[i]], o = s * 3;
+      a[o] = (BARE_TINT.r + (1 - BARE_TINT.r) * k) * br;
+      a[o + 1] = (BARE_TINT.g + (1 - BARE_TINT.g) * k) * br;
+      a[o + 2] = (BARE_TINT.b + (1 - BARE_TINT.b) * k) * br;
     }
-    for (let v = 0; v < 2; v++) {
-      this.meshes[v].count = counts[v];
-      this.meshes[v].instanceMatrix.needsUpdate = true;
-      if (this.meshes[v].instanceColor) this.meshes[v].instanceColor.needsUpdate = true;
-    }
-    this.visibleCount = counts[0] + counts[1];
+    for (const m of this.far) { m.instanceColor.clearUpdateRanges(); m.instanceColor.needsUpdate = true; }
+    this._near.dirty = true;
   }
 
   /** number of trees currently standing (visible at this quality) */
@@ -452,23 +643,45 @@ export class Trees {
     let visible = 0;
     const rec = this.game.state.removedTrees;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    const lo = new Array(KINDS).fill(Infinity), hi = new Array(KINDS).fill(-1);
     for (const i of ids) {
       this._removed[i] = 1;
       rec.push(i);
-      if (this._visible(i)) visible++;
+      this._maskSplat(i, -1);
+      const s = this.slot ? this.slot[i] : -1;
+      if (s >= 0) {
+        visible++;
+        const v = this.variant[i];
+        if (this.far[v]) {
+          this.far[v].instanceMatrix.array.fill(0, s * 16, s * 16 + 16);
+          if (s < lo[v]) lo[v] = s;
+          if (s > hi[v]) hi[v] = s;
+        }
+      } else if (!this.slot && this._visible(i)) visible++;
       x0 = Math.min(x0, this.x[i]); x1 = Math.max(x1, this.x[i]); z0 = Math.min(z0, this.z[i]); z1 = Math.max(z1, this.z[i]);
     }
-    this._refresh();
-    const m = 4 * (this.game.terrain?.cell || 16); // the blur reaches 2 cells
-    this._forestMask([x0 - m, z0 - m, x1 + m, z1 + m]);
-    this.game.events.emit('trees:changed', { removed: visible });
+    this.visibleCount = Math.max(0, (this.visibleCount || 0) - visible);
+    if (!this._batch) {
+      // upload only the touched slot range of each far buffer
+      for (let v = 0; v < KINDS; v++) {
+        const m = this.far[v];
+        if (!m || hi[v] < 0) continue;
+        m.instanceMatrix.clearUpdateRanges();
+        m.instanceMatrix.addUpdateRange(lo[v] * 16, (hi[v] - lo[v] + 1) * 16);
+        m.instanceMatrix.needsUpdate = true;
+      }
+      this._near.dirty = true;
+      const m = 4 * MASK_CELL; // the blur reaches 2 coarse cells
+      this._forestMask([x0 - m, z0 - m, x1 + m, z1 + m]);
+    }
+    this.game.events?.emit('trees:changed', { removed: visible });
     return visible;
   }
 
   /** multiplayer (src/net/sync.js): remove trees by index (another player's clearing), appended to state.removedTrees */
   removeIndices(list) {
     let i = 0;
-    return this._remove((fn) => { for (; i < list.length; i++) if (list[i] >= 0 && list[i] < this.count) fn(list[i]); });
+    return this._remove((fn) => { for (; i < list.length; i++) if (list[i] >= 0 && list[i] < this.count && !this._removed[list[i]]) fn(list[i]); });
   }
 
   // ------------------------------------------------------------------ public API (contract)
@@ -482,12 +695,5 @@ export class Trees {
   countInSegment(ax, az, bx, bz, halfWidth) { return this._count((fn) => { this._stampId++; this._eachNearSegment(ax, az, bx, bz, halfWidth, fn); }); }
 }
 
-const _m4 = new THREE.Matrix4();
-const _v3 = new THREE.Vector3();
-const _q = new THREE.Quaternion();
-const _s = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
 // snow tint (instance colour multiplies the baked vertex colours): white keeps the snowy tips, BARE_TINT greens them
-const _tint = new THREE.Color();
-const _white = new THREE.Color(1, 1, 1);
 const BARE_TINT = new THREE.Color(0.8, 0.93, 0.8);

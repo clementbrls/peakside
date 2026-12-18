@@ -165,6 +165,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.snowGuns.tick(dt, simDt);
     game.scenery.update(dt, simDt);
     game.cameraCtl.update(dt);
+    game.trees.update?.(); // tree levels of detail follow the camera
     game.tools.update(dt);
     game.ui.update?.(dt, simDt);
     game.audio.update?.(dt, simDt);

@@ -43,8 +43,9 @@ const C = {
   earth: new THREE.Color('#a68b6d'),      // brown earth (steep / sunny banks)
   earthDark: new THREE.Color('#8a7360'),
   plazaBare: new THREE.Color('#cbbfae'),  // village square without snow (gravel)
-  forestSnow: new THREE.Color('#aebdc2'),  // snow under the firs (shaded, needles): forests read as masses from afar
-  forestFloor: new THREE.Color('#68704f'), // bare forest floor (needles, moss)
+  // under DENSE stands only (src/world/trees.js forest mask, smooth ~30 m): a light tint, the trees make the mass
+  forestSnow: new THREE.Color('#b2bec3'),  // shaded snow with needles under the crowns
+  forestFloor: new THREE.Color('#6f7458'), // bare forest floor (needles, moss)
 };
 
 /**
@@ -142,6 +143,7 @@ export class Terrain {
   /** Regenerate from seed and replay state.terrainEdits. */
   rebuildFromState() {
     this._generate();
+    this.naturalHeights = null; // the trees are already placed (only Trees.init reads it)
     this._writePositions(0, this.n, 0, this.n);
     this._recolor(0, this.n, 0, this.n);
     this._updateSkirtTop();
@@ -165,7 +167,11 @@ export class Terrain {
     this.glacier = g.glacier || null; this.moraine = g.moraine || null;
     this.road = g.road || null;
     this.maxHeight = g.maxHeight;
-    for (const e of this.game.state.terrainEdits || []) this._applyFlatten(e);
+    // the unedited ground, kept only while it differs: the trees are placed on it (src/world/forest.js), so a
+    // flattened building site never moves a tree index; src/world/trees.js drops it once placed
+    const edits = this.game.state.terrainEdits || [];
+    this.naturalHeights = edits.length ? g.heights : null;
+    for (const e of edits) this._applyFlatten(e);
     this._recomputeMax();
     this._computeRock(0, this.n, 0, this.n);
   }
@@ -673,10 +679,9 @@ export class Terrain {
           if (sc > 0) _c.lerp(_tmpRock.copy(C.shade).lerp(C.rockLight, 0.25), (1 - sc) * sc * 0.6);
           _c.lerp(g, 1 - sc);
         }
-        // forest floor under the firs (src/world/trees.js forest mask): greyer snow / dark needles, so a forest reads
-        // as one mass even where the instances are sparse
+        // shaded snow / forest floor under dense stands (src/world/trees.js forest mask): light and smooth
         const fm = this.forest ? this.forest[i] : 0;
-        if (fm > 0) _c.lerp(_tmpD.copy(C.forestFloor).lerp(C.forestSnow, sc), fm * 0.55);
+        if (fm > 0) _c.lerp(_tmpD.copy(C.forestFloor).lerp(C.forestSnow, sc), fm * 0.5);
         let dh2 = Infinity; // squared distance to the nearest base area (Math.hypot is slow in this hot loop)
         for (let h = 0; h < homes.length; h++) { const dx = px - homes[h].x, dz = pz - homes[h].z, d2 = dx * dx + dz * dz; if (d2 < dh2) dh2 = d2; }
         const plaza = dh2 >= plazaR2 ? 0 : (1 - smoothstep(VILLAGE_FLAT - 14, VILLAGE_FLAT + 6, Math.sqrt(dh2))) * 0.45;

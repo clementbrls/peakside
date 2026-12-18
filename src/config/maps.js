@@ -78,7 +78,8 @@ const REAL_ZONES = {
 
 // `terrainVersion`: bump it whenever the terrain of a map changes (design, size, cell, seed, villages): saves made
 // on another terrain version cannot be loaded (src/core/save.js shows them as "old map version").
-// Budgets: (size / cell + 1)^2 <= ~130k terrain vertices; ~7k / 11k / 14k firs (treeSpacing + forestCover).
+// Budgets: (size / cell + 1)^2 <= ~130k terrain vertices; ~11k / 13.5k / 17.5k / 19k trees (treeSpacing + forestCover;
+// real-terrain maps: ~25k-400k at the real density of a forest, drawn with levels of detail, src/world/trees.js).
 // Model scale: every map is played as a 2/3 scale model and the UI shows "real" metres (x MODEL_DISPLAY: altitudes,
 // vertical drops, lengths; slopes unchanged, src/world/altitude.js). Real-terrain maps: 9.6 km of real terrain in a
 // 6.4 km map; hand-made maps: the same lie, so a vertical drop reads like a real resort's.
@@ -106,8 +107,8 @@ export const MAPS = [
     },
     home: { x: 750, z: 1340, rot: 0 }, // village / ticket office (south side, flat)
     treeDensity: 0.5,
-    treeSpacing: 6.8,              // candidate grid of the firs (m); coarser on big maps (instance budget)
-    forestCover: 0.2,              // forest-mass threshold offset (higher = fewer forests); budget ~7.5k firs
+    treeSpacing: 5.6,              // tree spacing in a full forest (m), src/world/forest.js; coarser on big maps
+    forestCover: 0.2,              // forest-mass threshold offset (higher = fewer forests); ~11k trees
     treeScale: 1.1,
     startMoney: 130000,
     market: 250,
@@ -146,8 +147,8 @@ export const MAPS = [
     home: VALMELEZE_HOMES[0],      // primary village (camera start); same object as homes[0]
     homes: VALMELEZE_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 8.0,
-    forestCover: 0.2,              // budget ~11.5k firs
+    treeSpacing: 6.6,
+    forestCover: 0.2,              // ~13.5k trees
     treeScale: 1.15,
     startMoney: 230000,
     market: 550,
@@ -186,8 +187,8 @@ export const MAPS = [
     home: AIGUILLE_HOMES[0],       // primary village (camera start); same object as homes[0]
     homes: AIGUILLE_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 8.4,
-    forestCover: 0.22,             // budget ~14k firs
+    treeSpacing: 6.9,
+    forestCover: 0.22,             // ~17.5k trees
     treeScale: 1.25,               // larger firs keep forests dense with the coarser grid
     startMoney: 420000,
     market: 1300,
@@ -228,8 +229,8 @@ export const MAPS = [
     home: HAMEAUX_HOMES[0],        // primary village (camera start); same object as homes[0]
     homes: HAMEAUX_HOMES,
     treeDensity: 0.5,
-    treeSpacing: 8.8,
-    forestCover: 0.22,             // budget ~14k firs
+    treeSpacing: 7.2,
+    forestCover: 0.22,             // ~19k trees
     treeScale: 1.25,
     startMoney: 480000,
     market: 1500,
@@ -284,12 +285,11 @@ export const MAPS = [
     },
     home: { x: 3200, z: 6000, rot: 0 }, // placeholder: the datum / villages of a seed are computed by resolveMap()
     treeDensity: 0.5,
-    treeSpacing: 19,               // big map: coarser candidate grid than the hand-made maps
+    // forest (src/world/forest.js): by the REAL altitude (map.treeAlt from resolveMap) and the landform; the candidate
+    // spacing of a closed forest (m): a real Alpine stand at the 2/3 model scale (widened only past 400k trees)
+    treeSpacing: 6.5,
     treeline: 0.66,                // placeholder: resolveMap derives it from the REAL altitude (tree limit ~2200 m)
-    forestCover: 0.08,             // forest masses on most of the low slopes (budget ~40-50k firs, map.treeAlt)
-    forestCores: 0.65,             // dense cores in most of the low forest (src/world/trees.js)
-    forestNoise: { f: 0.002, w: 0.22 }, // big forest masses, fewer small clearings
-    treeScale: 1.25,
+    treeScale: 1.4,                // spruces ~15 m in the low forest (~23 m displayed), ~9 m at the tree limit
     // glaciers: above the real equilibrium line (~2950 m), gentle and hollow (src/world/glaciers.js via procgen.js)
     glaciers: { generated: true },
     startMoney: 170000,
@@ -326,12 +326,9 @@ export const MAPS = [
     terrain: { relief: 1400, shape: 'real', roughness: 0.6, cliffs: 0.3, valleyFloor: 0.12 },
     home: { x: 3200, z: 6000, rot: 0 }, // placeholder (resolveMap)
     treeDensity: 0.5,
-    treeSpacing: 19,
+    treeSpacing: 6.5,              // see procedural
     treeline: 0.66,                // placeholder (resolveMap: real tree limit)
-    forestCover: 0.08,
-    forestCores: 0.65,
-    forestNoise: { f: 0.002, w: 0.22 },
-    treeScale: 1.25,
+    treeScale: 1.4,
     glaciers: { generated: true },
     startMoney: 170000,
     market: 1100,
