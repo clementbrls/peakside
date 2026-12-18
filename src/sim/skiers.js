@@ -1784,7 +1784,7 @@ export class SkierSystem {
 
   /**
    * End of the day: a skier stuck on the mountain is evacuated by the evening rescue helicopter (src/sim/helicopter.js
-   * pays PATROL.HELI_COST and the reputation, one helicopter collects every casualty in turn). He waits where he is
+   * is free, one helicopter collects every casualty in turn). He waits where he is
    * until it winches him up, then leaves the game.
    * @returns {boolean} false when no helicopter can come
    */
@@ -1799,7 +1799,6 @@ export class SkierSystem {
     if (!limping) a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);   // limping skiers already lost it
     const st = dayPatrolStats(g.state);
     st.heli = (st.heli || 0) + 1;
-    st.heliCost = (st.heliCost || 0) + PATROL.HELI_COST;
     if (!limping) st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
     this._think(a, 'heliRescue', false, { name: this._pisteName(a.injPiste) });
     this._note(a, 'complaints', 'injuryWait:' + a.injPiste);

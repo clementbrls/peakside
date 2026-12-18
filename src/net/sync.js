@@ -34,7 +34,7 @@ const LOCAL_ACTIONS = [
   ['decorations', ['create', 'update', 'remove']],
   ['zones', ['buy']],
   ['undo', ['undo']],
-  ['economy', ['setTicketPrice']],
+  ['economy', ['setTicketPrice', 'setFollowAdvised']],
 ];
 const HOST_CALLS = [
   ['economy', ['takeLoan', 'repayLoan', 'acceptInvestorOffer', 'declineInvestorOffer']],

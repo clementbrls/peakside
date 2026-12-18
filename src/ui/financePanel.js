@@ -1,7 +1,7 @@
 // Finances dock panel: prices (ticket with "fair price" hint, food, lodging), today's running
 // figures, 30-day charts and the nightly upkeep summary.
 import { el, fmtMoney, fmtNumber } from './dom.js';
-import { kv, seg, slider, section, fmtSigned } from './kit.js';
+import { kv, seg, slider, toggle, section, fmtSigned } from './kit.js';
 import { createChart } from './chart.js';
 import { t } from '../core/i18n.js';
 import * as balance from '../config/balance.js';
@@ -36,8 +36,10 @@ export class FinancePanel {
     this.ticketVal = el('span', { class: 'big-val' });
     this.ticketSlider = slider({
       min: PRICES.TICKET_MIN, max: PRICES.TICKET_MAX, step: 1, value: s.prices.ticket,
-      onInput: (v) => { s.prices.ticket = v; this._refreshPrices(); },
+      onInput: (v) => { if (s.prices.followAdvised) g.economy.setFollowAdvised(false); s.prices.ticket = v; this._refreshPrices(); },
     });
+    // "follow the advised price": the ticket price tracks the advised one by itself (touching the price switches it off)
+    this.followSw = toggle(!!s.prices.followAdvised, (on) => { g.economy.setFollowAdvised(on); g.events.emit('sfx', { name: 'click' }); this._refreshPrices(); }, t('panel.fin.follow'));
     this.fairMark = el('i', { class: 'fair-mark' });
     this.fairBtn = el('button', { class: 'btn btn-small', onclick: () => this._setTicket(this._advised()) });
     this.fairText = el('span', { class: 'fair-text' });
@@ -46,6 +48,7 @@ export class FinancePanel {
     body.append(section(t('panel.fin.ticket'), [
       el('div', { class: 'price-head' }, [this.ticketVal, el('div', { class: 'fair' }, [this.fairText, this.fairBtn])]),
       el('div', { class: 'slider-wrap' }, [this.ticketSlider, this.fairMark]),
+      this.followSw,
       this.impact, this.revImpact,
       el('div', { class: 'hint', text: t('econ.fairPrice.hint') }),
     ]));
@@ -83,8 +86,7 @@ export class FinancePanel {
     this.chart = createChart(chartBox, { height: 160 });
 
     // ---- upkeep
-    // 'heli': rescue helicopter flights of this week so far (not a fixed cost; shown once the ski patrol is unlocked)
-    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'heli', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
+    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
     this.kUpTotal = kv(t('panel.fin.up.total'), { className: 'strong' });
     body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') })]));
 
@@ -114,6 +116,8 @@ export class FinancePanel {
     set('fair', this.fairText, t('econ.fairPrice', { price: fmtMoney(advised), fair: fmtMoney(fair) }));
     set('fairBtn', this.fairBtn, t('panel.fin.apply'));
     this.fairBtn.hidden = price === advised;
+    const follow = !!this.game.state.prices.followAdvised;
+    if (this.followSw.input.checked !== follow) this.followSw.input.checked = follow;
     const pos = (advised - PRICES.TICKET_MIN) / (PRICES.TICKET_MAX - PRICES.TICKET_MIN);
     this.fairMark.style.left = `calc(${(Math.max(0, Math.min(1, pos)) * 100).toFixed(1)}% + ${(8 - pos * 16).toFixed(1)}px)`;
     if (this.ticketSlider.valueAsNumber !== price && document.activeElement !== this.ticketSlider) { this.ticketSlider.value = price; this.ticketSlider.paint(); }
@@ -167,16 +171,11 @@ export class FinancePanel {
       if (p.snowmaking) snow += area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
     }
     for (const ln of s.loans) loans += Math.min(ln.dailyPayment, ln.remaining);
-    const ps = s.stats.today.patrol || {};
-    const heli = s.stats.today.expenses.heli || 0;
-    const vals = { lifts, buildings: blds, grooming: groom, snowmaking: snow, heli, loans };
+    const vals = { lifts, buildings: blds, grooming: groom, snowmaking: snow, loans };
     let total = 0;
     for (const { k, row } of this.upRows) {
       total += vals[k];
-      if (k !== 'heli') { row.set(fmtMoney(vals[k])); continue; }
-      row.root.hidden = g.skiers?.patrolUnlocked?.() === false && !(heli > 0);
-      row.set(heli > 0 ? t('panel.fin.up.heliVal', { n: ps.heli || 0, cost: fmtMoney(heli) }) : fmtMoney(0));
-      row.val.style.color = heli > 0 ? 'var(--bad)' : '';
+      row.set(fmtMoney(vals[k]));
     }
     this.kUpTotal.set(fmtMoney(total));
   }

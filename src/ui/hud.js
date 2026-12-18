@@ -5,6 +5,7 @@ import { t, onLangChange } from '../core/i18n.js';
 import { TIME } from '../config/balance.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
+import { FastForward } from '../sim/fastForward.js';
 import { uiPx } from './uiScale.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
@@ -19,6 +20,7 @@ export class Hud {
     this._offs = [
       game.events.on('money:changed', (p) => this._flashMoney(p)),
       game.events.on('speed:changed', () => this._refreshSpeed()),
+      game.events.on('fastforward:changed', () => this._refreshSpeed()),
       game.events.on('game:loaded', () => { this._shown = undefined; }),
       onLangChange(() => { this._cache = {}; this._refreshStatic(); this.refresh(); }),
     ];
@@ -109,6 +111,11 @@ export class Hud {
       return b;
     });
 
+    // "go to tonight": plays the rest of the day at full speed (src/sim/fastForward.js); hidden at night and for guests
+    this.ff = new FastForward(this.game);
+    this.ffBtn = el('button', { class: 'speed-btn speed-ff', onclick: () => { this.ff.toggle(); this.game.events.emit('sfx', { name: 'click' }); }, html: icon('toEnd', 18) });
+    this.speedWrap.append(this.ffBtn);
+
     this.date.classList.add('chip-clock');
     this.date.append(this.speedWrap);
 
@@ -163,7 +170,13 @@ export class Hud {
 
   _refreshSpeed() {
     const cur = this.game.state.time.speed;
-    this.speedBtns.forEach((b, i) => b.classList.toggle('active', i === cur));
+    const ff = !!this.ff?.active;
+    this.speedBtns.forEach((b, i) => b.classList.toggle('active', !ff && i === cur));
+    if (this.ffBtn) {
+      this.ffBtn.classList.toggle('active', ff);
+      this.ffBtn.hidden = !this.ff.available();
+      this.ffBtn.title = t(ff ? 'ui.ff.stop' : 'ui.ff.start');
+    }
   }
 
   _key(e) {
@@ -215,6 +228,8 @@ export class Hud {
     else if (tm.phase === 'offseason') timeStr = t('ui.offseason');
     this._set('time', this.timeEl, timeStr);
     this.timeEl.classList.toggle('off', tm.phase !== 'day');
+    const ffOk = this.ff.available();
+    if (this.ffBtn.hidden === ffOk) this.ffBtn.hidden = !ffOk;
     this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day }));
     const p = c.period();
     this._set('period', this.datePeriod, p ? `${t('ui.dateSeason', { season: tm.season })} · ${t(`ui.period.${p}`)}` : t('ui.dateSeason', { season: tm.season }));
@@ -243,6 +258,7 @@ export class Hud {
 
   dispose() {
     for (const off of this._offs) off();
+    this.ff?.dispose();
     this._ro?.disconnect();
     window.removeEventListener('keydown', this._onKey);
     if (this._tipRoot) {

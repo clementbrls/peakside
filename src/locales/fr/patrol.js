@@ -122,7 +122,7 @@ export default {
   'skier.thought.heliRescue': 'Toujours coincé là-haut en fin de journée… on m’évacue en hélico.',
   'feed.heliRescue': 'Skieur bloqué sur {name} en fin de journée : évacué en hélicoptère',
   'patrol.cas.heli': 'Hélicoptère ~{min} min',
-  'patrol.heli.toast': 'Hélicoptère de secours appelé sur {name} : {cost}',
-  'patrol.report.heli': '{n} skieurs encore bloqués sur la montagne en fin de journée, évacués en hélicoptère : {cost}.',
-  'panel.advice.heliRescue': '{n} skieurs étaient encore bloqués sur la montagne en fin de journée et ont dû être évacués en hélicoptère ({cost}), surtout vers {name}. Rapprochez les pisteurs.',
+  'patrol.heli.toast': 'Hélicoptère de secours appelé sur {name}',
+  'patrol.report.heli': '{n} skieurs encore bloqués sur la montagne en fin de journée, évacués en hélicoptère.',
+  'panel.advice.heliRescue': '{n} skieurs étaient encore bloqués sur la montagne en fin de journée et ont dû être évacués en hélicoptère, surtout vers {name}. Rapprochez les pisteurs.',
 };

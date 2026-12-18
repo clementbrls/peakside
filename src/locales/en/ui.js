@@ -15,6 +15,7 @@ export default {
   'ui.period.lateSeason': 'Late season',
   'ui.weather.sunny': 'Sunny', 'ui.weather.cloudy': 'Cloudy', 'ui.weather.snow': 'Snow', 'ui.weather.storm': 'Storm',
   'ui.speed.pause': 'Pause', 'ui.speed.x1': 'Speed x1', 'ui.speed.x2': 'Speed x2', 'ui.speed.x4': 'Speed x4',
+  'ui.ff.start': 'Go to tonight (fast-forwards the rest of the day)', 'ui.ff.stop': 'Stop fast-forward',
   'ui.hud.money': 'Cash',
   'ui.hud.compass': 'Compass: click to put north back up (N key)',
   'ui.dir.n': 'North', 'ui.dir.ne': 'North-east', 'ui.dir.e': 'East', 'ui.dir.se': 'South-east', 'ui.dir.s': 'South', 'ui.dir.sw': 'South-west', 'ui.dir.w': 'West', 'ui.dir.nw': 'North-west',

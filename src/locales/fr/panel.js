@@ -99,7 +99,7 @@ export default {
   'panel.season.chart': 'Résultat de chaque semaine', 'panel.season.next': 'Lancer la saison suivante',
 
   // finances
-  'panel.fin.ticket': 'Prix du forfait', 'panel.fin.apply': 'Appliquer',
+  'panel.fin.ticket': 'Prix du forfait', 'panel.fin.apply': 'Appliquer', 'panel.fin.follow': 'Suivre le prix conseillé',
   'panel.fin.impact.even': 'Prix équilibré : fréquentation normale.',
   'panel.fin.impact.cheap': 'Prix doux : environ +{pct} % de visiteurs (attention aux files d’attente).',
   'panel.fin.impact.dear': 'Prix élevé : environ −{pct} % de visiteurs.',
@@ -111,7 +111,7 @@ export default {
   'panel.fin.upkeep': 'Charges par semaine', 'panel.fin.upkeepHint': 'Estimation : la neige de culture ne tourne que s’il fait assez froid.',
   'panel.fin.up.lifts': 'Remontées', 'panel.fin.up.buildings': 'Bâtiments', 'panel.fin.up.grooming': 'Damage',
   'panel.fin.up.snowmaking': 'Neige de culture (max)', 'panel.fin.up.loans': 'Mensualités de prêts',
-  'panel.fin.up.heli': 'Hélicoptère de secours (cette semaine)', 'panel.fin.up.heliVal': '{n} × · {cost}', 'panel.fin.up.total': 'Total',
+  'panel.fin.up.total': 'Total',
 
   // banque
   'panel.bank.active': 'Prêts en cours', 'panel.bank.repay': 'À rembourser : {total}',
