@@ -212,7 +212,7 @@ Rebuilt (debounced 100 ms) on any `*:changed` event. Nodes: home, lift bottoms/t
 ### Economy (`sim/economy.js` + pure `sim/demand.js`) — `game.economy`
 - `canAfford(cost)`, `spend(cost, category) → bool` (false + toast + sfx error if not affordable; sandbox never blocks), `earn(amount, category)`.
 - `computeDayDemand()` uses pure `computeDemand(input, balance, map, rng)` from `demand.js` (input = plain numbers: connected lengths, reputation, stars, services, prices, weather, avg snow depth, calendar factor, lodging beds) → `{ visitors, attract, offer, pref, priceFactor, lodgingGuests, occupancy }`.
-- `fairTicketPrice()`, `night()` (upkeep, grooming, snowmaking, loans, overdraft, reputation, history), `takeLoan(amount)`, `repayLoan(id)`, `maxDebt()`.
+- `fairTicketPrice()`, `night()` (upkeep: lifts × `liftFleetFactor(lifts)` (balance.js `LIFT_FLEET`, also used by the finance and lift panels and the toolbar card), grooming, snowmaking, loans, overdraft, reputation, history), `takeLoan(amount)`, `repayLoan(id)`, `maxDebt()`.
 ### Weather (`sim/weather.js`) — `game.weather`
 - `today`, `forecast`, `temperature(altitudeY)`, `isStorm()`, `windClosed(liftType)`, `night()` (advance Markov, snowfall, melt, snowmaking, grooming → piste depth/quality).
 ### Objectives (`sim/objectives.js`) — `game.objectives`

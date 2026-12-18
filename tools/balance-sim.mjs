@@ -258,7 +258,8 @@ function investorsNight(S) {
 function connected(S) { const c = [0, 0, 0, 0]; for (const p of S.pistes) c[p.d] += p.len; return c; }
 function dailyFixed(S) {
   let c = B.BUILDINGS.home.upkeep;
-  for (const l of S.lifts) c += B.LIFTS[l.type].upkeep;
+  let lu = 0; for (const l of S.lifts) lu += B.LIFTS[l.type].upkeep;
+  c += lu * B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) c += B.BUILDINGS[t].upkeep * S.blds[t];
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
   return c + area * B.PISTE.GROOM_COST_PER_M2;
@@ -591,6 +592,7 @@ function simDay(S, plan, st) {
   // --- costs
   let upLift = 0, upB = B.BUILDINGS.home.upkeep;
   for (const l of S.lifts) upLift += B.LIFTS[l.type].upkeep;
+  upLift *= B.liftFleetFactor(S.lifts.length);
   for (const t in S.blds) upB += B.BUILDINGS[t].upkeep * S.blds[t];
   let area = 0; for (const p of S.pistes) area += p.len * WIDTH;
   const groom = area * Math.min(1, snow.open) * B.PISTE.GROOM_COST_PER_M2;   // skiable (open) pistes are groomed

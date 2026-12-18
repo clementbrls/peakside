@@ -277,6 +277,16 @@ export function staffOf(b) {
   return Math.max(PATROL.STAFF_MIN, Math.min(PATROL.STAFF_MAX, n | 0));
 }
 
+// Lift fleet economies of scale (Dec. 2026): a big network shares its workshop, spare parts and staff. Past FREE_UPTO
+// lifts, every lift's upkeep is x (FREE_UPTO / lifts)^EXP (52 lifts: x0.69), so the total still grows (~ lifts^0.7).
+// A real Tignes rebuilt in game paid 91 k EUR of lift upkeep a week and lost money; small maps (<= 15 lifts) unchanged.
+export const LIFT_FLEET = { FREE_UPTO: 15, EXP: 0.3 };
+/** upkeep multiplier of every lift for a network of n lifts (1 up to LIFT_FLEET.FREE_UPTO) */
+export function liftFleetFactor(n) {
+  const F = LIFT_FLEET;
+  return n > F.FREE_UPTO ? Math.pow(F.FREE_UPTO / n, F.EXP) : 1;
+}
+
 /** daily upkeep of a building when open (patrol buildings: + / - PATROL.UPKEEP_PER_PATROLLER per patroller vs the default) */
 export function buildingUpkeep(b) {
   const def = BUILDINGS[b.type];

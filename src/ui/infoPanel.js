@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
@@ -570,7 +570,7 @@ function liftView(g, id) {
       kRides.set(fmtNumber(rt?.ridesToday ?? 0));
       kAvg.set(rt?.waitCount > 0 ? fmtWait(rt.waitSum / rt.waitCount) : '—');
       updateModel(rt);
-      kUp.set(`${fmtMoney((def.upkeep || 0) * (l.open === false ? 0.4 : 1))} / ${t('panel.day')}`);
+      kUp.set(`${fmtMoney((def.upkeep || 0) * (l.open === false ? 0.4 : 1) * liftFleetFactor(g.state.lifts.length))} / ${t('panel.day')}`);
       const wind = !!(g.weather?.windClosed?.(l.type));
       let key = 'open', cls = 'good';
       if (wind) { key = 'wind'; cls = 'bad'; }

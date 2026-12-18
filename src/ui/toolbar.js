@@ -4,7 +4,7 @@ import { el, fmtMoneyShort, isTyping } from './dom.js';
 import { icon, itemArt } from './icons.js';
 import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
-import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, liftFleetFactor } from '../config/balance.js';
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange, modalCount } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
@@ -20,12 +20,12 @@ const perH = (L) => Math.round((L.seats / L.interval) * 3600);
 const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
 const perDay = (n) => `${fmtMoneyShort(n)}${t('building.tip.perDay')}`;
 /** card model builders: rows = compact stats on the card, more = extra stats shown in the hover detail */
-const liftItem = (id) => {
+const liftItem = (id, fleet = 1) => {
   const L = LIFTS[id];
   return {
     id, cost: L.cost, stars: L.stars,
     rows: [[t('ui.card.flow'), `${perH(L)}/h`], [t('ui.card.maxLen'), `${dispM(L.maxLen)} m`], [t('ui.card.maxRise'), `${dispM(L.maxRise)} m`], [t('ui.card.comfort'), stars4(L.comfort)]],
-    more: [[t('ui.card.upkeep'), perDay(L.upkeep)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM / dispScale())}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
+    more: [[t('ui.card.upkeep'), perDay(L.upkeep * fleet)], [t('ui.card.perMeter'), `${fmtMoneyShort(L.costPerM / dispScale())}/m`], L.windClosed ? [t('ui.card.wind'), '⚠'] : null],
   };
 };
 const buildingItem = (id) => {
@@ -53,7 +53,8 @@ const decoItem = (id) => {
 const TOOLS = [
   { id: 'select', icon: 'select', tool: 'select' },
   { id: 'piste', icon: 'piste', tool: 'piste' },
-  { id: 'lift', icon: 'lift', menu: () => LIFT_ORDER.map(liftItem) },
+  // upkeep as it would be with one more lift (big networks: economies of scale, balance.liftFleetFactor)
+  { id: 'lift', icon: 'lift', menu: (g) => { const f = liftFleetFactor(((g && g.state.lifts) || []).length + 1); return LIFT_ORDER.map((id) => liftItem(id, f)); } },
   { id: 'building', icon: 'building', menu: (g) => BUILDING_ORDER.filter((id) => id !== 'parking' || g?.road?.enabled).map(buildingItem) }, // parking: maps with a road only
   { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map(decoItem) },
   { id: 'zones', icon: 'zones', tool: 'zones', optional: true },

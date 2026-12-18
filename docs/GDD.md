@@ -124,7 +124,7 @@ Comportement : Accueil → forfait (humeur selon prix vs prix juste) → locatio
 ## 7. Économie
 
 **Recettes** : forfaits (prix réglable 0–120 €), restauration (multiplicateur 0,6–1,8), location, école, **taxe de séjour** (4 € par client et par nuit, ×(1 + 0,1 × étoiles)) et part des hébergements en partenariat (12 € par client). Les clients des hébergements d'investisseurs achètent en plus forfaits et repas comme tout skieur ; il n'y a plus de prix des nuitées ni d'entretien d'hébergement.
-**Dépenses** : construction, entretien quotidien des remontées et bâtiments, damage (0,015 €/m² par nuit), neige de culture (0,012 €/m² par nuit d'utilisation), mensualités de prêt, découvert.
+**Dépenses** : construction, entretien quotidien des remontées (**économies d'échelle** au-delà de 15 remontées : l'entretien de chacune × (15 / remontées)^0,3, soit ×0,69 à 52 remontées ; le total continue de croître) et des bâtiments, damage (0,015 €/m² par nuit), neige de culture (0,012 €/m² par nuit d'utilisation), mensualités de prêt, découvert.
 
 **Fréquentation journalière** :
 ```

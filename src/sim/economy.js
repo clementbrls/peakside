@@ -300,7 +300,7 @@ export class EconomySystem {
     // --- upkeep
     let lifts = 0;
     for (const l of s.lifts) { const def = LIFTS[l.type]; if (def) lifts += def.upkeep * (l.open === false ? CLOSED_LIFT_UPKEEP : 1); }
-    this._charge(Math.round(lifts), 'liftUpkeep');
+    this._charge(Math.round(lifts * balance.liftFleetFactor(s.lifts.length)), 'liftUpkeep');   // big networks: economies of scale
     let blds = 0, schoolBonus = 0;
     for (const b of s.buildings) {
       const def = BUILDINGS[b.type];
