@@ -284,7 +284,7 @@ function pisteView(g, id) {
         if (snowHint.textContent !== txt) snowHint.textContent = txt;
       }
       snowBar.set(depth / 100, depth < PISTE.CLOSE_BELOW_CM ? '#ee8c8a' : depth < PISTE.POOR_BELOW_CM ? '#f0c060' : '#9fc4ff');
-      kPass.set(String(rt?.passesToday ?? p.passesToday ?? 0));
+      kPass.set(fmtNumber(g.pistes?.passesToday?.(p.id) ?? 0));
       if (P !== expoOf) { // the polyline changes only when the piste is redrawn
         expoOf = P;
         const ex = pisteExposure(g.terrain, P);

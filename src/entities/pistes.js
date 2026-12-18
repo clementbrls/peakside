@@ -242,6 +242,7 @@ export class PisteSystem {
     this.game = game;
     /** id -> { rt, mesh, sign, sig } */
     this.items = new Map();
+    this._passes = new Map(); // piste id -> runs finished this week
     this.group = new THREE.Group();
     this.group.name = 'pistes';
     this._offs = [];
@@ -292,6 +293,7 @@ export class PisteSystem {
       ev.on('snow:changed', () => this._refreshTints(false)),     // signature includes the snow version
       ev.on('overlay:changed', () => this._refreshTints(false)),  // ... and the snow overlay
       ev.on('game:loaded', () => this._noticeRegrade()),
+      ev.on('day:start', () => this._passes.clear()),                // passes are counted per week (one day = one week)
     );
     if (g.state.pistes.length) this._rebuildAll();
     this._checkRegrade();
@@ -750,9 +752,13 @@ export class PisteSystem {
   recordPass(id) {
     const p = this._find(id);
     if (!p) return;
+    this._passes.set(id, (this._passes.get(id) || 0) + 1);
     const w = p.width || PISTE.WIDTH_DEFAULT;
     p.quality = Math.max(0.1, (p.quality == null ? 1 : p.quality) - PISTE.QUALITY_LOSS_PER_PASS * (20 / w));
   }
+
+  /** runs finished on this piste since the week started (info panel) */
+  passesToday(id) { return this._passes.get(id) || 0; }
 
   // ------------------------------------------------------------------ runtime queries
   /** @returns {{polyline:Float32Array, cumLen:Float32Array, length:number, difficulty:number, area:number, n:number, width:number}|null} */
