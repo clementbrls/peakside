@@ -5,9 +5,12 @@
 //    256 m chunk, instance colour = snow tint); a removed tree gets a zero matrix (slot kept);
 //  - NEAR: the detailed species meshes, refilled from the far buffers (a copy of the chunks around the camera) when
 //    the camera has moved NEAR_MARGIN since the last fill; bounded by NEAR_CAP instances (the radius shrinks).
-// Both vertex shaders test the same distance (instance origin to the camera, uniform uLod = camera xyz, R^2): far
-// collapses its instance when d < R, near when d >= R, so the two levels are exact complements (no double drawing,
-// no gap). Only the near level casts shadows.
+// Both vertex shaders run the same test (instance origin to the camera, uniform uLod = camera xyz, R^2): each tree
+// switches at its own distance R x (1 - LOD_BAND x hash(tree position)), so the change of level is a dithered band
+// [R (1 - LOD_BAND), R] instead of a line; far collapses its instance closer than that, near beyond it, so the two
+// levels stay exact complements (no double drawing, no gap). R eases towards the refill's radius (never above it: the
+// near meshes only hold the trees within it). The far silhouette is sized and coloured to cover the ground like the
+// detailed model does (same green mass from afar). Only the near level casts shadows.
 // The full tree list is generated once per map (independent of quality) so tree indices are stable across sessions;
 // the quality preset only hides a stable random fraction of them (rank).
 import * as THREE from 'three';
@@ -37,6 +40,8 @@ const CHUNK = 256;         // near-level chunks (m): the near meshes are refille
 const NEAR_R = 1200;       // near-level radius (m, 3D distance to the camera), shrunk to keep NEAR_CAP
 const NEAR_MARGIN = 64;    // refill when the camera has moved that far since the last fill
 const NEAR_CAP = { high: 60000, medium: 40000, low: 24000 };
+const LOD_BAND = 0.4;      // width of the dithered switch band, fraction of R (trees switch between 0.6 R and R)
+const LOD_EASE = 2.5;      // R eases towards a larger refill radius at this rate (1/s); a smaller one applies at once
 const MASK_CELL = 10;      // forest floor mask: density grid spacing target (m), upsampled to the terrain vertices
 
 const COL = {
@@ -81,16 +86,21 @@ function buildFir({ height, radius, low, tip, tiers, sides = 6, snowTip = 0.55, 
   return merge(parts);
 }
 
-/** far silhouette: one open 4-sided pyramid (4 triangles), the crown's outline and colours, no trunk */
+/**
+ * far silhouette: one open 4-sided pyramid (4 triangles), no trunk. Matched to the near model as seen from the game
+ * camera, so the switch band does not show: a 4-sided pyramid is narrower on screen than the 6-sided flared tiers,
+ * hence a base wider than the lowest tier (blunt crowns, pine, wider still); its steep faces catch more light, hence
+ * the darker colours (dark base, only a hint of the snowy tip: from afar the near model shows mostly its dark skirts).
+ * Tuned on rendered frames: same mean colour over a forest with either level.
+ */
 function buildFar({ height, radius, low, tip, tiers, snowTip = 0.55, taper = 0.55 }) {
   const trunkH = height * 0.2, foliageH = height - trunkH * 0.6;
   const y0 = trunkH * 0.3; // a little lower than the crown: no gap under it on a slope
   const top = trunkH * 0.6 + foliageH * ((tiers - 1) / tiers) * 0.82 + (foliageH / tiers) * 1.55;
-  // the tiers overlap: the outline is a little narrower than the lowest tier; blunt crowns (pine) wider at the top
-  const r = radius * (0.92 + 0.1 * (0.55 - taper));
+  const r = radius * (1.08 + 0.5 * (0.55 - taper));
   const geo = new THREE.ConeGeometry(r, top - y0, 4, 1, true);
   geo.translate(0, y0 + (top - y0) / 2, 0);
-  paint(geo, low.clone().lerp(tip, 0.15), tip.clone().lerp(COL.snow, snowTip * 0.8), y0, top);
+  paint(geo, low, tip.clone().lerp(COL.snow, snowTip * 0.4), y0, top);
   return merge([geo]);
 }
 
@@ -124,14 +134,19 @@ function paint(geo, c0, c1, y0, y1) {
 
 /**
  * Level-of-detail test injected in a material's vertex shader (also the near level's shadow depth material): the
- * SAME expression on both levels, `near` keeps the instances closer than R, the far level the others.
+ * SAME expression on both levels, `near` keeps the instances closer than their switch distance, the far level the
+ * others. Switch distance = R x (1 - LOD_BAND x h), h a stable hash of the tree's position in [0, 1) (no sin: the
+ * same value on every GPU whatever the coordinates), so the levels mix gradually across the band.
  */
 function lodShader(mat, near, uLod) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uLod = uLod;
     sh.vertexShader = 'uniform vec4 uLod;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
-	{ vec3 lodD = instanceMatrix[3].xyz - uLod.xyz; float lodIn = step(dot(lodD, lodD), uLod.w); transformed *= ${near ? 'lodIn' : '1.0 - lodIn'}; }
+	{ vec3 lodD = instanceMatrix[3].xyz - uLod.xyz;
+	  vec3 lodH = fract(instanceMatrix[3].xzx * 0.1031); lodH += dot(lodH, lodH.yzx + 33.33);
+	  float lodK = 1.0 - ${LOD_BAND.toFixed(3)} * fract((lodH.x + lodH.y) * lodH.z);
+	  float lodIn = step(dot(lodD, lodD), uLod.w * lodK * lodK); transformed *= ${near ? 'lodIn' : '1.0 - lodIn'}; }
 #endif`);
   };
   mat.customProgramCacheKey = () => (near ? 'trees-lod-near' : 'trees-lod-far');
@@ -152,6 +167,8 @@ export class Trees {
     this._stampId = 0;
     this._uLod = { value: new THREE.Vector4(0, 1e9, 0, 0) };
     this._near = { x: 0, y: 1e9, z: 0, r: 0, dirty: true, n: 0, ms: 0 };
+    this._lodR = -1; // R in use (eased towards _near.r); < 0 until the first refill
+    this._lodT = 0;
   }
 
   init() {
@@ -378,7 +395,8 @@ export class Trees {
 
   /**
    * per-frame: level-of-detail uniform (camera position, R^2) and the near refill when the camera has moved
-   * NEAR_MARGIN since the last one (or trees changed)
+   * NEAR_MARGIN since the last one (or trees changed). R eases up towards the refill radius (a cap that loosens does
+   * not jump the band outwards) and follows a smaller one at once (the near meshes hold nothing beyond it).
    */
   update() {
     const cam = this.game.camera;
@@ -386,7 +404,12 @@ export class Trees {
     const p = cam.position, N = this._near;
     const dx = p.x - N.x, dy = p.y - N.y, dz = p.z - N.z;
     if (N.dirty || dx * dx + dy * dy + dz * dz > NEAR_MARGIN * NEAR_MARGIN) this._refillNear(p.x, p.y, p.z);
-    this._uLod.value.set(p.x, p.y, p.z, N.r * N.r);
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dt = Math.min(0.1, Math.max(0, (now - this._lodT) / 1000));
+    this._lodT = now;
+    if (this._lodR < 0 || this._lodR > N.r) this._lodR = N.r;
+    else this._lodR += (N.r - this._lodR) * (1 - Math.exp(-LOD_EASE * dt));
+    this._uLod.value.set(p.x, p.y, p.z, this._lodR * this._lodR);
   }
 
   /** copy the chunks around (px, py, pz) from the far buffers into the near meshes; sets the near radius */
@@ -453,7 +476,7 @@ export class Trees {
       farTris += f.count * (f.geometry.attributes.position.count / 3);
       nearTris += m.count * (m.geometry.attributes.position.count / 3);
     }
-    return { trees: this.count, shown: this.shown, standing: this.visibleCount, far, near, nearR: this._near.r, farTris, nearTris, refillMs: this._near.ms };
+    return { trees: this.count, shown: this.shown, standing: this.visibleCount, far, near, nearR: this._near.r, lodR: this._lodR, band: LOD_BAND, farTris, nearTris, refillMs: this._near.ms };
   }
 
   // ------------------------------------------------------------------ forest floor mask
