@@ -39,14 +39,23 @@ const C = {
   white: 0xffffff, glass: 0xcfe3f0, window: 0x5d7a9a, belt: 0x4a4a55,
 };
 
-// per-type visual / geometric parameters
+// per-type visual / geometric parameters. sep / drop are shared with the rider placement (positionAt); len, R,
+// roofAbove, extraW and station are drawing only. station = terminal model: 'kiosk' (gable shed, T-bar), 'fixed'
+// (fixed-grip chair: open bullwheel on a mast, small hut), 'detach' (detachable chairs: long low hood), 'hall'
+// (gondola: enclosed hall under a big gable roof). Each type also has its own tower (_pylon) and carrier
+// (carrierGeometry) so the types read apart from the normal camera: see docs/ARCHITECTURE.md "Lifts".
 const GEO = {
   carpet: { style: 'slat', sep: 0, drop: 0, ground: true, oneWay: true, cable: GROUND_CABLE.carpet },
-  tbar: { style: 'tbar', sep: 2.8, drop: 0, ground: true, cable: GROUND_CABLE.tbar, len: 3.6, R: 1.0, roofAbove: 1.3, extraW: 2.4, walls: false },
-  chair2: { style: 'chair2', sep: 4.6, drop: 1.6, len: 7, R: 1.5, roofAbove: 2.4, extraW: 4.0, walls: false },
-  chair4: { style: 'chair4', sep: 6.4, drop: 1.6, len: 9, R: 1.9, roofAbove: 2.6, extraW: 4.4, walls: false },
-  chair6: { style: 'chair6', sep: 8.0, drop: 1.6, len: 10, R: 2.0, roofAbove: 2.8, extraW: 4.4, walls: false },
-  gondola: { style: 'gondola', sep: 6.0, drop: 1.9, len: 13, R: 2.3, roofAbove: 3.2, extraW: 4.6, walls: true },
+  tbar: { style: 'tbar', station: 'kiosk', sep: 2.8, drop: 0, ground: true, cable: GROUND_CABLE.tbar, len: 3.6, R: 1.0, roofAbove: 1.3, extraW: 2.4 },
+  chair2: { style: 'chair2', station: 'fixed', sep: 4.6, drop: 1.6, len: 6, R: 1.5, roofAbove: 0, extraW: 3.0 },
+  chair4: { style: 'chair4', station: 'detach', sep: 6.4, drop: 1.6, len: 16, R: 1.9, roofAbove: 2.2, extraW: 5.4 },
+  chair6: { style: 'chair6', station: 'detach', sep: 8.0, drop: 1.6, len: 19, R: 2.0, roofAbove: 2.8, extraW: 7.0 },
+  gondola: { style: 'gondola', station: 'hall', sep: 6.0, drop: 1.9, len: 17, R: 2.3, roofAbove: 2.6, extraW: 7.4 },
+};
+// fixed (untinted) colours of carriers and towers; the lift colour goes on seats, cabin body, hoods and roofs
+const K = {
+  grip: 0x34353f, frame: 0x9a9fb2, bar: 0x45465a, cabinGlass: 0x4a6386, bubble: 0x5f93d6,
+  towerLight: 0xa7a9bf, towerDark: 0x6a6d80, towerHeavy: 0x585a6c, hoodGlass: 0x3c4d66, hall: 0xb07a52, hallBase: 0x9a9cb0,
 };
 const STYLE_KEYS = ['slat', 'tbar', 'chair2', 'chair4', 'chair6', 'gondola'];
 
@@ -59,12 +68,12 @@ function rgb(hex) {
 }
 
 class MeshBuilder {
-  constructor() { this.p = []; this.c = []; }
+  constructor() { this.p = []; this.c = []; this.tn = []; this.tint = 1; }
 
   _tri(a, b, c, col) {
     const k = rgb(col);
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) this.c.push(k[0], k[1], k[2]);
+    for (let i = 0; i < 3; i++) { this.c.push(k[0], k[1], k[2]); this.tn.push(this.tint); }
   }
 
   /** triangle wound so that its normal faces `out` */
@@ -139,10 +148,73 @@ class MeshBuilder {
     }
   }
 
-  geometry() {
+  /** cylinder with a vertical axis (horizontal bullwheel, hood cap), centre (cx,cy,cz), height h */
+  cylY(cx, cy, cz, r, h, col, seg = 10) {
+    const y0 = cy - h / 2, y1 = cy + h / 2;
+    const P = (i, y) => { const a = (i / seg) * Math.PI * 2; return [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]; };
+    for (let i = 0; i < seg; i++) {
+      const am = ((i + 0.5) / seg) * Math.PI * 2;
+      this.quadOut(P(i, y0), P(i + 1, y0), P(i + 1, y1), P(i, y1), [Math.cos(am), 0, Math.sin(am)], col);
+      this.triOut([cx, y1, cz], P(i, y1), P(i + 1, y1), [0, 1, 0], col);
+      this.triOut([cx, y0, cz], P(i, y0), P(i + 1, y0), [0, -1, 0], col);
+    }
+  }
+
+  /** axis-aligned box with chamfered vertical edges (octagonal section), local frames only (carriers) */
+  chamfer(cx, y0, y1, cz, hx, hz, ch, col) {
+    const Q = [[hx - ch, -hz], [hx, -hz + ch], [hx, hz - ch], [hx - ch, hz], [-hx + ch, hz], [-hx, hz - ch], [-hx, -hz + ch], [-hx + ch, -hz]];
+    const P = (i, y) => [cx + Q[i % 8][0], y, cz + Q[i % 8][1]];
+    for (let i = 0; i < 8; i++) {
+      const m = [(Q[i][0] + Q[(i + 1) % 8][0]) / 2, 0, (Q[i][1] + Q[(i + 1) % 8][1]) / 2];
+      this.quadOut(P(i, y0), P(i + 1, y0), P(i + 1, y1), P(i, y1), m, col);
+    }
+    for (let i = 1; i < 7; i++) {
+      this.triOut(P(0, y1), P(i, y1), P(i + 1, y1), [0, 1, 0], col);
+      this.triOut(P(0, y0), P(i, y0), P(i + 1, y0), [0, -1, 0], col);
+    }
+  }
+
+  /** tapered square tower (4 sides + top), centre (cx,cz), half-widths r0 at y0 and r1 at y1, faces aligned on (dx,dz) */
+  frustum(cx, y0, y1, cz, r0, r1, col, dx = 1, dz = 0) {
+    const X = [dx, 0, dz], Z = [-dz, 0, dx];
+    const P = (u, v, y, r) => [cx + (X[0] * u + Z[0] * v) * r, y, cz + (X[2] * u + Z[2] * v) * r];
+    const sq = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
+    for (let i = 0; i < 4; i++) {
+      const [u0, v0] = sq[i], [u1, v1] = sq[(i + 1) % 4];
+      const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
+      this.quadOut(P(u0, v0, y0, r0), P(u1, v1, y0, r0), P(u1, v1, y1, r1), P(u0, v0, y1, r1), [X[0] * mu + Z[0] * mv, 0, X[2] * mu + Z[2] * mv], col);
+    }
+    this.quadOut(P(1, 1, y1, r1), P(1, -1, y1, r1), P(-1, -1, y1, r1), P(-1, 1, y1, r1), [0, 1, 0], col);
+  }
+
+  /**
+   * convex section lofted from profile A to profile B (same vertex count, points [lat, y] in a plane across the
+   * line). `at(x, lat, y)` maps line coordinates to world. Closed at both ends.
+   */
+  loft(at, xa, A, xb, B, col) {
+    const n = A.length;
+    const cA = A.reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n], [0, 0]);
+    const cB = B.reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n], [0, 0]);
+    const cm = at((xa + xb) / 2, (cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const q = [at(xa, A[i][0], A[i][1]), at(xa, A[j][0], A[j][1]), at(xb, B[j][0], B[j][1]), at(xb, B[i][0], B[i][1])];
+      const m = [(q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4 - cm[0], (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4 - cm[1], (q[0][2] + q[1][2] + q[2][2] + q[3][2]) / 4 - cm[2]];
+      this.quadOut(q[0], q[1], q[2], q[3], m, col);
+    }
+    const ea = at(xa, cA[0], cA[1]), eb = at(xb, cB[0], cB[1]);
+    const oa = [ea[0] - eb[0], ea[1] - eb[1], ea[2] - eb[2]], ob = [-oa[0], -oa[1], -oa[2]];
+    for (let i = 1; i < n - 1; i++) {
+      this.triOut(at(xa, A[0][0], A[0][1]), at(xa, A[i][0], A[i][1]), at(xa, A[i + 1][0], A[i + 1][1]), oa, col);
+      this.triOut(at(xb, B[0][0], B[0][1]), at(xb, B[i][0], B[i][1]), at(xb, B[i + 1][0], B[i + 1][1]), ob, col);
+    }
+  }
+
+  geometry(withTint = false) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    if (withTint) g.setAttribute('tint', new THREE.Float32BufferAttribute(this.tn, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     return g;
@@ -150,6 +222,11 @@ class MeshBuilder {
 }
 
 // ------------------------------------------------------------------ carrier geometries (origin = cable attach point, +X forward, +Z lateral)
+// Vertex attribute `tint` (0..1) = how much of the per-lift instance colour applies (carrier material, see
+// LiftSystem.carMat): frames, grips and glass keep their own colour, seats / cabin body / bubble rim take the lift's.
+// Riders sit at (seat lateral offset, -drop) (positionAt) and are drawn ~2x life size (skiers.js SCALE), so seats,
+// backs, bars and cabins are sized for those riders: seat surface at -drop, back just behind their backs (~ -0.4),
+// safety bar above the thighs (~ +1.1 forward), footrest under the skis (~ 1.3 below the seat).
 function carrierGeometry(style) {
   const b = new MeshBuilder();
   if (style === 'slat') {
@@ -159,29 +236,58 @@ function carrierGeometry(style) {
     b.box(0, -1.6, 0, 0.07, 3.1, 0.07, C.mid);
     b.box(0, -3.15, 0, 0.14, 0.1, 1.15, C.white);
   } else if (style === 'gondola') {
-    b.box(0, 0, 0, 0.5, 0.4, 0.4, C.dark);
-    b.box(0, -0.6, 0, 0.12, 0.9, 0.12, C.mid);
-    b.box(0, -1.1, 0, 3.0, 0.2, 1.9, C.dark);
-    b.box(0, -1.8, 0, 2.8, 1.2, 1.7, C.white);
-    b.box(0, -1.65, 0, 2.86, 0.55, 1.74, C.window);
-    b.box(0, -2.45, 0, 2.6, 0.1, 1.6, C.dark);
+    // enclosed cabin (riders inside; the cable runs through its top): lift-coloured body and roof, dark window
+    // band all round, hanger + detachable grip on the roof. Seat point = (0, -1.9): x -1.05..1.95 covers the riders.
+    const cx = 0.45, hx = 1.5, hz = 1.38, ch = 0.42;
+    b.tint = 0;
+    b.box(0, 0.95, 0, 0.9, 0.4, 0.42, K.grip);
+    b.box(0, 0.68, 0, 0.16, 0.3, 0.16, K.bar);
+    b.chamfer(cx, -1.45, -0.15, 0, hx - 0.04, hz - 0.04, ch, K.cabinGlass);
+    b.tint = 1;
+    b.chamfer(cx, -3.05, -1.45, 0, hx, hz, ch, C.white);
+    b.chamfer(cx, -0.15, 0.55, 0, hx, hz, ch, C.white);
+  } else if (style === 'chair2') {
+    // fixed-grip double: small grip, thin bent hanger, slim bench with two back slats, no safety bar
+    const w = 2 * SEAT_W + 0.9;
+    b.tint = 0;
+    b.box(0, 0, 0, 0.36, 0.28, 0.3, K.grip);
+    b.obox([0, -0.1, 0], [-0.58, -0.55, 0], 0.09, 0.09, K.frame);
+    b.box(-0.58, -1.1, 0, 0.09, 1.1, 0.09, K.frame);
+    for (const s of [-1, 1]) b.box(-0.56, -1.2, s * (w / 2 - 0.05), 0.08, 0.8, 0.08, K.frame);
+    b.tint = 1;
+    b.box(0, -1.65, 0, 1.0, 0.1, w, C.white);
+    b.box(-0.54, -1.3, 0, 0.08, 0.2, w, C.white);
+    b.box(-0.56, -0.92, 0, 0.08, 0.2, w, C.white);
   } else {
-    const n = style === 'chair2' ? 2 : style === 'chair4' ? 4 : 6;
-    const w = n * 0.75;
-    b.box(0, 0, 0, 0.34, 0.3, 0.34, C.dark);
-    b.box(0, -0.75, 0, 0.1, 1.3, 0.1, C.mid);
-    b.box(0, -1.45, 0, 0.2, 0.1, w + 0.1, C.mid);
-    b.box(0.05, -1.62, 0, 0.55, 0.12, w, C.white);
-    b.box(-0.27, -1.2, 0, 0.1, 0.65, w, C.white);
-    b.box(0.3, -1.25, 0, 0.06, 0.06, w, C.mid);
-    b.box(0, -1.4, w / 2, 0.5, 0.08, 0.06, C.mid);
-    b.box(0, -1.4, -w / 2, 0.5, 0.08, 0.06, C.mid);
-    if (style === 'chair6') { // bubble hood
-      b.box(0, -0.62, 0, 1.1, 0.08, w + 0.3, 0xe6eef7);
-      b.box(-0.32, -1.05, 0, 0.06, 0.95, w + 0.3, C.glass);
+    // detachable 4 / 6: big grip, hanger swept behind the back, thick padded seat + tall back, safety bar with
+    // footrest (drop rods at +-SEAT_W, between the riders)
+    const n = style === 'chair4' ? 4 : 6;
+    const w = n * SEAT_W + 0.5;
+    b.tint = 0;
+    b.box(0, 0, 0, 0.8, 0.4, 0.4, K.grip);
+    b.obox([0, -0.15, 0], [-0.72, -0.62, 0], 0.15, 0.15, K.bar);
+    b.box(-0.72, -1.2, 0, 0.15, 1.2, 0.15, K.bar);
+    const bx = 1.2, by = -1.0;
+    for (const s of [-1, 1]) b.obox([-0.58, -0.55, s * w / 2], [bx, by, s * w / 2], 0.1, 0.1, K.bar);
+    b.box(bx, by, 0, 0.1, 0.1, w, K.bar);
+    for (const s of [-1, 1]) b.obox([bx, by, s * SEAT_W], [1.36, -2.92, s * SEAT_W], 0.08, 0.08, K.bar);
+    b.box(1.38, -2.95, 0, 0.34, 0.08, w - 0.4, K.bar);
+    b.tint = 1;
+    b.box(0.02, -1.71, 0, 1.15, 0.22, w, C.white);
+    b.box(-0.58, -1.05, 0, 0.2, 1.1, w, C.white);
+    if (style === 'chair6') {
+      // weather bubble, lowered: blue glass shell over the riders + lift-coloured rim along its lower edge
+      const W6 = w + 0.3, pr = [[-0.5, 0.75], [0.45, 0.85], [1.25, 0.25], [1.55, -0.95]];
+      b.tint = 0;
+      for (let i = 0; i < pr.length - 1; i++) {
+        const [x0, y0] = pr[i], [x1, y1] = pr[i + 1], l = Math.hypot(x1 - x0, y1 - y0);
+        b.boxAxes((x0 + x1) / 2, (y0 + y1) / 2, 0, [0, 0, W6 / 2], [(x1 - x0) / 2, (y1 - y0) / 2, 0], [-(y1 - y0) / l * 0.04, (x1 - x0) / l * 0.04, 0], K.bubble);
+      }
+      b.tint = 1;
+      b.box(1.55, -1.0, 0, 0.14, 0.16, W6 + 0.06, C.white);
     }
   }
-  return b.geometry();
+  return b.geometry(true);
 }
 
 // ------------------------------------------------------------------ the system
@@ -195,6 +301,17 @@ export class LiftSystem {
     this.simTime = 0;
     this.styles = {};
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // carriers: the per-lift instance colour only applies where the geometry's `tint` attribute says so
+    this.carMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.carMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = 'attribute float tint;\n' + shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          vColor.rgb = color.rgb * mix(vec3(1.0), instanceColor.rgb, tint);
+        #endif`,
+      );
+    };
     this.lineMat = new THREE.LineBasicMaterial({ color: 0x3a3a44 });
     this._geos = {};
     this._offs = [];
@@ -237,6 +354,7 @@ export class LiftSystem {
     for (const g of Object.values(this._geos)) g.dispose();
     this._geos = {};
     this.mat.dispose();
+    this.carMat.dispose();
     this.lineMat.dispose();
     this.celebrations?.dispose();
     this.celebrations = null;
@@ -1196,7 +1314,7 @@ export class LiftSystem {
     if (st) { st.mesh.removeFromParent(); st.mesh.dispose?.(); }
     if (!this._geos[key]) this._geos[key] = carrierGeometry(key);
     const cap = Math.max(96, Math.ceil(total * 1.5));
-    const mesh = new THREE.InstancedMesh(this._geos[key], this.mat, cap);
+    const mesh = new THREE.InstancedMesh(this._geos[key], this.carMat, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.castShadow = false;
@@ -1283,17 +1401,46 @@ export class LiftSystem {
 
   _P(rt, x, lat) { return [rt.ax + rt.dx * x - rt.dz * lat, rt.az + rt.dz * x + rt.dx * lat]; }
 
+  /**
+   * Tower per type: T-bar = original square post; chair2 = slim light tube with a narrow T head; detachable chairs =
+   * thicker darker tube, braced cross-arm, long sheave trains; gondola = heavy tapered tower, deep head + walkway.
+   */
   _pylon(b, rt, p) {
-    const G = rt.G, { dx, dz } = rt;
+    const G = rt.G, { dx, dz } = rt, st = G.station;
     const [x, z] = this._P(rt, p.d, 0);
     const h = p.top - p.base;
-    const w = 0.45 + Math.min(0.5, h * 0.02);
     const y0 = p.base - 0.5, y1 = p.top - 0.3;
-    b.box(x, (y0 + y1) / 2, z, w, y1 - y0, w, C.metal, dx, dz);
-    b.box(x, y1, z, 0.5, 0.35, G.sep + 1.8, C.metal, dx, dz);
-    for (const lat of [rt.upLat, -rt.upLat]) {
-      const [sx, sz] = this._P(rt, p.d, lat);
-      b.box(sx, p.top - 0.2, sz, 0.9, 0.42, 0.5, C.dark, dx, dz);
+    const sheaves = (len, hh, ww, col) => {
+      for (const lat of [rt.upLat, -rt.upLat]) {
+        const [sx, sz] = this._P(rt, p.d, lat);
+        b.box(sx, p.top - 0.2, sz, len, hh, ww, col, dx, dz);
+      }
+    };
+    if (st === 'kiosk') {
+      const w = 0.45 + Math.min(0.5, h * 0.02);
+      b.box(x, (y0 + y1) / 2, z, w, y1 - y0, w, C.metal, dx, dz);
+      b.box(x, y1, z, 0.5, 0.35, G.sep + 1.8, C.metal, dx, dz);
+      sheaves(0.9, 0.42, 0.5, C.dark);
+    } else if (st === 'fixed') {
+      const w = 0.32 + Math.min(0.22, h * 0.012);
+      b.box(x, (y0 + y1) / 2, z, w, y1 - y0, w, K.towerLight, dx, dz);
+      b.box(x, y1, z, 0.28, 0.26, G.sep + 1.2, K.towerLight, dx, dz);
+      sheaves(0.75, 0.3, 0.34, C.dark);
+    } else if (st === 'detach') {
+      const w = 0.62 + Math.min(0.4, h * 0.02);
+      b.box(x, (y0 + y1) / 2, z, w, y1 - y0, w, K.towerDark, dx, dz);
+      b.box(x, y1, z, 0.55, 0.5, G.sep + 2.2, K.towerDark, dx, dz);
+      for (const s of [-1, 1]) { // braces from the tube to the arm ends
+        const [ax0, az0] = this._P(rt, p.d, s * w * 0.4), [ax1, az1] = this._P(rt, p.d, s * (G.sep / 2 + 0.4));
+        b.obox([ax0, y1 - 2.2, az0], [ax1, y1 - 0.2, az1], 0.22, 0.22, K.towerDark);
+      }
+      sheaves(2.0, 0.45, 0.5, C.dark);
+    } else { // hall (gondola)
+      const r0 = 0.7 + Math.min(0.45, h * 0.025), r1 = 0.42;
+      b.frustum(x, y0, y1 - 0.3, z, r0, r1, K.towerHeavy, dx, dz);
+      b.box(x, y1, z, 0.9, 0.75, G.sep + 2.6, K.towerHeavy, dx, dz);
+      b.box(x, y1 - 0.75, z, 1.9, 0.1, G.sep + 2.8, K.towerLight, dx, dz);
+      sheaves(2.8, 0.55, 0.6, C.dark);
     }
   }
 
@@ -1304,6 +1451,7 @@ export class LiftSystem {
     const cableH = rt.ground ? G.cable : rt.def.clearance;
     const ya = base + cableH;
     const len = G.len, W = G.sep + G.extraW;
+    // the station spans from 1.5 m behind the bullwheel (bottom: queue side, top: exit side) along the line
     const x0 = top ? xw + 1.5 - len : xw - 1.5, x1 = x0 + len, xc = (x0 + x1) / 2;
     const fy = base + 0.35;
     // foundation reaching the lowest terrain under the footprint
@@ -1315,23 +1463,35 @@ export class LiftSystem {
     const fb = minG - 0.4;
     const [cx, cz] = this._P(rt, xc, 0);
     b.box(cx, (fy + fb) / 2, cz, len, fy - fb, W, C.concrete, dx, dz);
+    const S = { top, xw, ya, len, W, x0, x1, xc, fy, fb, cx, cz, hex: rt.color.getHex() };
+    if (G.station === 'fixed') this._stationFixed(b, rt, S);
+    else if (G.station === 'detach') this._stationDetach(b, rt, S);
+    else if (G.station === 'hall') this._stationHall(b, rt, S);
+    else this._stationKiosk(b, rt, S);
+  }
+
+  /** world point from line coordinates: x along the line from the bottom station, lateral offset, height */
+  _at(rt, x, lat, y) { const [px, pz] = this._P(rt, x, lat); return [px, y, pz]; }
+
+  /** operator hut beside the station (outer side), roof in the lift colour */
+  _hut(b, rt, S, x, lat, w, d, h, gableRoof) {
+    const { dx, dz } = rt;
+    const [hx, hz] = this._P(rt, x, lat);
+    b.box(hx, S.fy + h / 2 - 0.35, hz, w, h + 0.7, d, C.wood, dx, dz);
+    if (gableRoof) b.gable(hx, S.fy + h, hz, w + 0.6, d + 0.6, 1.0, S.hex, dx, dz);
+    else b.box(hx, S.fy + h + 0.15, hz, w + 0.5, 0.3, d + 0.5, S.hex, dx, dz);
+  }
+
+  /** T-bar: gable shed over two vertical bullwheels (original model) */
+  _stationKiosk(b, rt, S) {
+    const G = rt.G, { dx, dz } = rt, { xw, ya, len, W, x0, x1, xc, fy, cx, cz, hex } = S;
     const roofY = ya + G.roofAbove;
-    // posts
     for (const x of [x0 + 0.5, x1 - 0.5]) for (const s of [-1, 1]) {
       const [px, pz] = this._P(rt, x, s * (W / 2 - 0.4));
       b.box(px, (fy + roofY) / 2, pz, 0.5, roofY - fy, 0.5, C.wood, dx, dz);
     }
-    if (G.walls) {
-      for (const s of [-1, 1]) {
-        const [px, pz] = this._P(rt, xc, s * (W / 2 - 0.2));
-        b.box(px, (fy + roofY) / 2, pz, len - 1, roofY - fy, 0.22, C.glass, dx, dz);
-      }
-    }
-    // roof
     b.box(cx, roofY + 0.15, cz, len + 0.8, 0.3, W + 0.8, C.woodDark, dx, dz);
-    const hex = rt.color.getHex();
     b.gable(cx, roofY + 0.3, cz, len + 1.0, W + 1.0, 0.9 + G.R * 0.35, hex, dx, dz);
-    // bullwheels, axle, pillars
     const yc = ya - G.R * 0.7;
     for (const lat of [rt.upLat, -rt.upLat]) {
       const [wx, wz] = this._P(rt, xw, lat);
@@ -1341,10 +1501,84 @@ export class LiftSystem {
     }
     const [axx, azz] = this._P(rt, xw, 0);
     b.box(axx, yc, azz, 0.45, 0.45, rt.sep + 0.7, C.mid, dx, dz);
-    // control hut on the outer side
-    const [hx, hz] = this._P(rt, xc, -(W / 2 + 1.6));
-    b.box(hx, fy + 1.0, hz, 3, 2.7, 2.4, C.wood, dx, dz);
-    b.box(hx, fy + 2.5, hz, 3.5, 0.3, 2.9, hex, dx, dz);
+    this._hut(b, rt, S, xc, -(W / 2 + 1.6), 3, 2.4, 2.35, false);
+  }
+
+  /** fixed-grip chair: no building, a horizontal bullwheel on a light mast under a small lift-coloured cap */
+  _stationFixed(b, rt, S) {
+    const { dx, dz } = rt, { xw, ya, W, xc, fy } = S;
+    const [mx, mz] = this._P(rt, xw, 0);
+    const r = rt.upLat + 0.1;
+    b.box(mx, (fy + ya) / 2, mz, 0.6, ya - fy, 0.6, K.towerLight, dx, dz);
+    b.cylY(mx, ya, mz, r, 0.3, C.dark, 12);
+    b.cylY(mx, ya + 0.5, mz, r + 0.6, 0.45, S.hex, 10);
+    b.box(mx, ya + 1.0, mz, 1.3, 0.6, 1.0, K.towerLight, dx, dz);
+    this._hut(b, rt, S, xc, -(W / 2 + 1.2), 2.4, 2.2, 2.0, true);
+  }
+
+  /**
+   * detachable chair: long low hood in the lift colour (glass band, sloped nose over the bullwheel end) on steel
+   * posts, the bullwheel showing under it, glazed control room on the outer side. chair6 adds a roof spine.
+   */
+  _stationDetach(b, rt, S) {
+    const G = rt.G, { dx, dz } = rt, { top, xw, ya, len, W, x0, x1, xc, fy, hex } = S;
+    const at = (x, lat, y) => this._at(rt, x, lat, y);
+    const h0 = ya - 1.0, h1 = ya + G.roofAbove, hw = W / 2, ch = Math.min(1.6, W * 0.14);
+    const band = h0 + 1.3;
+    // posts (4 corners + middle pair on long hoods)
+    const xs = len > 13 ? [x0 + 0.6, xc, x1 - 0.6] : [x0 + 0.6, x1 - 0.6];
+    for (const x of xs) for (const s of [-1, 1]) {
+      const [px, pz] = this._P(rt, x, s * (hw - 0.35));
+      b.box(px, (fy + h0) / 2, pz, 0.45, h0 - fy, 0.45, K.towerDark, dx, dz);
+    }
+    // hood: skirt + chamfered roof, one lofted section; nose over the bullwheel end
+    const prof = [[-hw, h0], [hw, h0], [hw, band], [hw - ch, h1], [-hw + ch, h1], [-hw, band]];
+    const nose = prof.map(([l, y]) => [l * 0.8, y > h0 ? y - (y - band) * 0.55 : h0 + 0.4]);
+    b.loft(at, x0, prof, x1, prof, hex);
+    if (top) b.loft(at, x1, prof, x1 + 1.8, nose, hex);
+    else b.loft(at, x0 - 1.8, nose, x0, prof, hex);
+    // glass band along both sides (just proud of the hood)
+    for (const s of [-1, 1]) {
+      const [gx, gz] = this._P(rt, (x0 + x1) / 2, s * (hw + 0.04));
+      b.box(gx, (h0 + 0.35 + band - 0.1) / 2, gz, len - 1.2, band - 0.1 - h0 - 0.35, 0.12, K.hoodGlass, dx, dz);
+    }
+    if (rt.style === 'chair6') { // roof spine: a second, narrower volume on top
+      const sw = hw * 0.42, sp = [[-sw, h1 - 0.1], [sw, h1 - 0.1], [sw * 0.75, h1 + 0.9], [-sw * 0.75, h1 + 0.9]];
+      b.loft(at, x0 + 1.5, sp, x1 - 1.5, sp, C.white);
+    }
+    // horizontal bullwheel just under the hood
+    const [wx, wz] = this._P(rt, xw, 0);
+    b.cylY(wx, h0 - 0.3, wz, rt.upLat + 0.1, 0.35, C.dark, 12);
+    // glazed control room on the outer side
+    const [hx, hz] = this._P(rt, xc, -(hw + 1.9));
+    b.box(hx, fy + 0.9, hz, 3.4, 2.5, 2.8, C.concrete, dx, dz);
+    b.box(hx, fy + 2.6, hz, 3.5, 0.9, 2.9, K.hoodGlass, dx, dz);
+    b.box(hx, fy + 3.2, hz, 3.9, 0.3, 3.3, hex, dx, dz);
+  }
+
+  /** gondola: enclosed hall (stone base, timber walls with a window band) under a big lift-coloured gable roof */
+  _stationHall(b, rt, S) {
+    const G = rt.G, { dx, dz } = rt, { xw, ya, len, W, x0, x1, xc, fy, cx, cz, hex } = S;
+    const roofY = ya + G.roofAbove, hw = W / 2;
+    for (const s of [-1, 1]) {
+      const [px, pz] = this._P(rt, xc, s * (hw - 0.2));
+      b.box(px, fy + 0.9, pz, len, 1.8, 0.5, K.hallBase, dx, dz);
+      b.box(px, (fy + 1.8 + roofY) / 2, pz, len, roofY - fy - 1.8, 0.4, K.hall, dx, dz);
+      const [gx, gz] = this._P(rt, xc, s * (hw - 0.1));
+      b.box(gx, ya - 0.6, gz, len - 2.4, 1.6, 0.42, K.hoodGlass, dx, dz);
+    }
+    // back wall behind the bullwheel (carriers turn inside), portal beam over the line opening
+    const xb = S.top ? x1 + 0.3 : x0 - 0.3, xo = S.top ? x0 + 0.3 : x1 - 0.3;
+    const [bwx, bwz] = this._P(rt, xb, 0);
+    b.box(bwx, (S.fb + fy + 1.8) / 2, bwz, 0.5, fy + 1.8 - S.fb, W, K.hallBase, dx, dz);
+    b.box(bwx, (fy + 1.8 + roofY) / 2, bwz, 0.4, roofY - fy - 1.8, W - 0.2, K.hall, dx, dz);
+    const [ox, oz] = this._P(rt, xo, 0);
+    b.box(ox, roofY - 0.5, oz, 0.6, 1.0, W, C.woodDark, dx, dz);
+    b.box(cx, roofY + 0.15, cz, len + 0.8, 0.3, W + 0.8, C.woodDark, dx, dz);
+    b.gable(cx, roofY + 0.3, cz, len + 1.4, W + 1.6, 1.4 + G.R * 0.9, hex, dx, dz);
+    const [wx, wz] = this._P(rt, xw, 0);
+    b.cylY(wx, ya - 0.4, wz, rt.upLat + 0.1, 0.4, C.dark, 12);
+    this._hut(b, rt, S, xc, -(hw + 2.2), 5, 3.4, 3.0, true);
   }
 
   _carpetVisual(b, rt) {
