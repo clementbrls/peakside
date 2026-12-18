@@ -20,6 +20,10 @@ export default {
   'piste.hint.touch': 'Tap to add points, then "Finish"',
   'piste.hint.edit': 'Click a handle, then the new spot · Del: remove point · Enter: apply · Esc: cancel',
   'piste.hint.editDrop': 'Click to drop the point (right-click: release)',
+  'piste.hint.start@touch': 'Tap to place a point, from the top or the bottom (snaps to lift stations, runs and the Welcome Center)',
+  'piste.hint.next@touch': 'Tap to add a point · Tap a lift station, run or the village to finish, or "Finish"',
+  'piste.hint.edit@touch': 'Tap a handle, then its new spot',
+  'piste.hint.editDrop@touch': 'Tap to drop the point',
   'piste.width': 'Width',
   'piste.finish': 'Finish',
   'piste.cancel': 'Cancel',
@@ -73,6 +77,7 @@ export default {
 
   // network: help, links, warnings
   'piste.hint.first': 'Click points down the slope (in either direction). Start near a lift exit or the village.',
+  'piste.hint.first@touch': 'Tap points down the slope (in either direction). Start near a lift exit or the village.',
   'piste.snap.pisteStart': 'Start of a run',
   'piste.snap.pisteEnd': 'End of a run',
   'piste.tip.reversed': '↕ Trace flipped: runs always go downhill',

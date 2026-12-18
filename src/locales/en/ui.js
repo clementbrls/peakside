@@ -21,6 +21,7 @@ export default {
   'ui.hud.reputation': 'Stars and reputation',
   'ui.hud.visitorsOpen': 'Skiers in resort / visitors this week: click for the visitors',
   'ui.hud.reputationOpen': 'Stars and reputation: click for the objectives',
+  'ui.tool.more': 'More',
   'ui.tool.select': 'Select', 'ui.tool.piste': 'Pistes', 'ui.tool.lift': 'Lifts', 'ui.tool.building': 'Buildings',
   'ui.tool.lodging': 'Lodging', 'ui.tool.decoration': 'Decor', 'ui.tool.demolish': 'Demolish',
   'ui.overlay.slope': 'Slope', 'ui.overlay.snow': 'Snow',

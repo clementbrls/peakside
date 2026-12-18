@@ -78,6 +78,7 @@ export default {
   'deco.desc.igloo': 'Les enfants adorent.',
   'deco.desc.flags': 'Guirlande de fanions colorés.',
   'deco.desc.sign': 'Le nom de votre station en lettres géantes, comme dans toute bonne station : le spot photo idéal. Cliquez dessus pour renommer la station.',
+  'deco.desc.sign@touch': 'Le nom de votre station en lettres géantes, comme dans toute bonne station : le spot photo idéal. Touchez-le pour renommer la station.',
 
   'deco.tip.mood': 'Humeur',
   'deco.tip.radius': 'Rayon',

@@ -1,7 +1,8 @@
 // RTS camera: target point on the terrain, distance (zoom), yaw, pitch. Mouse, keyboard and touch.
 //   Desktop: WASD/arrows pan, Q/E rotate, wheel zoom (towards cursor), right-drag rotate/pitch,
 //            middle-drag / shift+left-drag / left-drag pan.
-//   Touch:   1 finger pan, 2 fingers pinch-zoom + twist-rotate (+ pan with the midpoint).
+//   Touch:   1 finger pan, 2 fingers pinch-zoom (towards the fingers) + twist-rotate (+ pan with the midpoint);
+//            2 fingers dragged up / down together = tilt (like map apps).
 import * as THREE from 'three';
 import { clamp } from '../core/rng.js';
 
@@ -172,6 +173,8 @@ export class CameraController {
       dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
       ang: Math.atan2(b.y - a.y, b.x - a.x),
       mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2,
+      // the gesture is decided over its first pixels: 'tilt' (both fingers up / down together) or 'pinch'
+      mode: null, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, a0: Math.atan2(b.y - a.y, b.x - a.x), mx0: (a.x + b.x) / 2, my0: (a.y + b.y) / 2,
     };
     a.pan = b.pan = true;
   }
@@ -183,11 +186,24 @@ export class CameraController {
     const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     const ang = Math.atan2(b.y - a.y, b.x - a.x);
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    this.tDistance = clamp(this.tDistance * (pi.dist / dist), this.minDistance, this.maxDistance);
-    let da = ang - pi.ang;
-    if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
-    this.tYaw -= da;
-    this._panPixels(mx - pi.mx, my - pi.my);
+    if (!pi.mode) {
+      const dy = my - pi.my0, dx = mx - pi.mx0, dd = Math.abs(dist - pi.d0);
+      let dA = Math.abs(ang - pi.a0); if (dA > Math.PI) dA = 2 * Math.PI - dA;
+      const twist = dA * dist / 2; // px the fingers travelled turning
+      const sideBySide = Math.abs(a.y - b.y) < dist * 0.7;
+      if (Math.abs(dy) > 14 && sideBySide && Math.abs(dy) > 2 * Math.abs(dx) && Math.abs(dy) > 1.5 * dd && Math.abs(dy) > 1.5 * twist) pi.mode = 'tilt';
+      else if (dd > 14 || twist > 14 || Math.hypot(dx, dy) > 22) pi.mode = 'pinch';
+    }
+    if (pi.mode === 'tilt') {
+      // fingers up = towards the horizon (lower pitch), down = more top-down, as with a right-drag
+      this.tPitch = clamp(this.tPitch + (my - pi.my) * 0.004, MIN_PITCH, MAX_PITCH);
+    } else if (pi.mode === 'pinch') {
+      this._zoomAt(mx, my, pi.dist / dist);
+      let da = ang - pi.ang;
+      if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+      this.tYaw -= da;
+      this._panPixels(mx - pi.mx, my - pi.my);
+    }
     pi.dist = dist; pi.ang = ang; pi.mx = mx; pi.my = my;
   }
 
@@ -196,14 +212,18 @@ export class CameraController {
     e.preventDefault();
     let dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 16;
-    const f = Math.exp(clamp(dy, -240, 240) * 0.0014);
+    this._zoomAt(e.clientX, e.clientY, Math.exp(clamp(dy, -240, 240) * 0.0014));
+  }
+
+  /** zoom by factor f (distance x f) keeping the ground point under screen point (clientX, clientY) in place */
+  _zoomAt(clientX, clientY, f) {
     const newDist = clamp(this.tDistance * f, this.minDistance, this.maxDistance);
     const real = newDist / this.tDistance;
     if (real === 1) return;
     // zoom towards the cursor: scale the whole rig about the world point under the cursor. The ray is cast from the
     // DESIRED pose (not the eased one) so that fast wheel bursts keep the same point under the cursor.
     const rect = this.dom.getBoundingClientRect();
-    this._ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1));
+    this._ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -(((clientY - rect.top) / rect.height) * 2 - 1));
     const vc = this._vcam;
     vc.fov = this.camera.fov; vc.aspect = this.camera.aspect; vc.near = this.camera.near; vc.far = this.camera.far;
     vc.updateProjectionMatrix();

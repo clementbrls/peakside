@@ -78,6 +78,7 @@ export default {
   'deco.desc.igloo': 'Kids love it.',
   'deco.desc.flags': 'A string of colourful flags.',
   'deco.desc.sign': 'Your resort name in giant 3D letters, as at every good resort: the perfect photo spot. Click it to rename the resort.',
+  'deco.desc.sign@touch': 'Your resort name in giant 3D letters, as at every good resort: the perfect photo spot. Tap it to rename the resort.',
 
   'deco.tip.mood': 'Mood',
   'deco.tip.radius': 'Radius',

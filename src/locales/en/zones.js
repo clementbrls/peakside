@@ -16,6 +16,7 @@ export default {
   'zones.snow.poor': 'unreliable (cheaper)',
   'zones.snow.none': 'almost never (nearly free)',
   'zones.click': 'Click to buy',
+  'zones.click@touch': 'Tap again to buy',
   'zones.reason.notAdjacent': 'This plot must touch your land.',
   'zones.reason.stars': 'You need {stars} ★ to buy this plot.',
   'zones.reason.money': 'Not enough money for this plot.',

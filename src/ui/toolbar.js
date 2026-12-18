@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { fmtAlt, fmtAltRange } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
 import { uiPx } from './uiScale.js';
+import { isCompact } from './layout.js';
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
@@ -59,6 +60,7 @@ const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, 
 const SVG_ATTR = 'class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const EXTRA_ICONS = {
   undo: `<svg ${SVG_ATTR}><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>`,
+  more: `<svg ${SVG_ATTR}><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`,
   queue: `<svg ${SVG_ATTR}><circle cx="6" cy="8" r="2.2"/><circle cx="12.5" cy="8" r="2.2"/><circle cx="19" cy="8" r="2.2"/><path d="M3 20v-4a3 3 0 0 1 6 0v4M9.5 20v-4a3 3 0 0 1 6 0v4M16 20v-4a3 3 0 0 1 6 0v4"/></svg>`,
 };
 const PANELS = [
@@ -84,7 +86,10 @@ export class Toolbar {
       game.events.on('stars:changed', () => this._syncPatrolOverlay()),
       game.events.on('game:loaded', () => this._syncPatrolOverlay()),
     ];
-    this._outside = (e) => { if (this.openMenu && !this.root.contains(e.target)) this._closeMenu(); };
+    this._outside = (e) => {
+      if (this.openMenu && !this.root.contains(e.target)) this._closeMenu();
+      if (this.moreOpen && !this.extraEl.contains(e.target) && !this.moreBtn.contains(e.target)) this._setMore(false);
+    };
     window.addEventListener('pointerdown', this._outside);
     // Escape closes the drawer first (and is consumed, so the tool is not also reset to "select")
     this._esc = (e) => { if (e.key === 'Escape' && this.openMenu) { this._closeMenu(); e.stopImmediatePropagation(); e.preventDefault(); } };
@@ -105,8 +110,10 @@ export class Toolbar {
     b.undo.style.opacity = left > 0 ? '' : '0.4';
     b.undo.title = left > 0 ? t('panel.undo.hint', { s: left }) : t('panel.undo.none');
     b.queues.classList.toggle('active', !!this.game.networkMarkers?.queueLabelsOn());
+    this._syncMore();
     this._syncOptional();
     this._syncAfford();
+    this._syncScrollHint();
   }
 
   /** the Zones button only exists in the UI when another module registered a 'zones' tool */
@@ -181,7 +188,19 @@ export class Toolbar {
       this.buttons[`panel:${def.id}`] = b;
       grpPanels.append(b);
     }
-    this.root.append(grpTools, el('div', { class: 'tb-sep' }), grpOv, el('div', { class: 'tb-sep' }), grpAct, el('div', { class: 'tb-sep' }), grpPanels);
+    // phones (compact layout, ui/layout.js): only the build tools stay in the bar, the rest opens from "More" as a
+    // sheet above it. Wide screens: .tb-extra is display: contents, i.e. the groups sit in the bar as before.
+    this.moreBtn = el('button', { class: 'tb-btn tb-more', 'data-id': 'more', html: EXTRA_ICONS.more, 'aria-expanded': 'false' });
+    this.moreBtn.append(el('span', { class: 'tb-label' }));
+    this.moreBtn.onclick = () => { this._closeMenu(); this._setMore(!this.moreOpen); this.game.events.emit('sfx', { name: 'click' }); };
+    this.moreOpen = false;
+    this.extraEl = el('div', { class: 'tb-extra' }, [el('div', { class: 'tb-sep' }), grpOv, el('div', { class: 'tb-sep' }), grpAct, el('div', { class: 'tb-sep' }), grpPanels]);
+    // a choice in the sheet closes it (the overlay / panel it opened is the feedback)
+    this.extraEl.addEventListener('click', (e) => { if (e.target.closest?.('button')) setTimeout(() => this._setMore(false), 0); });
+    this.root.append(grpTools, this.moreBtn, this.extraEl);
+    this.grpTools = grpTools;
+    grpTools.addEventListener('scroll', () => this._syncScrollHint(), { passive: true });
+    if (typeof ResizeObserver === 'function') { this._ro = new ResizeObserver(() => this._syncScrollHint()); this._ro.observe(grpTools); }
     this.root.addEventListener('click', (e) => { e.target.closest?.('button')?.blur(); });
     this.menuEl = el('div', { class: 'tb-menu', role: 'dialog', style: 'display:none' });
     this.root.append(this.menuEl);
@@ -209,8 +228,28 @@ export class Toolbar {
       b.title = t(`ui.panel.${def.id}`);
       b.querySelector('.tb-label').textContent = t(`ui.panel.${def.id}`);
     }
+    this.moreBtn.title = t('ui.tool.more');
+    this.moreBtn.querySelector('.tb-label').textContent = t('ui.tool.more');
     if (this.openMenu) this._renderMenu(this.openMenu);
     if (this._legendMode) this._renderLegend(this._legendMode);
+  }
+
+  _setMore(open) {
+    this.moreOpen = !!open;
+    this.root.classList.toggle('more-open', this.moreOpen);
+    this.moreBtn.setAttribute('aria-expanded', this.moreOpen ? 'true' : 'false');
+    this._syncMore();
+  }
+
+  /** "More" shows a dot while a map overlay from its sheet is on (slope, snow, altitude, patrol) */
+  _syncMore() {
+    this.moreBtn?.classList.toggle('has-active', !!this.extraEl?.querySelector('.tb-overlay.active'));
+  }
+
+  /** phones: the build tools scroll sideways when they do not fit; fade the right edge while more is hidden there */
+  _syncScrollHint() {
+    const g = this.grpTools;
+    if (g) g.classList.toggle('scroll-more', g.scrollWidth - g.clientWidth - g.scrollLeft > 4);
   }
 
   _toolLabel(def) {
@@ -230,6 +269,7 @@ export class Toolbar {
   }
 
   _openMenu(def, btn) {
+    this._setMore(false);
     this._menuBtn?.classList.remove('menu-open');
     this.openMenu = def.id;
     this._menuBtn = btn;
@@ -310,7 +350,7 @@ export class Toolbar {
 
   _placeMenu() {
     const menu = this.menuEl;
-    if (window.matchMedia('(max-width: 760px)').matches) { menu.style.left = ''; return; } // CSS: full-width sheet
+    if (isCompact()) { menu.style.left = ''; return; } // phones: CSS full-width sheet
     const br = this._menuBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
     const w = menu.getBoundingClientRect().width;   // screen px (GUI scale); converted back with uiPx
@@ -343,6 +383,7 @@ export class Toolbar {
 
   _setOverlay(mode) {
     for (const def of OVERLAYS) this.buttons[`ov:${def.id}`].classList.toggle('active', mode === def.id);
+    this._syncMore();
     this._showLegend(mode === 'snow' || mode === 'slope' || mode === 'alt' || mode === 'patrol' ? mode : null);
     this._altProbe(mode === 'alt');
   }
@@ -425,6 +466,7 @@ export class Toolbar {
     window.removeEventListener('pointerdown', this._outside);
     window.removeEventListener('keydown', this._esc, true);
     clearInterval(this._undoTimer);
+    this._ro?.disconnect();
     this.legendEl?.remove();
     this._altProbe(false);
     this.root.parentElement?.classList.remove('flyout-open');

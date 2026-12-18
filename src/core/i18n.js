@@ -47,9 +47,14 @@ export function hasKey(key) {
   return key in dict[lang] || key in dict.en || key in dict.fr;
 }
 
+// touch screens: a key may have a "<key>@touch" variant ("Touchez…" instead of "Cliquez…"), used automatically
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 /** Translate `key`, interpolating {param} placeholders. Falls back en -> fr -> the key itself. */
 export function t(key, params) {
-  let s = dict[lang][key];
+  let s;
+  if (TOUCH) { const k = `${key}@touch`; s = dict[lang][k]; if (s === undefined) s = dict.en[k]; }
+  if (s === undefined) s = dict[lang][key];
   if (s === undefined) s = dict.en[key];
   if (s === undefined) s = dict.fr[key];
   if (s === undefined) s = key;

@@ -12,6 +12,7 @@ import { bar } from './kit.js';
 import { icon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { HintSystem, hintSpec } from '../entities/hints.js';
+import { isCompact } from './layout.js';
 
 const COLLAPSE_KEY = 'peakside.objCard.collapsed';
 const REFRESH = 0.25;            // s between data refreshes
@@ -70,6 +71,13 @@ export class ObjectiveCard {
     host.append(this.root);
     this._setCollapsed(lsGet(COLLAPSE_KEY) === '1', false);
     this._offs.push(onLangChange(() => { this._sig = ''; this._btnSig = ''; this._texts(); this._refresh(); }));
+    // phones: the open card covers a good part of the screen, so it folds to its title line while a build tool is
+    // in use and opens again when the player goes back to "Select" (not saved: the player's own choice stays)
+    this._offs.push(g.events.on('tool:changed', ({ id }) => {
+      if (id !== 'select') {
+        if (isCompact() && !this.collapsed) { this._autoFolded = true; this._setCollapsed(true, false); }
+      } else if (this._autoFolded) { this._autoFolded = false; this._setCollapsed(false, false); }
+    }));
     this._texts();
     this._refresh();
     this._firstRun();
@@ -139,6 +147,7 @@ export class ObjectiveCard {
     this.toggleBtn.title = t(this.collapsed ? 'tutorial.card.expand' : 'tutorial.card.collapse');
     this.toggleBtn.setAttribute('aria-label', this.toggleBtn.title);
     if (save) {
+      this._autoFolded = false; // the player decided: no automatic re-open
       lsSet(COLLAPSE_KEY, this.collapsed ? '1' : '0');
       this.game.events.emit('sfx', { name: 'click' });
     }

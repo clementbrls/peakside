@@ -12,6 +12,7 @@ export default {
 
   'mission.firstLift': 'Build a lift from the village',
   'mission.firstLift.hint': 'Lift tool → T-bar: click near the village, then higher up the slope.',
+  'mission.firstLift.hint@touch': 'Lifts → T-bar: tap near the village, then higher up the slope (a 2nd time to build).',
   'mission.firstPiste': 'Draw a piste from the lift top to the village',
   'mission.firstPiste.hint': 'Piste tool: start at the top of the lift and go down a gentle slope to the village.',
   'mission.firstSkiers': 'Welcome your first skiers',

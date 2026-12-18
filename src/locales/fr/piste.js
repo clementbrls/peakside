@@ -20,6 +20,10 @@ export default {
   'piste.hint.touch': 'Touchez pour ajouter des points, puis « Terminer »',
   'piste.hint.edit': 'Cliquez une poignée puis le nouvel emplacement · Suppr : retirer le point · Entrée : valider · Échap : annuler',
   'piste.hint.editDrop': 'Cliquez pour déposer le point (clic droit : lâcher)',
+  'piste.hint.start@touch': 'Touchez pour poser un point, du haut ou du bas (aimanté aux gares, pistes et à l’Accueil)',
+  'piste.hint.next@touch': 'Touchez pour ajouter un point · Touchez une gare, une piste ou le village pour terminer, ou « Terminer »',
+  'piste.hint.edit@touch': 'Touchez une poignée, puis son nouvel emplacement',
+  'piste.hint.editDrop@touch': 'Touchez pour déposer le point',
   'piste.width': 'Largeur',
   'piste.finish': 'Terminer',
   'piste.cancel': 'Annuler',
@@ -73,6 +77,7 @@ export default {
 
   // réseau : aide, liens, avertissements
   'piste.hint.first': 'Cliquez des points le long de la pente (dans n’importe quel sens). Commencez près d’une arrivée de remontée ou du village.',
+  'piste.hint.first@touch': 'Touchez des points le long de la pente (dans n’importe quel sens). Commencez près d’une arrivée de remontée ou du village.',
   'piste.snap.pisteStart': 'Départ d’une piste',
   'piste.snap.pisteEnd': 'Arrivée d’une piste',
   'piste.tip.reversed': '↕ Tracé retourné : on descend toujours du haut vers le bas',

@@ -10,6 +10,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { ProblemIcons, entityPos } from '../entities/problemIcons.js';
+import { isCompact } from './layout.js';
 
 const MAX_EVENTS = 400;
 const WINDOW_MIN = 120;       // ~2 game hours
@@ -28,8 +29,9 @@ export class ThoughtFeed {
     this._dirty = true;
     this._sig = '';
     this._pos = { x: 0, z: 0 };
-    this.collapsed = false;
-    try { this.collapsed = localStorage.getItem(LS_KEY) === '1'; } catch (e) { /* ignore */ }
+    // phones start with the feed folded to a small button (it would cover the mountain); the player's choice is kept
+    this.collapsed = isCompact();
+    try { const v = localStorage.getItem(LS_KEY); if (v != null) this.collapsed = v === '1'; } catch (e) { /* ignore */ }
     this._build(parent);
     this.icons = new ProblemIcons(game);
     this._offs = [
@@ -47,8 +49,10 @@ export class ThoughtFeed {
     this.badgeGood = el('span', { class: 'th-badge th-good' });
     this.titleEl = el('span', { class: 'th-title' });
     this.chev = el('span', { class: 'th-chev', html: icon('chevron', 16) });
+    // speech bubble: the folded feed on phones is this icon + the badges
+    this.bubble = el('span', { class: 'th-ico', html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>' });
     this.head = el('button', { class: 'th-head', type: 'button', onclick: () => this._setCollapsed(!this.collapsed) },
-      [this.titleEl, this.badgeBad, this.badgeGood, this.chev]);
+      [this.bubble, this.titleEl, this.badgeBad, this.badgeGood, this.chev]);
     this.list = el('ul', { class: 'th-list' });
     this.root = el('div', { class: 'th-feed panel' }, [this.head, this.list]);
     parent.append(this.root);

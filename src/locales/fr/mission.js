@@ -12,6 +12,7 @@ export default {
 
   'mission.firstLift': 'Construire une remontée depuis le village',
   'mission.firstLift.hint': 'Outil Remontée → Téléski : cliquez près du village, puis plus haut sur la pente.',
+  'mission.firstLift.hint@touch': 'Remontées → Téléski : touchez près du village, puis plus haut sur la pente (une 2e fois pour construire).',
   'mission.firstPiste': 'Tracer une piste du haut de la remontée au village',
   'mission.firstPiste.hint': 'Outil Piste : partez de l\'arrivée de la remontée et descendez en pente douce jusqu\'au village.',
   'mission.firstSkiers': 'Accueillir vos premiers skieurs',

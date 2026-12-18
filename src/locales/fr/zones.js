@@ -16,6 +16,7 @@ export default {
   'zones.snow.poor': 'aléatoire (moins cher)',
   'zones.snow.none': 'quasi nul (presque gratuit)',
   'zones.click': 'Cliquez pour acheter',
+  'zones.click@touch': 'Touchez encore pour acheter',
   'zones.reason.notAdjacent': 'Cette parcelle doit toucher vos terrains.',
   'zones.reason.stars': 'Il faut {stars} ★ pour acheter cette parcelle.',
   'zones.reason.money': 'Pas assez d’argent pour cette parcelle.',

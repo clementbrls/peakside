@@ -121,6 +121,11 @@ export class Hud {
       el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
     ]);
     parent.append(this.root);
+    // the HUD wraps on narrow screens: panels placed under it read its height (--hud-h, style.css)
+    if (typeof ResizeObserver === 'function') {
+      this._ro = new ResizeObserver(() => parent.style.setProperty('--hud-h', `${this.root.offsetHeight}px`));
+      this._ro.observe(this.root);
+    }
   }
 
   /** a HUD chip that opens a panel (`ui:open` payload) on click / Enter / Space */
@@ -234,6 +239,7 @@ export class Hud {
 
   dispose() {
     for (const off of this._offs) off();
+    this._ro?.disconnect();
     window.removeEventListener('keydown', this._onKey);
     if (this._tipRoot) {
       this._tipRestore();
