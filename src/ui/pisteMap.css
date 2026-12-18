@@ -26,6 +26,9 @@
   .modal.modal-pmap { width: calc(96vw / var(--ui-zoom, 1)); max-width: calc(96vw / var(--ui-zoom, 1)); }
   .modal-pmap .panel-body { padding: 6px 10px 12px; }
   .pmap-actions .btn { flex: 1; }
+  /* 7 views: the switch stays on one line inside the window */
+  .pmap-top .seg { max-width: 100%; }
+  .pmap-top .seg button { padding-left: 8px; padding-right: 8px; min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .pmap-spin { animation-duration: 2s; } }
 .pmap-top { align-items: center; }

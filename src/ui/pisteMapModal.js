@@ -51,8 +51,8 @@ export function openPisteMap(game, parent = game.ui?.root || document.body) {
   const view = el('div', { class: 'pmap-view' }, status);
   const hint = el('div', { class: 'hint pmap-hint', text: game.state.pistes.length ? t('pmap.zoomHint') : t('pmap.empty') });
   // viewpoint: panorama from the best side (auto) or from N / E / S / W, or the plan seen from above
-  const orient = seg(['auto', 'n', 'e', 's', 'w', 'top'].map((id) => ({ id, label: t(`pmap.view.${id}`) })), 'auto', (id) => { viewId = id; draw(); });
-  orient.querySelectorAll('button').forEach((b, i) => { b.title = t(`pmap.viewTip.${['auto', 'n', 'e', 's', 'w', 'top'][i]}`); });
+  const orient = seg(['auto', 'n', 'e', 's', 'w', 'unfold', 'top'].map((id) => ({ id, label: t(`pmap.view.${id}`) })), 'auto', (id) => { viewId = id; draw(); });
+  orient.querySelectorAll('button').forEach((b, i) => { b.title = t(`pmap.viewTip.${['auto', 'n', 'e', 's', 'w', 'unfold', 'top'][i]}`); });
   const viewNote = el('span', { class: 'pmap-note' });
   const dlBtn = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, text: t('pmap.download'), onclick: () => { if (blob) { download(blob, pisteMapFileName(game)); game.events.emit('toast', { text: 'pmap.saved', kind: 'good' }); } } });
   const shBtn = mode && el('button', { class: 'btn', type: 'button', disabled: true, text: t(mode === 'share' ? 'pmap.share' : 'pmap.copy'), onclick: () => share() });
@@ -132,7 +132,7 @@ export function openPisteMap(game, parent = game.ui?.root || document.body) {
       // where the viewer stands (the opposite of where the camera looks)
       if (res) {
         const deg = (Math.atan2(Math.sin(res.yaw), -Math.cos(res.yaw)) * 180) / Math.PI;
-        viewNote.textContent = t(`pmap.from.${dirKey(deg)}`);
+        viewNote.textContent = viewId === 'unfold' ? t('pmap.from.unfold') : t(`pmap.from.${dirKey(deg)}`);
         if (res.insets > 0) viewNote.textContent += ` · ${t('pmap.insetNote')}`; // faces the view hides are in insets
       }
     }

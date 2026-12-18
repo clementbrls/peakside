@@ -17,7 +17,10 @@
 // hides is found with a ray march on the (exaggerated) heightmap.
 //
 // Faces the main view hides (pistes on the other side of the mountain) get an inset: a smaller view from the side
-// that shows them, in the emptiest corner of the poster.
+// that shows them, in a column of its own on the right of the poster (the poster gets wider), never over the main
+// view.
+//
+// 'unfold' (experimental): the mountain bent round its summit so all its faces show at once (pisteMapUnfold.js).
 //
 // Viewpoint: 'auto' looks from the valley (the lowest points of the domain) towards the highest summit, like official
 // maps, unless too many pistes hide behind ridges from there; then the compass direction that shows the most.
@@ -27,10 +30,11 @@ import { BUILDINGS } from '../config/balance.js';
 import { PISTE_COLORS } from './kit.js';
 import { realAlt } from '../world/altitude.js';
 import {
-  U, PAD, HEAD, FOOT, PAPER, INK, LIFT_INK, SERVICE, clamp, lerp, shade, font, nextFrame, roundRect,
+  U, PAD, HEAD, FOOT, PAPER, INK, MUTED, LIFT_INK, SERVICE, clamp, lerp, shade, font, nextFrame, roundRect,
   Occupancy, collectPisteMap, loadFonts, strokePath, polyLen, lineCircles, placeAlong, drawLift, drawBadge,
   measureSpaced, drawSpaced, drawNorth, drawHeader, drawFooter,
 } from './pisteMap.js';
+import { makeUnfold, warpData, warpExaggerator, warpRelief } from './pisteMapUnfold.js';
 
 const ELEV = (33 * Math.PI) / 180; // camera above the horizon
 const FOV = 30;                     // a long lens: little distortion, like a painted panorama
@@ -69,7 +73,13 @@ function framePoints(game, data, E, withHomes = false) {
   const n0 = out.length;
   for (const b of data.buildings) if (!n0 || near(b.x, b.z)) out.push(b.x, E.hAt(b.x, b.z) + 8, b.z);
   // an inset also holds the villages its pistes reach (with room for the name below)
-  if (withHomes && n0) for (const h of data.homes) if (near(h.x, h.z)) out.push(h.x, E.hAt(h.x, h.z) - 40, h.z);
+  if (withHomes && n0) {
+    for (const h of data.homes) {
+      if (!near(h.x, h.z)) continue;
+      const y = E.hAt(h.x, h.z) - 40;
+      out.push(h.x, y, h.z, h.x - 130, y, h.z, h.x + 130, y, h.z, h.x, y, h.z - 130, h.x, y, h.z + 130); // with its name
+    }
+  }
   if (!out.length) {
     const h = data.homes[0] || { x: game.terrain.size / 2, z: game.terrain.size / 2 };
     for (const [dx, dz] of [[-350, -350], [350, -350], [-350, 350], [350, 350]]) {
@@ -221,10 +231,10 @@ export async function bestPanoYaw(game, data = collectPisteMap(game)) {
 // ---------------------------------------------------------------------------------------------------------- the scene
 
 const RELIEF_VS = /* glsl */`
-attribute vec3 aux; attribute float curv;
-varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv;
+attribute vec3 aux; attribute float curv; attribute vec3 orig;
+varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv; varying vec3 vO;
 void main() {
-  vN = normal; vAux = aux; vCurv = curv;
+  vN = normal; vAux = aux; vCurv = curv; vO = orig;
   vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -232,7 +242,7 @@ void main() {
 // colours are written as display (sRGB) values: no colour-space conversion in this shader
 const RELIEF_FS = /* glsl */`
 uniform vec3 uL; uniform vec3 uCam; uniform float uSize; uniform float uFade; uniform float uHaze0; uniform float uHaze1;
-varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv;
+varying vec3 vN; varying vec3 vAux; varying vec3 vW; varying float vCurv; varying vec3 vO;
 vec3 tone(vec3 sh, vec3 mid, vec3 li, float k) {
   return k < 0.0 ? mix(mid, sh, smoothstep(0.0, -0.9, k)) : mix(mid, li, smoothstep(0.0, 0.75, k));
 }
@@ -273,9 +283,9 @@ void main() {
   // aerial perspective: further away is paler and bluer
   float dist = distance(vW, uCam);
   c = mix(c, vec3(0.86, 0.91, 0.98), smoothstep(uHaze0, uHaze1, dist) * 0.5);
-  // never a hard cut at the edge of the map
-  float e = min(min(vW.x, vW.z), min(uSize - vW.x, uSize - vW.z));
-  gl_FragColor = vec4(c, smoothstep(0.0, uFade, e));
+  // never a hard cut at the edge of the map (world position: vO.xy) nor at the seam of an unfolded view (vO.z)
+  float e = min(min(vO.x, vO.y), min(uSize - vO.x, uSize - vO.y));
+  gl_FragColor = vec4(c, smoothstep(0.0, uFade, e) * vO.z);
 }`;
 const SKY_VS = /* glsl */`
 varying float vY;
@@ -290,12 +300,14 @@ async function buildRelief(game, E, tick) {
   const k = Math.max(1, Math.ceil(T.size / 1100 / T.cell)), s = T.cell * k;
   const N = Math.floor(n / k) + 1;
   const pos = new Float32Array(N * N * 3), nor = new Float32Array(N * N * 3), aux = new Float32Array(N * N * 3);
+  const orig = new Float32Array(N * N * 3); // world x, z (edge fade) and a fade factor (1; the seam of an unfolded view)
   const hy = new Float32Array(N * N);
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < N; j++) {
       const vi = i * k * V + j * k, q = i * N + j;
       hy[q] = E.ex(H[vi]);
       pos[q * 3] = j * s; pos[q * 3 + 1] = hy[q]; pos[q * 3 + 2] = i * s;
+      orig[q * 3] = j * s; orig[q * 3 + 1] = i * s; orig[q * 3 + 2] = 1;
       aux[q * 3] = T.rock ? T.rock[vi] : 0;
       aux[q * 3 + 1] = T.glacier ? T.glacier[vi] : 0;
     }
@@ -370,6 +382,7 @@ async function buildRelief(game, E, tick) {
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('aux', new THREE.BufferAttribute(aux, 3));
   geo.setAttribute('curv', curvAttr);
+  geo.setAttribute('orig', new THREE.BufferAttribute(orig, 3));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   return geo;
 }
@@ -378,7 +391,7 @@ async function buildRelief(game, E, tick) {
 const hash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
 
 /** the poster scene: relief, symbol trees, little houses, village clusters, lights, sky. Returns {scene, dispose} */
-async function buildScene(game, data, E, cam, L, pxPerM, tick, geo) {
+async function buildScene(game, data, E, cam, L, pxPerM, tick, geo, warp = null) {
   const T = game.terrain, scene = new THREE.Scene(), disposables = [];
   const C = cam.position;
   const dTarget = cam.position.distanceTo(new THREE.Vector3(T.size / 2, 0, T.size / 2));
@@ -419,7 +432,12 @@ async function buildScene(game, data, E, cam, L, pxPerM, tick, geo) {
       if (tr._removed?.[i]) continue;
       if (keep < 1 && hash(i, 7.3) > keep) continue;
       const h = Math.max(11 * (tr.scale?.[i] || 1), minH) * (0.85 + 0.3 * hash(i, 1.7));
-      p.set(tr.x[i], E.ex(tr.y?.[i] ?? T.heightAt(tr.x[i], tr.z[i])) - 0.12 * h, tr.z[i]);
+      const ty = E.ex(tr.y?.[i] ?? T.heightAt(tr.x[i], tr.z[i])) - 0.12 * h;
+      if (warp) {
+        const wt = warp.fwd(tr.x[i], tr.z[i]);
+        if (wt.fade < 0.5 || hash(i, 4.1) > wt.squeeze * 1.6) continue; // thinned where the fan squeezes
+        p.set(wt.x, ty, wt.z);
+      } else p.set(tr.x[i], ty, tr.z[i]);
       sc.set(h * 0.55, h, h * 0.55);
       m.compose(p, q, sc);
       im.setMatrixAt(w++, m);
@@ -441,7 +459,8 @@ async function buildScene(game, data, E, cam, L, pxPerM, tick, geo) {
     for (let i = 0; i < n; i++) {
       const a = hash(vi, i) * Math.PI * 2, r = 22 + 70 * Math.sqrt(hash(i, vi + 3.1));
       const x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r;
-      if (T.rockAt(x, z) > 0.3) continue;
+      const wx = warp ? warp.inv(x, z) : [x, z];
+      if (!wx || T.rockAt(wx[0], wx[1]) > 0.3) continue;
       houses.push({ x, z, w: 10 + 6 * hash(i, 2), d: 8 + 5 * hash(i, 5), rot: hash(i, 9) * Math.PI });
     }
   }
@@ -554,7 +573,7 @@ async function panel(game, data, E, geo, fc, W, Hr, o) {
   const back = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 2).setY(0).normalize();
   const L = right.clone().multiplyScalar(-0.8).addScaledVector(back, 0.45).setY(0).normalize();
   L.multiplyScalar(Math.cos(0.7)).setY(Math.sin(0.7));
-  const built = await buildScene(game, data, E, cam, L, pxPerM, () => o.tick(), geo);
+  const built = await buildScene(game, data, E, cam, L, pxPerM, () => o.tick(), geo, o.warp);
   if (!built || o.cancelled()) { built?.dispose(); return null; }
   await nextFrame();
   let shot;
@@ -632,13 +651,6 @@ async function panel(game, data, E, geo, fc, W, Hr, o) {
   if (inset) occ.add(lineCircles(0, 12 * U, W * 0.6, 12 * U, 14 * U));
   else occ.add(lineCircles(0, HEAD * 0.55, W, HEAD * 0.55, HEAD * 0.6));
   const LF = { mx: 0, my: 0, mw: W, mh: Hr - fadeH * 0.7 };
-  // the insets' places: no names there
-  const reserve = o.reserve || [];
-  const reserved = (x, y) => reserve.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h);
-  for (const r of reserve) {
-    const st = 9 * U;
-    for (let y = r.y; y <= r.y + r.h + st; y += st) occ.add(lineCircles(r.x, Math.min(y, r.y + r.h), r.x + r.w, Math.min(y, r.y + r.h), st));
-  }
 
   // summits: the highest top stations, up to 3, well apart, in the upper part of the domain, with their altitude
   const tops = data.lifts.map((l) => ({ x: l.bx, y: l.by, z: l.bz })).sort((a, b) => b.y - a.y);
@@ -666,13 +678,14 @@ async function panel(game, data, E, geo, fc, W, Hr, o) {
     if (!h.name) continue;
     const gy = E.hAt(h.x, h.z);
     const q = proj(h.x, gy, h.z);
-    if (!q[2] || q[0] < 0 || q[0] > W || q[1] < top0 || q[1] > LF.mh || reserved(q[0], q[1]) || !seen(h.x, gy + 6, h.z)) continue;
+    if (!q[2] || q[0] < 0 || q[0] > W || q[1] < top0 || q[1] > LF.mh || !seen(h.x, gy + 6, h.z)) continue;
     const y = q[1] + 16 * U * k;
     ctx.font = font(900, vfs);
     const txt = h.name.toUpperCase(), tw = measureSpaced(ctx, txt, 0.08 * vfs);
-    occ.add(lineCircles(q[0] - tw / 2, y, q[0] + tw / 2, y, vfs * 0.62));
-    village.push({ txt, px: q[0], py: y });
-    content.push([q[0], y]);
+    const edge = tw / 2 + vfs * 0.6 + 30 * U * k, px = clamp(q[0], edge, W - edge); // the whole name on the picture
+    occ.add(lineCircles(px - tw / 2, y, px + tw / 2, y, vfs * 0.62));
+    village.push({ txt, px, py: y });
+    content.push([px, y]);
   }
   // service pictos above their building
   const badgeR = 8.5 * U * k, badges = [];
@@ -740,7 +753,12 @@ async function panel(game, data, E, geo, fc, W, Hr, o) {
     ctx.fillStyle = fade; ctx.fillRect(0, Hr - fadeH, W, fadeH);
   }
   // north on the picture: project a short northward step from the middle of the view
-  const a = proj(target.x, target.y, target.z), b = proj(target.x, target.y, target.z - dist * 0.05);
+  let a = proj(target.x, target.y, target.z), b = proj(target.x, target.y, target.z - dist * 0.05);
+  const w0 = o.warp && o.warp.inv(target.x, target.z);
+  if (w0) { // unfolded: the local north at the middle of the view
+    const w1 = o.warp.fwd(w0[0], w0[1] - dist * 0.05);
+    b = proj(w1.x, target.y, w1.z);
+  }
   drawNorth(ctx, na[0], na[1], naR, Math.atan2(b[0] - a[0], -(b[1] - a[1])));
   return { canvas, hidden, content };
 }
@@ -780,10 +798,14 @@ export async function renderPanoMap(game, opts = {}) {
   const cancelled = opts.isCancelled || (() => false);
   const progress = opts.onProgress || (() => {});
   await loadFonts();
-  const data = collectPisteMap(game);
-  const E = exaggerator(data, game.terrain);
+  let data = collectPisteMap(game);
+  let E = exaggerator(data, game.terrain);
   progress(0.05);
-  const yaw = opts.view && PANO_VIEWS[opts.view] != null ? PANO_VIEWS[opts.view] : await bestPanoYaw(game, data);
+  // unfolded (experimental): the mountain bent round its summit so that its faces show at once; no insets
+  const warp = opts.view === 'unfold' ? makeUnfold(data, game.terrain) : null;
+  if (warp) { data = warpData(data, warp); E = warpExaggerator(E, warp); }
+  const yaw = warp ? warp.yaw
+    : opts.view && PANO_VIEWS[opts.view] != null ? PANO_VIEWS[opts.view] : await bestPanoYaw(game, data);
   if (cancelled()) return null;
   progress(0.15);
   const pts = framePoints(game, data, E, true);
@@ -796,20 +818,20 @@ export async function renderPanoMap(game, opts = {}) {
   let W = Math.round(clamp(ext * 0.7, 2000, Math.min(3600, maxDim)));
   let Hr = Math.round(W / fc.aspect);
   while (W * (Hr + FOOT) > 9e6 && W > 1200) { W -= 100; Hr = Math.round(W / fc.aspect); }
-  const H = Hr + Math.round(FOOT);
+  let H = Hr + Math.round(FOOT);
 
   let t0 = performance.now(), pf = 0.15;
   const tick = async () => {
     if (performance.now() - t0 > 14) { progress(pf); await nextFrame(); t0 = performance.now(); return cancelled(); }
     return false;
   };
-  const geo = await buildRelief(game, E, tick);
+  const geo = await buildRelief(game, E, tick); // uses E.ex only (the same bent or not)
   if (!geo || cancelled()) { geo?.dispose(); return null; }
+  if (warp) warpRelief(geo, warp);
   try {
     // insets, planned before drawing: the pistes the main view hides, from the side that shows them (at most 2)
-    const naR = 17 * U, b = 5 * U, m = 12 * U, plans = [];
-    let todo = opts.insets === false ? [] : survey(game, data, E, fc, W, Hr, null).hidden;
-    const content = todo.length ? survey(game, data, E, fc, W, Hr, new Set()).content : [];
+    const b = 5 * U, plans = [];
+    let todo = opts.insets === false || warp ? [] : survey(game, data, E, fc, W, Hr, null).hidden;
     const yaws = [yaw];
     for (let n = 0; n < 2 && todo.length; n++) {
       if (await tick()) return null;
@@ -818,41 +840,45 @@ export async function renderPanoMap(game, opts = {}) {
       yaws.push(yI);
       const sub = { ...data, pistes: todo.map((i) => data.pistes[i]) };
       const fcI = frameCamera(framePoints(game, sub, E, true), yI, INSET_BOX);
-      let Wi = Math.round(W * 0.35), Hi = Math.round(Wi / fcI.aspect);
-      const maxH = Math.round((Hr - HEAD - 2 * naR - 40 * U) * 0.62);
-      if (Hi > maxH) { Hi = maxH; Wi = Math.round(Hi * fcI.aspect); }
       const watch = new Set(todo);
-      plans.push({ fc: fcI, w: Wi, h: Hi, face: faceKey(yI), watch });
-      todo = survey(game, data, E, fcI, Wi, Hi, watch).hidden; // still hidden from there: another face
+      plans.push({ fc: fcI, face: faceKey(yI), watch });
+      todo = survey(game, data, E, fcI, 900, Math.round(900 / fcI.aspect), watch).hidden; // still hidden: another face
     }
-    // their places: the emptiest corners, off the title, the north arrow and the footer
-    const used = [];
-    for (const pl of plans) {
-      const w = pl.w + 2 * b, h = pl.h + 2 * b;
-      let best = null, bestN = Infinity;
-      for (const c of [
-        { x: PAD, y: HEAD + 10 * U }, { x: W - PAD - w, y: HEAD + 2 * naR + 16 * U },
-        { x: PAD, y: Hr - m - h }, { x: W - PAD - w, y: Hr - m - h },
-      ]) {
-        if (used.some((u) => c.x < u.x + u.w + m && u.x < c.x + w + m && c.y < u.y + u.h + m && u.y < c.y + h + m)) continue;
-        let nPts = 0;
-        for (const q of content) if (q[0] > c.x - m && q[0] < c.x + w + m && q[1] > c.y - m && q[1] < c.y + h + m) nPts++;
-        if (nPts < bestN) { bestN = nPts; best = c; }
+    // their place: a column of their own on the right of the poster, never over the main view; the poster gets wider
+    // (within the pixel budget) and the insets are stacked in it, as big as the column allows
+    let colW = 0;
+    if (plans.length) {
+      const colOf = (w) => Math.round(w * 0.36);
+      while ((W + colOf(W)) * (Hr + FOOT) > 9e6 && W > 1200) { W -= 100; Hr = Math.round(W / fc.aspect); }
+      H = Hr + Math.round(FOOT);
+      colW = colOf(W);
+      const gap = 14 * U, y0 = HEAD + 6 * U, y1 = Hr - 10 * U;
+      let w = colW - PAD - 6 * U; // card width
+      const hOf = (pl, cw) => Math.round((cw - 2 * b) / pl.fc.aspect) + 2 * b;
+      let tot = plans.reduce((a, pl) => a + hOf(pl, w), 0) + gap * (plans.length - 1);
+      if (tot > y1 - y0) { w = Math.floor(2 * b + ((w - 2 * b) * (y1 - y0 - gap * (plans.length - 1))) / (tot - gap * (plans.length - 1))); tot = y1 - y0; }
+      let y = y0 + Math.max(0, (y1 - y0 - (plans.reduce((a, pl) => a + hOf(pl, w), 0) + gap * (plans.length - 1))) / 2);
+      for (const pl of plans) {
+        pl.w = w - 2 * b; pl.h = hOf(pl, w) - 2 * b;
+        pl.at = { x: Math.round(W + (colW - PAD - w) / 2), y: Math.round(y) };
+        y += pl.h + 2 * b + gap;
       }
-      if (!best) break;
-      pl.at = best;
-      used.push({ ...best, w, h });
     }
-
     pf = 0.35;
-    const main = await panel(game, data, E, geo, fc, W, Hr, { k: 1, tick, cancelled, ext, reserve: used });
+    const main = await panel(game, data, E, geo, fc, W, Hr, { k: 1, tick, cancelled, ext, warp });
     if (!main) return null;
+    const TW = W + colW;
     const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
+    canvas.width = TW; canvas.height = H;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, TW, H);
     ctx.drawImage(main.canvas, 0, 0);
     main.canvas.width = main.canvas.height = 0;
+    if (colW) { // the main view fades into the paper of the insets' column
+      const fw = 28 * U, fade = ctx.createLinearGradient(W - fw, 0, W, 0);
+      fade.addColorStop(0, 'rgba(247,249,253,0)'); fade.addColorStop(1, PAPER);
+      ctx.fillStyle = fade; ctx.fillRect(W - fw, 0, fw, Hr);
+    }
 
     let nIns = 0;
     for (const [n, pl] of plans.entries()) {
@@ -877,15 +903,20 @@ export async function renderPanoMap(game, opts = {}) {
       nIns++;
     }
 
-    const F = { mx: PAD, my: 0, mw: W - 2 * PAD, mh: Hr };
+    const F = { mx: PAD, my: 0, mw: TW - 2 * PAD, mh: Hr };
     drawHeader(ctx, F, data, true);
     drawFooter(ctx, F, data);
-    grain(ctx, W, H);
+    if (warp) { // the bent picture is not a map to scale
+      ctx.font = font(700, 8.5 * U, 'italic'); ctx.fillStyle = MUTED; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+      ctx.fillText(t('pmap.notToScale'), F.mx + F.mw - 2 * U, F.my + F.mh + 23 * U);
+      ctx.textAlign = 'left';
+    }
+    grain(ctx, TW, H);
     // a printed frame
     ctx.lineWidth = 2.2 * U; ctx.strokeStyle = INK;
-    ctx.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
+    ctx.strokeRect(4 * U, 4 * U, TW - 8 * U, H - 8 * U);
     ctx.lineWidth = 0.8 * U;
-    ctx.strokeRect(7 * U, 7 * U, W - 14 * U, H - 14 * U);
+    ctx.strokeRect(7 * U, 7 * U, TW - 14 * U, H - 14 * U);
     progress(1);
     return { canvas, yaw, insets: nIns };
   } finally {
