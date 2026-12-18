@@ -1,5 +1,5 @@
-// Problem icons: small pastel billboard icons floating above lifts with a long queue (red clock), pistes with poor
-// or no snow (snowflake with a slash) and buildings that are full (people). They are clickable in the select tool
+// Problem icons: small pastel billboard icons floating above lifts with a long queue (red clock), pistes closed for
+// lack of snow (red snowflake with a slash; thin snow is only in the piste panel, the Neige layer and the advice) and buildings that are full (people). They are clickable in the select tool
 // (selects the entity -> info panel). Injured skiers who need attention get a red cross (gone as soon as a patroller
 // is on the way); skiers limping down alone get the cross too. Care buildings (welcome center, main patrol station)
 // with every bed taken and casualties queuing get a bed icon. Pistes / lifts that are not connected are handled by networkMarkers.js.
@@ -7,7 +7,7 @@
 // Icons keep a constant size on screen (sizeAttenuation = false) up close and shrink when the camera zooms out
 // (iconScale, applied in onBeforeRender: one multiply per visible icon); the pool is reused.
 import * as THREE from 'three';
-import { PISTE, QUEUE, CHOICE } from '../config/balance.js';
+import { QUEUE, CHOICE } from '../config/balance.js';
 import { SKIER_STATE } from '../sim/skiers.js';
 
 const QUEUE_ON = QUEUE.ICON_ON;     // estimated wait (sim seconds) from which a lift gets the clock
@@ -62,7 +62,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#e3eeff', '#4a86e8'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#ffe4e2', '#e0605e'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -193,10 +193,9 @@ export class ProblemIcons {
         this._put('shuttle', 'lift', bid, x, terrain.heightAt(x, z) + LIFT_UP + 8, z);
       }
     }
-    // pistes: closed for lack of snow, or poor snow
+    // pistes: closed for lack of snow only (thin snow is a state, not an emergency: panel, Neige layer, advice)
     for (const p of st.pistes) {
-      const depth = p.snowDepth == null ? 99 : p.snowDepth;
-      if (!(p.autoClosed || depth < PISTE.POOR_BELOW_CM)) continue;
+      if (!p.autoClosed) continue;
       if (!entityPos(g, 'piste', p.id, this._pos)) continue;
       this._put('snow', 'piste', p.id, this._pos.x, terrain.heightAt(this._pos.x, this._pos.z) + PISTE_UP, this._pos.z);
     }
