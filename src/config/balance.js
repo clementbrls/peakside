@@ -45,9 +45,13 @@ export const CALENDAR = {
 export const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
 export const LEVEL_MIX = [0.3, 0.4, 0.2, 0.1]; // share of visitors by level
 
-// Piste difficulty is derived from the 85th percentile slope (rise/run) measured over 10 m windows.
+// Piste difficulty = its hardest SUSTAINED passage ("the wall"), like real pistes: the steepest mean slope (rise/run)
+// over WALL_LEN metres of centerline (the whole piste if shorter). Calibrated on the real pistes of Tignes (OSM, on the
+// game's DEM terrain, docs/GDD.md "Couleur des pistes"): the old rule (85th percentile of 10 m windows, black > 60 %)
+// came out about one colour easier than the official one.
 export const PISTE = {
-  DIFFICULTY_THRESHOLDS: [0.25, 0.4, 0.6], // <=0.25 green, <=0.40 blue, <=0.60 red, else black
+  DIFFICULTY_THRESHOLDS: [0.25, 0.4, 0.5], // wall slope <=0.25 green, <=0.40 blue, <=0.50 red, else black
+  WALL_LEN: 50,            // game m (75 m displayed) of the sustained window that decides the colour
   MAX_SLOPE: 1.0,          // > 100% is not buildable (shown red in preview)
   MIN_DESCENT: -0.03,      // a segment may climb at most 3% (skiers glide); steeper uphill = invalid
   WIDTH_MIN: 8, WIDTH_MAX: 36, WIDTH_DEFAULT: 16,

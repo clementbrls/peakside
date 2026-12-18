@@ -274,7 +274,9 @@ export class HintSystem {
       }
       return q.by - p.by;
     }).slice(0, 4);
-    const bends = target === 0 ? [-90, -45, 0, 45, 90] : target === 1 ? [-50, 0, 50] : [-25, 0, 25];
+    // green and red: wide bends, so a traverse can skirt a wall (the colour is the steepest 75 m: a straight line from
+    // a high lift top is often black)
+    const bends = target === 1 ? [-50, 0, 50] : [-90, -45, 0, 45, 90];
     let previews = 0, best = null, bestScore = Infinity, bestAny = null, bestAnyScore = Infinity;
     for (const L of order) {
       let ux = L.bx - L.ax, uz = L.bz - L.az;
@@ -326,7 +328,7 @@ export class HintSystem {
     const { pts, res, d } = pick;
     if (d < target) {
       // the existing lifts do not reach steep enough ground: suggest a lift there first
-      const lift = this._suggestLift('tbar', { slopeTarget: target >= 2 ? 0.48 : 0.32, lenPref: 320 });
+      const lift = this._suggestLift('tbar', { slopeTarget: target >= 2 ? 0.42 : 0.3, lenPref: 320 }); // a lift line's mean slope: the piste's wall is steeper
       if (lift.ok && !lift.locked) {
         lift.tipKey = 'tutorial.tip.steeperLift';
         lift.tipParams = { color: t(`panel.diff.${DIFF_IDS[target]}`).toLowerCase() };

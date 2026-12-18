@@ -26,7 +26,7 @@ export default {
   'mission.bluePiste': 'Draw a blue piste',
   'mission.bluePiste.hint': 'A steeper slope (25 to 40 %) from a lift top makes a blue piste.',
   'mission.threeColors': 'Connect pistes of three colors',
-  'mission.threeColors.hint': 'Add a red piste (40 to 60 % slope): every level finds its piste.',
+  'mission.threeColors.hint': 'Add a red piste (40 to 50 % slope): every level finds its piste.',
   'mission.visitors1': 'Welcome {n} skiers in one week',
   'mission.visitors1.hint': 'Grow the area, add services and keep a fair price.',
   'mission.school': 'Open a ski school',

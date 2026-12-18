@@ -1,4 +1,4 @@
-// Stacked toasts listening to the `toast` event: { text, kind: 'info'|'good'|'bad'|'money', params? }
+// Stacked toasts listening to the `toast` event: { text, kind: 'info'|'good'|'bad'|'money', params?, ms? (lifetime) }
 import { el } from './dom.js';
 import { t } from '../core/i18n.js';
 import { confirmModal } from './kit.js';
@@ -26,7 +26,7 @@ export class Toasts {
     if (last && last.dataset.text === text) { last.classList.remove('out'); last._until = performance.now() + LIFETIME; this._bump(last); return; }
     const node = el('div', { class: `toast toast-${kind}`, role: 'status', dataset: { text } }, text);
     // optional action button (e.g. "Borrow X": economy.spend refusal); the toast stays longer, the button takes clicks
-    const life = (p && p.ttl) || LIFETIME;
+    const life = (p && (p.ttl || (p.ms > 0 ? p.ms : 0))) || LIFETIME; // ttl (actions) / ms (long notices)
     if (p.action) {
       node.classList.add('toast-act');
       node.append(el('button', { class: 'btn btn-small btn-primary', text: p.action.label, onclick: () => { node.remove(); this.game.events.emit(p.action.event, p.action); } }));

@@ -33,6 +33,9 @@ export default {
   'piste.tip.cost': 'Cost',
   'piste.tip.costDelta': 'Extra cost',
   'piste.tip.trees': 'Trees cut: {n}',
+  // the wall: the steepest sustained passage (striped on the preview), which decides the colour
+  'piste.tip.wall': 'Wall (striped): {pct}% over {len}',
+  'piste.reclassified': 'Piste grading has changed (the steepest passage decides): {n} piste(s) changed colour.',
   'piste.tip.width': 'Width: {w} m',
   'piste.tip.start': 'Run start',
   'piste.tip.points': '{n} points',

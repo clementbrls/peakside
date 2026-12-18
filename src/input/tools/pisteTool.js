@@ -200,6 +200,7 @@ export class PisteTool {
     this.tipHead = el('div', { style: { fontWeight: '800' } });
     this.tipMain = el('div', { style: { fontWeight: '700' } });
     this.tipSub = el('div', { style: { color: 'var(--muted)', fontSize: '12px' } });
+    this.tipWall = el('div', { style: { fontSize: '12px', fontWeight: '700' } });   // the striped passage that decides the colour
     this.tipWarn = el('div', { style: { color: 'var(--bad)', fontWeight: '800' } });
     this.tipStart = el('div', { style: { fontWeight: '700', fontSize: '12px' } });
     this.tipEnd = el('div', { style: { fontWeight: '700', fontSize: '12px' } });
@@ -212,7 +213,7 @@ export class PisteTool {
         borderRadius: '12px', background: 'rgba(255,255,255,0.93)', boxShadow: 'var(--shadow)', fontSize: '13px', color: 'var(--text)',
         lineHeight: '1.3', whiteSpace: 'nowrap',
       },
-    }, [this.tipHead, this.tipMain, this.tipSub, this.tipStart, this.tipEnd, this.tipRev, this.tipWarn, this.tipFinish]);
+    }, [this.tipHead, this.tipMain, this.tipWall, this.tipSub, this.tipStart, this.tipEnd, this.tipRev, this.tipWarn, this.tipFinish]);
     this.tipHead.prepend(this.tipDot);
     this.tipHeadText = document.createTextNode('');
     this.tipHead.append(this.tipHeadText);
@@ -655,6 +656,10 @@ export class PisteTool {
     const pos = geo.attributes.position.array, col = geo.attributes.color.array;
     const P = res.polyline, hw = res.halfWidth;   // full real width: the preview matches the built ribbon
     const allBad = res.reason === 'piste.invalid.outside' || res.reason === 'piste.invalid.home';
+    // the wall (the sustained passage that decides the colour, pistes.analyzePolyline) is striped light / dark every
+    // 4 m so the player sees what to go around; not on green pistes (nothing to avoid)
+    const wall = res.difficulty > 0 && res.wall ? res.wall : null;
+    const lit = this._litC || (this._litC = new THREE.Color()), white = this._whiteC || (this._whiteC = new THREE.Color('#ffffff'));
     for (let i = 0; i < n; i++) {
       const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
       let tx = P[i1 * 3] - P[i0 * 3], tz = P[i1 * 3 + 2] - P[i0 * 3 + 2];
@@ -668,7 +673,11 @@ export class PisteTool {
       pos[o + 6] = cx - nx; pos[o + 7] = T.heightAt(cx - nx, cz - nz) + 0.55; pos[o + 8] = cz - nz;
       const k = Math.min(i, res.n - 2);
       const bad = allBad || res.segmentInvalid[k] === 1;
-      const c = bad ? RED : this._diffColor(res.segmentDifficulties[k]);
+      let c = bad ? RED : this._diffColor(res.segmentDifficulties[k]);
+      if (!bad && wall && i >= wall.i0 && i <= wall.i1) {   // the whole wall in the piste's colour, striped
+        c = this._diffColor(res.difficulty);
+        if ((i - wall.i0) & 2) c = lit.copy(c).lerp(white, 0.55);
+      }
       for (let v = 0; v < 3; v++) { col[o + v * 3] = c.r; col[o + v * 3 + 1] = c.g; col[o + v * 3 + 2] = c.b; }
     }
     geo.attributes.position.needsUpdate = true;
@@ -710,7 +719,7 @@ export class PisteTool {
     const cur = this._cursorPt;
     if (!ev || (!cur && !res)) { this.tip.style.display = 'none'; return; }
     const edit = this.editId != null;
-    let head = '', main = '', sub = '', warn = '', dot = '#9aa1b3', links = null;
+    let head = '', main = '', sub = '', warn = '', wall = '', dot = '#9aa1b3', links = null;
     if (!res) {
       if (cur && cur.kind) head = t(`piste.snap.${cur.kind}`);
       else head = edit ? t('piste.tool.editTitle') : t('piste.tip.start');
@@ -733,6 +742,7 @@ export class PisteTool {
         parts.unshift(fmtAltRange(hi, lo));
       }
       if (res.trees > 0) parts.push(t('piste.tip.trees', { n: res.trees }));
+      if (res.difficulty > 0 && res.wall) wall = t('piste.tip.wall', { pct: Math.round(res.wall.slope * 100), len: fmtMeters(PISTE.WALL_LEN) });
       sub = parts.join(' · ');
       if (!res.valid && res.reason) warn = t(res.reason, res.reasonParams || undefined);
       // the connection status of both ends is shown on the map (rings + labels): only the reversal note here
@@ -748,6 +758,8 @@ export class PisteTool {
     this.tipMain.style.display = main ? '' : 'none';
     if (!main) this.tipMain.style.color = 'var(--text)';
     this.tipSub.textContent = sub;
+    this.tipWall.textContent = wall;
+    this.tipWall.style.display = wall ? '' : 'none';
     const setLink = (node, info) => {
       node.textContent = info ? info.text : '';
       node.style.color = info ? (info.ok ? 'var(--good)' : '#d98a1f') : '';

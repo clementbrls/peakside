@@ -26,7 +26,7 @@ export default {
   'mission.bluePiste': 'Tracer une piste bleue',
   'mission.bluePiste.hint': 'Une pente plus soutenue (25 à 40 %) depuis une arrivée de remontée donne une piste bleue.',
   'mission.threeColors': 'Relier des pistes de trois couleurs',
-  'mission.threeColors.hint': 'Ajoutez une piste rouge (pente de 40 à 60 %) : chaque niveau trouve sa piste.',
+  'mission.threeColors.hint': 'Ajoutez une piste rouge (pente de 40 à 50 %) : chaque niveau trouve sa piste.',
   'mission.visitors1': 'Accueillir {n} skieurs en une semaine',
   'mission.visitors1.hint': 'Agrandissez le domaine, ajoutez des services et gardez un prix juste.',
   'mission.school': 'Ouvrir une école de ski',
