@@ -2,7 +2,8 @@
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
-import { TIME } from '../config/balance.js';
+import { TIME, CALENDAR } from '../config/balance.js';
+import { fmtWeekDates } from './kit.js';
 import { isTyping } from './dom.js';
 import { snowDatum } from '../sim/snow.js';
 import { FastForward } from '../sim/fastForward.js';
@@ -10,6 +11,7 @@ import { uiPx } from './uiScale.js';
 import { levelGauge, levelNeeds } from './demandView.js';
 
 const SPEED_ICONS = ['pause', 'play', 'play2', 'play3'];
+const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 const WEATHER_ICON = { sunny: 'sunny', cloudy: 'cloudy', snow: 'snowy', storm: 'storm' };
 
 export class Hud {
@@ -88,6 +90,20 @@ export class Hud {
     this.dateMain = el('span', { class: 'clock-week' });
     this.datePeriod = el('span', { class: 'clock-sub' });
     this.dayFill = el('i');
+    // season timeline: periods as segments + a "now" marker (tap / hover: where we are in the season)
+    this.seasonBar = el('span', { class: 'clock-season', role: 'img' }, CALENDAR.phases.map((ph) => el('i', {
+      class: ph.holiday ? 'hol' : '', style: `flex: ${ph.to - ph.from + 1}`,
+    })));
+    this.seasonFill = el('b', { class: 'season-now' });
+    this.seasonBar.append(this.seasonFill);
+    this.seasonPop = el('div', { class: 'season-pop' });
+    this.seasonPop.hidden = true;
+    this.date.append(this.seasonBar);
+    this.date.addEventListener('click', (e) => {
+      if (e.target.closest('.speed')) return;
+      this.seasonPop.hidden = !this.seasonPop.hidden;
+      if (!this.seasonPop.hidden) { clearTimeout(this._popT); this._popT = setTimeout(() => { this.seasonPop.hidden = true; }, 5000); }
+    });
     this.date.append(this.timeEl, el('span', { class: 'stack clock-date' }, [this.dateMain, this.datePeriod]), el('span', { class: 'clock-day' }, this.dayFill));
 
     this.visitors = mk('chip-visitors', 'users');
@@ -132,6 +148,7 @@ export class Hud {
       el('div', { class: 'hud-group' }, [this.visitors, this.rep, this.weather]),
     ]);
     parent.append(this.root);
+    this.root.append(this.seasonPop);
     // the HUD wraps on narrow screens: panels placed under it read its height (--hud-h, style.css)
     if (typeof ResizeObserver === 'function') {
       this._ro = new ResizeObserver(() => parent.style.setProperty('--hud-h', `${this.root.offsetHeight}px`));
@@ -218,6 +235,26 @@ export class Hud {
     this.moneyVal.classList.toggle('neg', this._shown < 0);
   }
 
+  /** season timeline: marker position + the "Week 6 of 20 · ... in 2 weeks · season ends in 9 weeks" text */
+  _refreshSeason(wk, total, season, ph) {
+    const left = `${((wk - 0.5) / total * 100).toFixed(1)}%`;
+    if (this.seasonFill.style.left !== left) this.seasonFill.style.left = left;
+    const key = `${wk}|${season}`;
+    if (this._seasonKey === key) return;
+    this._seasonKey = key;
+    const parts = [t('ui.season.week', { week: wk, total, season })];
+    const name = (x) => t(x.holiday || x.id === 'lateSeason' ? `ui.period.${x.id}` : `ui.phase.${x.id}`);
+    if (ph && (ph.holiday)) parts.push(t('ui.season.now', { name: name(ph) }));
+    const nx = CALENDAR.phases.find((x) => x.holiday && x.from > wk);
+    if (nx) { const n = nx.from - wk; parts.push(t(n === 1 ? 'ui.season.in1' : 'ui.season.inN', { name: lc(name(nx)), n })); }
+    const end = total - wk;
+    parts.push(end <= 0 ? t('ui.season.last') : t(end === 1 ? 'ui.season.endIn1' : 'ui.season.endInN', { n: end }));
+    const txt = parts.join(' · ');
+    this.date.title = txt;
+    this.seasonBar.setAttribute('aria-label', txt);
+    this.seasonPop.textContent = txt;
+  }
+
   refresh() {
     const g = this.game, s = g.state, tm = s.time, c = g.clock;
     this._set('money', this.moneyVal, fmtMoney(Math.round(this._shown ?? s.money)));
@@ -235,10 +272,13 @@ export class Hud {
     this.timeEl.classList.toggle('off', tm.phase !== 'day');
     const ffOk = this.ff.available();
     if (this.ffBtn.hidden === ffOk) this.ffBtn.hidden = !ffOk;
-    this._set('date', this.dateMain, t('ui.dateWeek', { week: tm.day }));
+    const total = TIME.SEASON_WEEKS, wk = Math.max(1, Math.min(total, tm.day | 0));
+    this._set('date', this.dateMain, t('ui.dateWeekOf', { week: wk, total }));
     const p = c.period();
-    this._set('period', this.datePeriod, p ? `${t('ui.dateSeason', { season: tm.season })} · ${t(`ui.period.${p}`)}` : t('ui.dateSeason', { season: tm.season }));
+    const ph = CALENDAR.phases.find((x) => wk >= x.from && wk <= x.to);
+    this._set('period', this.datePeriod, `${fmtWeekDates(wk)} · ${ph ? t(ph.holiday || ph.id === 'lateSeason' ? `ui.period.${ph.id}` : `ui.phase.${ph.id}`) : ''}`);
     this.datePeriod.classList.toggle('holiday', !!p);
+    this._refreshSeason(wk, total, tm.season, ph);
     const f = tm.phase === 'day' ? (tm.minutes - TIME.DAY_START_MIN) / (TIME.DAY_END_MIN - TIME.DAY_START_MIN) : tm.phase === 'night' ? 1 : 0;
     const dayW = `${Math.round(Math.min(1, Math.max(0, f)) * 1000) / 10}%`;
     if (this.dayFill.style.width !== dayW) this.dayFill.style.width = dayW;

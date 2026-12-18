@@ -40,6 +40,16 @@ export const CALENDAR = {
     { id: 'easter', from: 18, to: 19 },
     { id: 'lateSeason', from: 20, to: 20 },
   ],
+  // Whole-season timeline of the HUD date chip (labels only, contiguous weeks 1..SEASON_WEEKS); `holiday` = busy period.
+  phases: [
+    { id: 'opening', from: 1, to: 2 },
+    { id: 'christmas', from: 3, to: 4, holiday: true },
+    { id: 'january', from: 5, to: 9 },
+    { id: 'winterBreak', from: 10, to: 13, holiday: true },
+    { id: 'march', from: 14, to: 17 },
+    { id: 'easter', from: 18, to: 19, holiday: true },
+    { id: 'lateSeason', from: 20, to: 20 },
+  ],
 };
 
 export const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
