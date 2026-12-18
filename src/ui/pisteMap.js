@@ -742,9 +742,6 @@ export function drawFooter(ctx, F, data) {
   for (let d = 0; d < 4; d++) {
     item((x0, y) => { ctx.lineCap = 'round'; strokePath(ctx, [[x0 + 2 * U, y], [x0 + 17 * U, y]], PISTE_COLORS[d], 3.6 * U); }, t(`pmap.diff.${d}`));
   }
-  if (data.hiddenN > 0) { // perspective poster: stretches behind the relief are dashed
-    item((x0, y) => { ctx.save(); ctx.setLineDash([3 * U, 3 * U]); ctx.globalAlpha = 0.6; strokePath(ctx, [[x0 + 2 * U, y], [x0 + 17 * U, y]], MUTED, 2.4 * U); ctx.restore(); }, t('pmap.hiddenLegend'));
-  }
   const styles = new Set(data.lifts.map((l) => LIFT_STYLE[l.type] || 'chair'));
   for (const st of ['carpet', 'surface', 'chair', 'gondola']) {
     if (!styles.has(st)) continue;

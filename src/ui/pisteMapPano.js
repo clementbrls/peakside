@@ -16,6 +16,9 @@
 // altitudes, village names, service pictos, title, stats, legend, north arrow, paper grain and a frame. What a ridge
 // hides is found with a ray march on the (exaggerated) heightmap.
 //
+// Faces the main view hides (pistes on the other side of the mountain) get an inset: a smaller view from the side
+// that shows them, in the emptiest corner of the poster.
+//
 // Viewpoint: 'auto' looks from the valley (the lowest points of the domain) towards the highest summit, like official
 // maps, unless too many pistes hide behind ridges from there; then the compass direction that shows the most.
 import * as THREE from 'three';
@@ -50,7 +53,7 @@ function exaggerator(data, T) {
 }
 
 /** points the frame must hold: piste samples, lift stations, buildings near the ski area (flat x, y, z; exaggerated) */
-function framePoints(game, data, E) {
+function framePoints(game, data, E, withHomes = false) {
   const out = [];
   for (const p of data.pistes) {
     const A = p.P;
@@ -65,6 +68,8 @@ function framePoints(game, data, E) {
   };
   const n0 = out.length;
   for (const b of data.buildings) if (!n0 || near(b.x, b.z)) out.push(b.x, E.hAt(b.x, b.z) + 8, b.z);
+  // an inset also holds the villages its pistes reach (with room for the name below)
+  if (withHomes && n0) for (const h of data.homes) if (near(h.x, h.z)) out.push(h.x, E.hAt(h.x, h.z) - 40, h.z);
   if (!out.length) {
     const h = data.homes[0] || { x: game.terrain.size / 2, z: game.terrain.size / 2 };
     for (const [dx, dz] of [[-350, -350], [350, -350], [-350, 350], [350, 350]]) {
@@ -79,7 +84,9 @@ function framePoints(game, data, E) {
  * A camera looking from `yaw` that frames the points, with room for the title on top and the fade at the bottom.
  * The aspect follows the domain (between 5:4 and 16:10). Returns {cam, aspect, target, dist}.
  */
-function frameCamera(pts, yaw) {
+const MAIN_BOX = { mL: -0.92, mR: 0.92, mB: -0.84, mT: 0.7 };
+const INSET_BOX = { mL: -0.86, mR: 0.86, mB: -0.8, mT: 0.72 };
+function frameCamera(pts, yaw, box = MAIN_BOX) {
   const cam = new THREE.PerspectiveCamera(FOV, 1.5, 10, 1e5);
   const dir = dirOf(yaw);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -92,7 +99,7 @@ function frameCamera(pts, yaw) {
   let d = Math.max(x1 - x0, z1 - z0, 600) * 2.2 + 400;
   const v = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   // wanted NDC box: a little room on the sides, the title band on top, the fade at the bottom
-  const mL = -0.92, mR = 0.92, mB = -0.84, mT = 0.7;
+  const { mL, mR, mB, mT } = box;
   let aspect = 1.5;
   for (let it = 0; it < 8; it++) {
     cam.aspect = aspect;
@@ -313,10 +320,8 @@ async function buildRelief(game, E, tick) {
 const hash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
 
 /** the poster scene: relief, symbol trees, little houses, village clusters, lights, sky. Returns {scene, dispose} */
-async function buildScene(game, data, E, cam, L, pxPerM, tick) {
+async function buildScene(game, data, E, cam, L, pxPerM, tick, geo) {
   const T = game.terrain, scene = new THREE.Scene(), disposables = [];
-  const geo = await buildRelief(game, E, tick);
-  if (!geo) return null;
   const C = cam.position;
   const dTarget = cam.position.distanceTo(new THREE.Vector3(T.size / 2, 0, T.size / 2));
   const relief = new THREE.Mesh(geo, new THREE.ShaderMaterial({
@@ -328,7 +333,7 @@ async function buildScene(game, data, E, cam, L, pxPerM, tick) {
   }));
   relief.renderOrder = 0;
   scene.add(relief);
-  disposables.push(geo, relief.material);
+  disposables.push(relief.material); // the relief geometry is shared by the main view and the insets
 
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, depthTest: false, depthWrite: false }));
   sky.frustumCulled = false; sky.renderOrder = -1;
@@ -451,178 +456,181 @@ function grain(ctx, W, H) {
 }
 
 /**
- * The panorama poster.
- * @param {object} game
- * @param {{view?:'auto'|'n'|'e'|'s'|'w', onProgress?:(f:number)=>void, isCancelled?:()=>boolean}} [opts]
- * @returns {Promise<{canvas:HTMLCanvasElement, yaw:number}|null>} null when cancelled
+ * What a view shows, without drawing it: the indices of the `watch` pistes (all if null) left mostly behind the relief
+ * (> 25 % of their samples in the frame hidden), and the poster points that hold pistes or lifts.
  */
-export async function renderPanoMap(game, opts = {}) {
-  const cancelled = opts.isCancelled || (() => false);
-  const progress = opts.onProgress || (() => {});
-  await loadFonts();
-  const data = collectPisteMap(game);
-  const T = game.terrain;
-  const E = exaggerator(data, T);
-  progress(0.05);
-  const yaw = opts.view && PANO_VIEWS[opts.view] != null ? PANO_VIEWS[opts.view] : await bestPanoYaw(game, data);
-  if (cancelled()) return null;
-  progress(0.2);
-  const pts = framePoints(game, data, E);
-  const { cam, aspect, target, dist } = frameCamera(pts, yaw);
-  // poster size: wider for a bigger domain (room for the names), within the canvas budget (iOS: < 16.7 Mpx)
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (let i = 0; i < pts.length; i += 3) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]); }
-  const ext = Math.max(x1 - x0, z1 - z0, 600);
-  const maxDim = Math.min(4096, game.renderer.capabilities?.maxTextureSize || 4096);
-  let W = Math.round(clamp(ext * 0.7, 2000, Math.min(3600, maxDim)));
-  let Hr = Math.round(W / aspect);
-  while (W * (Hr + FOOT) > 9e6 && W > 1200) { W -= 100; Hr = Math.round(W / aspect); }
-  const H = Hr + Math.round(FOOT);
-  const pxPerM = W / (2 * dist * Math.tan((FOV * Math.PI) / 360) * aspect);
+function survey(game, data, E, fc, W, Hr, watch) {
+  const { cam } = fc, T = game.terrain, C = cam.position, v3 = new THREE.Vector3();
+  const proj = (x, y, z) => { v3.set(x, y, z).project(cam); return [(v3.x + 1) * 0.5 * W, (1 - v3.y) * 0.5 * Hr, v3.z < 1]; };
+  const hidden = [], content = [];
+  for (const [n, p] of data.pistes.entries()) {
+    const A = p.P, step = Math.max(3, Math.floor(A.length / 3 / 60) * 3);
+    let nIn = 0, nHid = 0;
+    for (let i = 0; i < A.length; i += step) {
+      const y = E.ex(A[i + 1]), q = proj(A[i], y, A[i + 2]);
+      if (!(q[2] && q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= Hr)) continue;
+      nIn++;
+      if (seenFrom(E, T, C, A[i], y + 1, A[i + 2])) content.push([q[0], q[1]]); else nHid++;
+    }
+    if ((!watch || watch.has(n)) && nIn && nHid / nIn > 0.25) hidden.push(n);
+  }
+  for (const l of data.lifts) for (let f = 0; f <= 1; f += 0.1) {
+    const q = proj(lerp(l.ax, l.bx, f), E.ex(lerp(l.ay, l.by, f)) + 6, lerp(l.az, l.bz, f));
+    if (q[2]) content.push([q[0], q[1]]);
+  }
+  return { hidden, content };
+}
 
-  // light from the left of the poster, a little from the viewer's side, 40 deg high
+/**
+ * One perspective view of the resort, illustrated and labelled, into its own canvas (W x Hr): the main poster view,
+ * or a smaller inset for a face the main view cannot show. Returns {canvas, hidden, content} or null when cancelled:
+ * `hidden`, the indices (in data.pistes) of the `watch` pistes left mostly behind the relief (> 25 % of their samples in
+ * the frame); `content`, poster points holding something (pistes, lifts, names) to keep insets off them.
+ */
+async function panel(game, data, E, geo, fc, W, Hr, o) {
+  const { cam, target, dist, aspect } = fc;
+  const T = game.terrain, k = o.k || 1, inset = !!o.inset;
+  const pxPerM = W / (2 * dist * Math.tan((FOV * Math.PI) / 360) * aspect);
+  // light from the left of the picture, a little from the viewer's side, 40 deg high
   const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
   const back = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 2).setY(0).normalize();
   const L = right.clone().multiplyScalar(-0.8).addScaledVector(back, 0.45).setY(0).normalize();
   L.multiplyScalar(Math.cos(0.7)).setY(Math.sin(0.7));
-
-  let t0 = performance.now();
-  const tick = async (f) => {
-    if (performance.now() - t0 > 14) { if (f != null) progress(f); await nextFrame(); t0 = performance.now(); return cancelled(); }
-    return false;
-  };
-  const built = await buildScene(game, data, E, cam, L, pxPerM, () => tick());
-  if (!built || cancelled()) { built?.dispose(); return null; }
-  progress(0.5);
+  const built = await buildScene(game, data, E, cam, L, pxPerM, () => o.tick(), geo);
+  if (!built || o.cancelled()) { built?.dispose(); return null; }
   await nextFrame();
   let shot;
   try { shot = shoot(game, built.scene, cam, W, Hr); } finally { built.dispose(); }
-  progress(0.55);
   await nextFrame();
-  if (cancelled()) return null;
+  if (o.cancelled()) return null;
 
   const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
+  canvas.width = W; canvas.height = Hr;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
   ctx.drawImage(shot, 0, 0);
   shot.width = shot.height = 0;
+  const content = [];
 
   // ---- map layer: projection + visibility
   const C = cam.position, v3 = new THREE.Vector3();
   const proj = (x, y, z) => { v3.set(x, y, z).project(cam); return [(v3.x + 1) * 0.5 * W, (1 - v3.y) * 0.5 * Hr, v3.z < 1]; };
+  const inFrame = (q) => q[2] && q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= Hr;
   const seen = (x, y, z) => seenFrom(E, T, C, x, y, z);
   const runsOf = (pts2) => { const out = []; let cur = null; for (const q of pts2) { if (q[2]) { if (!cur) out.push(cur = []); cur.push(q); } else cur = null; } return out.filter((r) => r.length >= 2); };
 
   // pistes: visible stretches, sampled ~every 2 px
-  const lw = clamp((W / 1000) * 3.6, 2.6 * U, 4.4 * U);
-  const pisteRuns = [];
-  let hiddenN = 0; // pistes with a good part behind the relief (dashed "seen through", note in the window)
+  const lw = clamp((W / 1000) * 3.6, 2.6 * U * k, 4.4 * U * k);
+  const pisteRuns = [], hidden = [];
   for (const [n, p] of data.pistes.entries()) {
-    const A = p.P, pts2 = [], back = [];
+    const A = p.P, pts2 = [];
     let last = null, nIn = 0, nHid = 0;
     for (let i = 0; i < A.length; i += 3) {
       const y = E.ex(A[i + 1]);
       const q = proj(A[i], y, A[i + 2]);
       if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 2 && i !== A.length - 3) continue;
-      const front = q[2], vis = front && seen(A[i], y + 1, A[i + 2]);
+      const front = inFrame(q), vis = q[2] && seen(A[i], y + 1, A[i + 2]);
       q[2] = vis;
       pts2.push(q); last = q;
-      back.push([q[0], q[1], front && !vis]); // behind a ridge but in the frame
       if (front) { nIn++; if (!vis) nHid++; }
+      if (vis && front) content.push([q[0], q[1]]);
     }
-    if (nIn && nHid / nIn > 0.25) hiddenN++;
-    pisteRuns.push({ p, runs: runsOf(pts2), hid: runsOf(back) });
-    if (await tick(0.55 + 0.25 * (n / Math.max(1, data.pistes.length)))) return null;
+    if ((!o.watch || o.watch.has(n)) && nIn && nHid / nIn > 0.25) hidden.push(n);
+    pisteRuns.push({ p, runs: runsOf(pts2) });
+    if (await o.tick()) return null;
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  // hidden stretches first, under everything: pale dashes in the piste colour, as if seen through the mountain
-  ctx.save();
-  ctx.setLineDash([3.2 * U, 3.4 * U]); ctx.globalAlpha = 0.55;
-  for (const q of pisteRuns) for (const r of q.hid) strokePath(ctx, r, PISTE_COLORS[q.p.diff] || PISTE_COLORS[1], lw * 0.6);
-  ctx.restore();
-  data.hiddenN = hiddenN; // footer legend entry + the window's note
-  for (const q of pisteRuns) for (const r of q.runs) strokePath(ctx, r, 'rgba(255,255,255,0.96)', lw + 2.4 * U);
+  for (const q of pisteRuns) for (const r of q.runs) strokePath(ctx, r, 'rgba(255,255,255,0.96)', lw + 2.4 * U * k);
   for (let d = 0; d <= 3; d++) for (const q of pisteRuns) if (q.p.diff === d) for (const r of q.runs) strokePath(ctx, r, PISTE_COLORS[d], lw);
 
   // lifts: the cable between the stations (a little above them), hidden behind ridges
-  const occ = new Occupancy(16 * U);
+  const occ = new Occupancy(16 * U * k);
   const liftRuns = data.lifts.map((l) => {
     const ay = E.ex(l.ay), by = E.ex(l.by);
     const a = proj(l.ax, ay + 6, l.az), b = proj(l.bx, by + 6, l.bz);
-    const n = clamp(Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (4 * U)), 2, 300), pts2 = [];
+    const n = clamp(Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (4 * U * k)), 2, 300), pts2 = [];
     for (let s = 0; s <= n; s++) {
       const f = s / n, x = lerp(l.ax, l.bx, f), z = lerp(l.az, l.bz, f), y = Math.max(lerp(ay, by, f) + 6, E.hAt(x, z) + 2);
       const q = proj(x, y, z);
       q[2] = q[2] && seen(x, y, z);
       pts2.push(q);
+      if (q[2]) content.push([q[0], q[1]]);
     }
     return { l, a, b, aOk: pts2[0][2], bOk: pts2[n][2], runs: runsOf(pts2) };
   });
   for (const L2 of liftRuns) for (const r of L2.runs) drawLift(ctx, L2.l.type, r[0], r[r.length - 1]);
-  const stR = 2.5 * U;
+  const stR = 2.5 * U * k;
   for (const L2 of liftRuns) for (const [q, ok, r] of [[L2.a, L2.aOk, stR], [L2.b, L2.bOk, stR * 0.85]]) {
     if (!ok) continue;
-    ctx.fillStyle = LIFT_INK; ctx.lineWidth = 1.1 * U; ctx.strokeStyle = '#fff';
+    ctx.fillStyle = LIFT_INK; ctx.lineWidth = 1.1 * U * k; ctx.strokeStyle = '#fff';
     ctx.fillRect(q[0] - r, q[1] - r, 2 * r, 2 * r); ctx.strokeRect(q[0] - r, q[1] - r, 2 * r, 2 * r);
-    occ.add([[q[0], q[1], r + 1.5 * U]]);
+    occ.add([[q[0], q[1], r + 1.5 * U * k]]);
   }
-  progress(0.85);
 
-  // no names under the title, the north arrow or in the fade
-  const fadeH = 30 * U;
-  occ.add(lineCircles(0, HEAD * 0.55, W, HEAD * 0.55, HEAD * 0.6));
-  const naR = 17 * U, na = [W - PAD - naR - 6 * U, HEAD + naR + 4 * U];
+  // no names under the title / north arrow, in the fade (main view) or under the inset's title tag
+  const fadeH = inset ? 0 : 30 * U;
+  const naR = (inset ? 11 : 17) * U, na = inset ? [W - naR - 8 * U, naR + 8 * U] : [W - PAD - naR - 6 * U, HEAD + naR + 4 * U];
   occ.add([[na[0], na[1], naR + 3 * U]]);
+  const top0 = inset ? 24 * U : HEAD * 0.9; // nothing written above this
+  if (inset) occ.add(lineCircles(0, 12 * U, W * 0.6, 12 * U, 14 * U));
+  else occ.add(lineCircles(0, HEAD * 0.55, W, HEAD * 0.55, HEAD * 0.6));
   const LF = { mx: 0, my: 0, mw: W, mh: Hr - fadeH * 0.7 };
+  // the insets' places: no names there
+  const reserve = o.reserve || [];
+  const reserved = (x, y) => reserve.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h);
+  for (const r of reserve) {
+    const st = 9 * U;
+    for (let y = r.y; y <= r.y + r.h + st; y += st) occ.add(lineCircles(r.x, Math.min(y, r.y + r.h), r.x + r.w, Math.min(y, r.y + r.h), st));
+  }
 
   // summits: the highest top stations, up to 3, well apart, in the upper part of the domain, with their altitude
   const tops = data.lifts.map((l) => ({ x: l.bx, y: l.by, z: l.bz })).sort((a, b) => b.y - a.y);
-  const marks = [], minSep = Math.max(500, ext * 0.18), sfs = 10.5 * U;
+  const ext = o.ext;
+  const marks = [], minSep = Math.max(500, ext * 0.18), sfs = 10.5 * U * k;
   const yLo = tops.length ? Math.min(...data.lifts.map((l) => l.ay)) : 0;
   for (const tp of tops) {
     if (marks.length >= 3 || tp.y < tops[0].y - 0.3 * (tops[0].y - yLo)) break;
     if (marks.some((m2) => Math.hypot(m2.wx - tp.x, m2.wz - tp.z) < minSep)) continue;
     const y = E.ex(tp.y);
-    if (!seen(tp.x, y + 12, tp.z)) continue;
     const q = proj(tp.x, y, tp.z);
+    if (!inFrame(q) || !seen(tp.x, y + 12, tp.z)) continue;
     const txt = `\u25B2 ${Math.round(realAlt(tp.y) / 10) * 10}\u202fm`;
     ctx.font = font(900, sfs);
     const tw = ctx.measureText(txt).width + sfs;
     for (const dy of [-15, -26, 15]) {
-      const ty = q[1] + dy * U, cs = lineCircles(q[0] - tw / 2, ty, q[0] + tw / 2, ty, sfs * 0.7);
-      if (ty > HEAD * 0.9 && occ.free(cs)) { occ.add(cs); marks.push({ x: q[0], y: ty, txt, gx: q[0], gy: q[1], wx: tp.x, wz: tp.z }); break; }
+      const ty = q[1] + dy * U * k, cs = lineCircles(q[0] - tw / 2, ty, q[0] + tw / 2, ty, sfs * 0.7);
+      if (ty > top0 && occ.free(cs)) { occ.add(cs); marks.push({ x: q[0], y: ty, txt, gx: q[0], gy: q[1], wx: tp.x, wz: tp.z }); break; }
     }
   }
 
   // villages
-  const vfs = 15 * U, village = [];
+  const vfs = 15 * U * k, village = [];
   for (const h of data.homes) {
     if (!h.name) continue;
     const gy = E.hAt(h.x, h.z);
     const q = proj(h.x, gy, h.z);
-    if (!q[2] || q[0] < 0 || q[0] > W || q[1] < HEAD || q[1] > LF.mh || !seen(h.x, gy + 6, h.z)) continue;
-    const y = q[1] + 16 * U;
+    if (!q[2] || q[0] < 0 || q[0] > W || q[1] < top0 || q[1] > LF.mh || reserved(q[0], q[1]) || !seen(h.x, gy + 6, h.z)) continue;
+    const y = q[1] + 16 * U * k;
     ctx.font = font(900, vfs);
     const txt = h.name.toUpperCase(), tw = measureSpaced(ctx, txt, 0.08 * vfs);
     occ.add(lineCircles(q[0] - tw / 2, y, q[0] + tw / 2, y, vfs * 0.62));
     village.push({ txt, px: q[0], py: y });
+    content.push([q[0], y]);
   }
   // service pictos above their building
-  const badgeR = 8.5 * U, badges = [];
+  const badgeR = 8.5 * U * k, badges = [];
   const svc = data.buildings.filter((b) => SERVICE[b.type]).sort((a, b) => (a.type === 'home' ? -1 : 0) - (b.type === 'home' ? -1 : 0));
   for (const b of svc) {
     const gy = E.hAt(b.x, b.z);
-    if (!seen(b.x, gy + 5, b.z)) continue;
     const q = proj(b.x, gy + 10, b.z);
+    if (!inFrame(q) || !seen(b.x, gy + 5, b.z)) continue;
     for (const [ox, oy] of [[0, -1.5], [1.6, -1.1], [-1.6, -1.1], [0, -3], [2.2, 0], [-2.2, 0]]) {
-      const c = [[q[0] + ox * badgeR, q[1] + oy * badgeR, badgeR + 1.2 * U]];
-      if (c[0][1] < HEAD || c[0][1] > LF.mh || c[0][0] < badgeR || c[0][0] > W - badgeR) continue;
+      const c = [[q[0] + ox * badgeR, q[1] + oy * badgeR, badgeR + 1.2 * U * k]];
+      if (c[0][1] < top0 || c[0][1] > LF.mh || c[0][0] < badgeR || c[0][0] > W - badgeR) continue;
       if (occ.free(c)) { occ.add(c); badges.push({ type: b.type, x: c[0][0], y: c[0][1], ax: q[0], ay: q[1] }); break; }
     }
   }
   // names in tags, by importance (length on the poster); a name that does not fit is left out
-  const pfs = 10.5 * U, lfs = 9.5 * U, cand = [];
+  const pfs = 10.5 * U * k, lfs = 9.5 * U * k, cand = [];
   for (const q of pisteRuns) for (const r of q.runs) cand.push({ kind: 'piste', q, r, imp: polyLen(r) });
   for (const L2 of liftRuns) for (const r of L2.runs) cand.push({ kind: 'lift', L: L2, r, imp: polyLen(r) * 1.15 });
   cand.sort((a, b) => b.imp - a.imp);
@@ -644,46 +652,187 @@ export async function renderPanoMap(game, opts = {}) {
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const L2 of labels) {
+    if (L2.y < top0) continue;
     ctx.save(); ctx.translate(L2.x, L2.y); ctx.rotate(L2.ang);
     ctx.font = font(L2.w, L2.fs, L2.style);
     tag(ctx, L2.text, L2.fs, L2.fill, L2.ink, L2.border);
     ctx.restore();
+    content.push([L2.x, L2.y]);
   }
   for (const B of badges) drawBadge(ctx, B, badgeR);
   for (const m2 of marks) {
-    ctx.beginPath(); ctx.moveTo(m2.gx, m2.gy); ctx.lineTo(m2.gx, m2.y); ctx.lineWidth = 1.2 * U; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m2.gx, m2.gy); ctx.lineTo(m2.gx, m2.y); ctx.lineWidth = 1.2 * U * k; ctx.strokeStyle = INK; ctx.stroke();
     ctx.save(); ctx.translate(m2.x, m2.y); ctx.font = font(900, sfs); tag(ctx, m2.txt, sfs, INK, '#fff', null); ctx.restore();
   }
   for (const v of village) {
     ctx.font = font(900, vfs);
     const tw = measureSpaced(ctx, v.txt, 0.08 * vfs) + vfs * 1.2, th = vfs * 1.5;
-    roundRect(ctx, v.px - tw / 2, v.py - th / 2, tw, th, 4 * U);
-    ctx.fillStyle = 'rgba(255,251,242,0.92)'; ctx.fill(); ctx.lineWidth = 1.2 * U; ctx.strokeStyle = INK; ctx.stroke();
+    roundRect(ctx, v.px - tw / 2, v.py - th / 2, tw, th, 4 * U * k);
+    ctx.fillStyle = 'rgba(255,251,242,0.92)'; ctx.fill(); ctx.lineWidth = 1.2 * U * k; ctx.strokeStyle = INK; ctx.stroke();
     drawSpaced(ctx, v.txt, v.px, v.py, 0.08 * vfs, INK, 0);
   }
 
-  // title band: a veil of paper over the sky, fade at the bottom into the footer, north arrow
-  const veil = ctx.createLinearGradient(0, 0, 0, HEAD * 1.25);
-  veil.addColorStop(0, 'rgba(247,249,253,0.9)'); veil.addColorStop(0.7, 'rgba(247,249,253,0.5)'); veil.addColorStop(1, 'rgba(247,249,253,0)');
-  ctx.fillStyle = veil; ctx.fillRect(0, 0, W, HEAD * 1.25);
-  const fade = ctx.createLinearGradient(0, Hr - fadeH, 0, Hr);
-  fade.addColorStop(0, 'rgba(247,249,253,0)'); fade.addColorStop(1, PAPER);
-  ctx.fillStyle = fade; ctx.fillRect(0, Hr - fadeH, W, fadeH);
-  // north on the poster: project a short northward step from the middle of the domain
+  if (!inset) {
+    // a veil of paper over the sky for the title, a fade at the bottom into the footer
+    const veil = ctx.createLinearGradient(0, 0, 0, HEAD * 1.25);
+    veil.addColorStop(0, 'rgba(247,249,253,0.9)'); veil.addColorStop(0.7, 'rgba(247,249,253,0.5)'); veil.addColorStop(1, 'rgba(247,249,253,0)');
+    ctx.fillStyle = veil; ctx.fillRect(0, 0, W, HEAD * 1.25);
+    const fade = ctx.createLinearGradient(0, Hr - fadeH, 0, Hr);
+    fade.addColorStop(0, 'rgba(247,249,253,0)'); fade.addColorStop(1, PAPER);
+    ctx.fillStyle = fade; ctx.fillRect(0, Hr - fadeH, W, fadeH);
+  }
+  // north on the picture: project a short northward step from the middle of the view
   const a = proj(target.x, target.y, target.z), b = proj(target.x, target.y, target.z - dist * 0.05);
   drawNorth(ctx, na[0], na[1], naR, Math.atan2(b[0] - a[0], -(b[1] - a[1])));
-  const F = { mx: PAD, my: 0, mw: W - 2 * PAD, mh: Hr };
-  drawHeader(ctx, F, data);
-  drawFooter(ctx, F, data);
-  delete data.hiddenN; // the data may be reused for the top view (nothing hidden there)
-  grain(ctx, W, H);
-  // a printed frame
-  ctx.lineWidth = 2.2 * U; ctx.strokeStyle = INK;
-  ctx.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
-  ctx.lineWidth = 0.8 * U;
-  ctx.strokeRect(7 * U, 7 * U, W - 14 * U, H - 14 * U);
-  progress(1);
-  return { canvas, yaw, hiddenN };
+  return { canvas, hidden, content };
+}
+
+/** the side of the mountain a view from `yaw` shows (where the viewer stands): a compass key n, ne, e... */
+function faceKey(yaw) {
+  const deg = ((Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI + 360) % 360;
+  return ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][Math.round(deg / 45) % 8];
+}
+
+/** for pistes the main view hides: the view that shows them best, from their own valley side if it can */
+function insetYaw(game, data, E, idx, mainYaw) {
+  const sub = { ...data, pistes: idx.map((i) => data.pistes[i]), lifts: [] };
+  const pts = framePoints(game, sub, E);
+  const base = valleyYaw(sub) ?? downhillYaw(sub);
+  const far = (y) => Math.abs(Math.atan2(Math.sin(y - mainYaw), Math.cos(y - mainYaw))) > Math.PI / 3; // not the main side
+  let best = null, bestS = -1;
+  const cands = [];
+  if (base != null) cands.push(base);
+  for (let i = 0; i < 8; i++) cands.push((i * Math.PI) / 4);
+  for (const [i, yaw] of cands.entries()) {
+    if (!far(yaw)) continue;
+    const near = base == null ? 0 : Math.abs(Math.atan2(Math.sin(yaw - base), Math.cos(yaw - base)));
+    const s = viewScore(game, sub, E, pts, yaw) - 0.04 * (near / (Math.PI / 4)) + (i === 0 ? 0.02 : 0);
+    if (s > bestS) { bestS = s; best = yaw; }
+  }
+  return best;
+}
+
+/**
+ * The panorama poster: the main view, and up to 2 insets for faces of the mountain it hides.
+ * @param {object} game
+ * @param {{view?:'auto'|'n'|'e'|'s'|'w', insets?:boolean, onProgress?:(f:number)=>void, isCancelled?:()=>boolean}} [opts]
+ * @returns {Promise<{canvas:HTMLCanvasElement, yaw:number, insets:number}|null>} null when cancelled
+ */
+export async function renderPanoMap(game, opts = {}) {
+  const cancelled = opts.isCancelled || (() => false);
+  const progress = opts.onProgress || (() => {});
+  await loadFonts();
+  const data = collectPisteMap(game);
+  const E = exaggerator(data, game.terrain);
+  progress(0.05);
+  const yaw = opts.view && PANO_VIEWS[opts.view] != null ? PANO_VIEWS[opts.view] : await bestPanoYaw(game, data);
+  if (cancelled()) return null;
+  progress(0.15);
+  const pts = framePoints(game, data, E);
+  const fc = frameCamera(pts, yaw);
+  // poster size: wider for a bigger domain (room for the names), within the canvas budget (iOS: < 16.7 Mpx)
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < pts.length; i += 3) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]); }
+  const ext = Math.max(x1 - x0, z1 - z0, 600);
+  const maxDim = Math.min(4096, game.renderer.capabilities?.maxTextureSize || 4096);
+  let W = Math.round(clamp(ext * 0.7, 2000, Math.min(3600, maxDim)));
+  let Hr = Math.round(W / fc.aspect);
+  while (W * (Hr + FOOT) > 9e6 && W > 1200) { W -= 100; Hr = Math.round(W / fc.aspect); }
+  const H = Hr + Math.round(FOOT);
+
+  let t0 = performance.now(), pf = 0.15;
+  const tick = async () => {
+    if (performance.now() - t0 > 14) { progress(pf); await nextFrame(); t0 = performance.now(); return cancelled(); }
+    return false;
+  };
+  const geo = await buildRelief(game, E, tick);
+  if (!geo || cancelled()) { geo?.dispose(); return null; }
+  try {
+    // insets, planned before drawing: the pistes the main view hides, from the side that shows them (at most 2)
+    const naR = 17 * U, b = 5 * U, m = 12 * U, plans = [];
+    let todo = opts.insets === false ? [] : survey(game, data, E, fc, W, Hr, null).hidden;
+    const content = todo.length ? survey(game, data, E, fc, W, Hr, new Set()).content : [];
+    const yaws = [yaw];
+    for (let n = 0; n < 2 && todo.length; n++) {
+      if (await tick()) return null;
+      const yI = insetYaw(game, data, E, todo, yaws[0]);
+      if (yI == null || yaws.some((y) => Math.abs(Math.atan2(Math.sin(yI - y), Math.cos(yI - y))) < 0.3)) break;
+      yaws.push(yI);
+      const sub = { ...data, pistes: todo.map((i) => data.pistes[i]) };
+      const fcI = frameCamera(framePoints(game, sub, E, true), yI, INSET_BOX);
+      let Wi = Math.round(W * 0.35), Hi = Math.round(Wi / fcI.aspect);
+      const maxH = Math.round((Hr - HEAD - 2 * naR - 40 * U) * 0.62);
+      if (Hi > maxH) { Hi = maxH; Wi = Math.round(Hi * fcI.aspect); }
+      const watch = new Set(todo);
+      plans.push({ fc: fcI, w: Wi, h: Hi, face: faceKey(yI), watch });
+      todo = survey(game, data, E, fcI, Wi, Hi, watch).hidden; // still hidden from there: another face
+    }
+    // their places: the emptiest corners, off the title, the north arrow and the footer
+    const used = [];
+    for (const pl of plans) {
+      const w = pl.w + 2 * b, h = pl.h + 2 * b;
+      let best = null, bestN = Infinity;
+      for (const c of [
+        { x: PAD, y: HEAD + 10 * U }, { x: W - PAD - w, y: HEAD + 2 * naR + 16 * U },
+        { x: PAD, y: Hr - m - h }, { x: W - PAD - w, y: Hr - m - h },
+      ]) {
+        if (used.some((u) => c.x < u.x + u.w + m && u.x < c.x + w + m && c.y < u.y + u.h + m && u.y < c.y + h + m)) continue;
+        let nPts = 0;
+        for (const q of content) if (q[0] > c.x - m && q[0] < c.x + w + m && q[1] > c.y - m && q[1] < c.y + h + m) nPts++;
+        if (nPts < bestN) { bestN = nPts; best = c; }
+      }
+      if (!best) break;
+      pl.at = best;
+      used.push({ ...best, w, h });
+    }
+
+    pf = 0.35;
+    const main = await panel(game, data, E, geo, fc, W, Hr, { k: 1, tick, cancelled, ext, reserve: used });
+    if (!main) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(main.canvas, 0, 0);
+    main.canvas.width = main.canvas.height = 0;
+
+    let nIns = 0;
+    for (const [n, pl] of plans.entries()) {
+      if (!pl.at) continue;
+      pf = 0.7 + 0.12 * n;
+      const ins = await panel(game, data, E, geo, pl.fc, pl.w, pl.h, { k: 0.78, inset: true, tick, cancelled, ext, watch: pl.watch });
+      if (!ins) return null;
+      const { x, y } = pl.at, w = pl.w + 2 * b, h = pl.h + 2 * b;
+      // paper card with a soft shadow, the picture, a thin ink frame, the title tag in the top corner
+      ctx.save();
+      ctx.shadowColor = 'rgba(30,40,70,0.3)'; ctx.shadowBlur = 14 * U; ctx.shadowOffsetY = 3 * U;
+      roundRect(ctx, x, y, w, h, 4 * U); ctx.fillStyle = PAPER; ctx.fill();
+      ctx.restore();
+      ctx.drawImage(ins.canvas, x + b, y + b);
+      ctx.lineWidth = 1.1 * U; ctx.strokeStyle = INK;
+      ctx.strokeRect(x + b, y + b, pl.w, pl.h);
+      const fs = 10 * U, txt = t(`pmap.face.${pl.face}`);
+      ctx.font = font(900, fs); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(txt).width + fs * 1.2;
+      ctx.save(); ctx.translate(x + b + 8 * U + tw / 2, y + b + 2 * U + fs * 0.6); tag(ctx, txt, fs, INK, '#fff', null); ctx.restore();
+      ins.canvas.width = ins.canvas.height = 0;
+      nIns++;
+    }
+
+    const F = { mx: PAD, my: 0, mw: W - 2 * PAD, mh: Hr };
+    drawHeader(ctx, F, data);
+    drawFooter(ctx, F, data);
+    grain(ctx, W, H);
+    // a printed frame
+    ctx.lineWidth = 2.2 * U; ctx.strokeStyle = INK;
+    ctx.strokeRect(4 * U, 4 * U, W - 8 * U, H - 8 * U);
+    ctx.lineWidth = 0.8 * U;
+    ctx.strokeRect(7 * U, 7 * U, W - 14 * U, H - 14 * U);
+    progress(1);
+    return { canvas, yaw, insets: nIns };
+  } finally {
+    geo.dispose();
+  }
 }
 
 /** label of a viewpoint for the UI */

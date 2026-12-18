@@ -133,8 +133,7 @@ export function openPisteMap(game, parent = game.ui?.root || document.body) {
       if (res) {
         const deg = (Math.atan2(Math.sin(res.yaw), -Math.cos(res.yaw)) * 180) / Math.PI;
         viewNote.textContent = t(`pmap.from.${dirKey(deg)}`);
-        // pistes behind the relief: say so, and point to the opposite side (where they face)
-        if (res.hiddenN > 0) viewNote.textContent += ` · ${t('pmap.hiddenNote', { n: res.hiddenN, view: t(`pmap.from.${dirKey(deg + 180)}`) })}`;
+        if (res.insets > 0) viewNote.textContent += ` · ${t('pmap.insetNote')}`; // faces the view hides are in insets
       }
     }
     if (!c || my !== job) return;
