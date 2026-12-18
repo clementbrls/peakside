@@ -742,6 +742,8 @@ export class PisteTool {
         parts.unshift(fmtAltRange(hi, lo));
       }
       if (res.trees > 0) parts.push(t('piste.tip.trees', { n: res.trees }));
+      // running cost: grooming is paid per m2 every week (a long or wide piste costs more to run, as to build)
+      if (res.area > 0) parts.push(t('piste.tip.groom', { cost: fmtMoney(res.area * PISTE.GROOM_COST_PER_M2) }));
       if (res.difficulty > 0 && res.wall) wall = t('piste.tip.wall', { pct: Math.round(res.wall.slope * 100), len: fmtMeters(PISTE.WALL_LEN) });
       sub = parts.join(' · ');
       if (!res.valid && res.reason) warn = t(res.reason, res.reasonParams || undefined);

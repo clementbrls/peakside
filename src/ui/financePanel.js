@@ -8,7 +8,7 @@ import { t } from '../core/i18n.js';
 import * as balance from '../config/balance.js';
 import { priceFactor } from '../sim/demand.js';
 
-const { PRICES, LIFTS, BUILDINGS, PISTE, PATROL, buildingUpkeep } = balance;
+const { PRICES } = balance;
 const REV_KEYS = ['ticket', 'food', 'rental', 'school', 'lodging'];
 const CAP_KEYS = [['exp', 'build'], ['exp', 'loan'], ['rev', 'grant']]; // capital lines, kept apart from the running account
 const EXP_KEYS = ['liftUpkeep', 'buildingUpkeep', 'grooming', 'snowmaking', 'heli', 'interest'];
@@ -73,11 +73,16 @@ export class FinancePanel {
     this.kRev = kv(t('econ.revenue')); this.kExp = kv(t('econ.expenses')); this.kNet = kv(t('econ.todayNet'), { className: 'strong' });
     this.revRows = REV_KEYS.map((k) => ({ k, row: kv(t(`econ.rev.${k}`), { className: 'sub' }) }));
     this.expRows = EXP_KEYS.map((k) => ({ k, row: kv(t(`econ.exp.${k}`), { className: 'sub' }) }));
+    this.kPending = kv(t('panel.fin.pending'), { className: 'sub' });   // the week's running costs the night will charge
+    this.kPendingRev = kv(t('panel.fin.pendingRev'), { className: 'sub' });   // and the lodging income it will book
     this.capRows = CAP_KEYS.map(([side, k]) => ({ side, k, row: kv(t(`econ.${side}.${k}`), { className: 'sub' }) }));
     this.capTitle = el('div', { class: 'kv-group', text: t('panel.report.capital') });
+    this.kBorrowed = kv(t('panel.fin.borrowed'), { className: 'sub' });
+    this.kCash = kv(t('panel.fin.cashChange'), { className: 'sub' });   // operating result + capital lines
     body.append(section(t('panel.fin.today'), [
-      el('div', { class: 'kvs' }, [this.kRev.root, ...this.revRows.map((r) => r.row.root), this.kExp.root, ...this.expRows.map((r) => r.row.root), this.kNet.root,
-        this.capTitle, ...this.capRows.map((r) => r.row.root)]),
+      el('div', { class: 'kvs' }, [this.kRev.root, ...this.revRows.map((r) => r.row.root), this.kPendingRev.root, this.kExp.root, ...this.expRows.map((r) => r.row.root), this.kPending.root, this.kNet.root,
+        this.capTitle, ...this.capRows.map((r) => r.row.root), this.kBorrowed.root, this.kCash.root]),
+      el('div', { class: 'hint', text: t('panel.fin.netHint') }),
     ]));
 
     // ---- chart
@@ -87,13 +92,15 @@ export class FinancePanel {
     this.chart = createChart(chartBox, { height: 160 });
 
     // ---- upkeep
-    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'loans'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
+    // running costs only (what the operating result pays); the loan principal is financing, listed under the total
+    this.upRows = ['lifts', 'buildings', 'grooming', 'snowmaking', 'interest'].map((k) => ({ k, row: kv(t(`panel.fin.up.${k}`)) }));
     this.kUpTotal = kv(t('panel.fin.up.total'), { className: 'strong' });
+    this.kUpPrincipal = kv(t('panel.fin.up.principal'), { className: 'sub' });
     // lift fleet economies of scale (LIFT_FLEET.FREE_UPTO): progress towards the threshold, then the saving per lift
     this.pFleet = progressRow(t('insight.fleet.title'));
     this.fleetHint = el('div', { class: 'hint' });
     this.fleetBox = el('div', { class: 'th-row' }, [this.pFleet.root, this.fleetHint]);
-    body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') }), this.fleetBox]));
+    body.append(section(t('panel.fin.upkeep'), [el('div', { class: 'kvs' }, [...this.upRows.map((r) => r.row.root), this.kUpTotal.root, this.kUpPrincipal.root]), el('div', { class: 'hint', text: t('panel.fin.upkeepHint') }), this.fleetBox]));
 
     this._refreshPrices();
     this._chart(true);
@@ -153,36 +160,42 @@ export class FinancePanel {
       row.root.hidden = Math.abs(v) < 1; if (!row.root.hidden) anyCap = true;
       row.set(fmtMoney(v, { sign: true }));
     }
+    const borrowed = st.borrowed || 0;
+    this.kBorrowed.root.hidden = borrowed < 1; if (borrowed >= 1) anyCap = true;
+    this.kBorrowed.set(fmtMoney(borrowed, { sign: true }));
     this.capTitle.hidden = !anyCap;
+    const cash = (rev - exp) + (st.revenue.grant || 0) - (st.expenses.build || 0) - (st.expenses.loan || 0) + borrowed;
+    this.kCash.root.hidden = !anyCap;
+    this.kCash.set(fmtMoney(cash, { sign: true }));
     for (const { k, row } of this.revRows) { const v = st.revenue[k] || 0; row.root.hidden = Math.abs(v) < 1; row.set(fmtMoney(v)); }
     for (const { k, row } of this.expRows) { const v = st.expenses[k] || 0; row.root.hidden = Math.abs(v) < 1; row.set(fmtMoney(v)); }
-    const net = rev - exp; // operating result (construction, loans and bonuses listed apart)
+    // operating result of the week, tonight's running costs included (economy.todayFlows: same figure as the HUD)
+    const fl = this.game.economy?.todayFlows ? this.game.economy.todayFlows() : { pending: 0, pendingRev: 0 };
+    const pending = fl.pending || 0, pendingRev = fl.pendingRev || 0;
+    this.kPending.root.hidden = pending < 1;
+    this.kPending.set(fmtMoney(pending));
+    this.kPendingRev.root.hidden = pendingRev < 1;
+    this.kPendingRev.set(fmtMoney(pendingRev));
+    const net = rev + pendingRev - exp - pending; // construction, loans and bonuses listed apart
     this.kNet.set(fmtMoney(net, { sign: true }));
     this.kNet.val.className = `kv-val ${net >= 0 ? 'pos' : 'neg'}`;
   }
 
   _refreshUpkeep() {
     const g = this.game, s = g.state;
-    let lifts = 0, blds = 0, groom = 0, snow = 0, loans = 0;
-    for (const l of s.lifts) { const d = LIFTS[l.type]; if (d) lifts += d.upkeep * (l.open === false ? 0.4 : 1); }
-    lifts *= balance.liftFleetFactor(s.lifts.length);   // economies of scale (as economy.js charges it)
-    for (const b of s.buildings) { const d = BUILDINGS[b.type]; if (d && b.owner !== 'investor') blds += buildingUpkeep(b) * (b.open === false ? 0.5 : 1); }
-    for (const p of s.pistes) {
-      const rt = g.pistes?.getRuntime?.(p.id);
-      if (p.safetyNets) groom += (rt?.length || 0) * PATROL.NETS_UPKEEP_PER_M; // safety nets: charged even when closed (economy.js)
-      if (p.open === false) continue;
-      const area = rt?.area > 0 ? rt.area : (rt?.length || 0) * (p.width || PISTE.WIDTH_DEFAULT);
-      if (p.groom !== false) groom += area * PISTE.GROOM_COST_PER_M2;
-      if (p.snowmaking) snow += area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
-    }
-    for (const ln of s.loans) loans += Math.min(ln.dailyPayment, ln.remaining);
-    const vals = { lifts, buildings: blds, grooming: groom, snowmaking: snow, loans };
+    // what the night charges each week (economy.weekCharges: lifts by length, closed shares, economies of scale,
+    // grooming + nets, snowmaking at most, interest); the loan principal is financing, shown under the total
+    const c = g.economy.weekCharges(true);
+    const principal = c.principal;
+    const vals = { lifts: c.lifts, buildings: c.buildings, grooming: c.grooming, snowmaking: c.snowmaking, interest: c.interest };
     let total = 0;
     for (const { k, row } of this.upRows) {
       total += vals[k];
       row.set(fmtMoney(vals[k]));
     }
     this.kUpTotal.set(fmtMoney(total));
+    this.kUpPrincipal.root.hidden = principal < 1;
+    this.kUpPrincipal.set(fmtMoney(principal));
 
     // economies of scale: shown from half the threshold on (a handful of lifts does not need it)
     const fl = fleetState(g);
@@ -200,8 +213,9 @@ export class FinancePanel {
     if (!force && hist.length === this._histLen) return;
     this._histLen = hist.length;
     const labels = hist.map((h) => t('panel.dayShort', { day: h.day }));
-    const R = (h) => Math.round(sum(h.revenue || {}));
-    const E = (h) => Math.round(sum(h.expenses || {}) - ((h.expenses && h.expenses.build) || 0));
+    // operating account only (= the `net` bars): bonuses, construction and loan principal are not revenue / costs
+    const R = (h) => Math.round(sum(h.revenue || {}) - ((h.revenue && h.revenue.grant) || 0));
+    const E = (h) => Math.round(sum(h.expenses || {}) - ((h.expenses && h.expenses.build) || 0) - ((h.expenses && h.expenses.loan) || 0));
     const money = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}${(a / 1e6).toFixed(1).replace('.', ',')}M` : a >= 1000 ? `${sg}${Math.round(a / 1000)}k` : `${sg}${Math.round(a)}`; };
     if (this._tab === 'net') {
       this.chart.setData({ labels, series: [{ name: t('econ.net'), data: hist.map((h) => Math.round(h.net || 0)), color: '#7fa3ff', type: 'bar', signed: true }], format: money });

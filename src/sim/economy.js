@@ -5,10 +5,11 @@ import * as balance from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './demand.js';
 import { pisteAreaEstimate } from './weather.js';
+import { tempAt } from './snow.js';
 import { Investors } from './investors.js';
 import { allocId } from '../core/state.js';
 
-const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep } = balance;
+const { LIFTS, BUILDINGS, PISTE, LOANS, REPUTATION, LODGING, PATROL, TIME, buildingUpkeep, liftUpkeep, liftRecLength } = balance;
 /** operating revenue: what the visitors spend on the day on screen, x TIME.WEEK_MONEY for the whole week */
 const WEEK_REVENUE = new Set(['ticket', 'food', 'rental', 'school', 'lodging']);
 
@@ -123,6 +124,7 @@ export class EconomySystem {
     if (this._remoteOwned()) { this.game.events.emit('money:changed', { money: s.money, delta: amount, category, remote: true }); return; }
     if (category === 'refund') today.expenses.build = (today.expenses.build || 0) - amount;
     else if (category in today.revenue) today.revenue[category] += amount;
+    else if (category === 'loan') today.borrowed = (today.borrowed || 0) + amount;   // financing in: not revenue (todayFlows)
     s.money += amount;
     this.game.events.emit('money:changed', { money: s.money, delta: amount, category });
   }
@@ -190,10 +192,94 @@ export class EconomySystem {
     if (p > 0 && p !== pr.ticket) { pr.ticket = p; g.events.emit('prices:changed', { ticket: p, auto: true }); }
   }
 
-  /** Today's operating balance so far (revenue - expenses, construction excluded) for the HUD. */
-  todayNet() {
-    const t0 = this.game.state.stats.today;
-    return sumObj(t0.revenue) - sumObj(t0.expenses) + (t0.expenses.build || 0) + (t0.expenses.loan || 0);
+  /**
+   * This week's operating result (HUD, finance panel), the same measure as the night report's `net`: operating
+   * revenue (mission / star bonuses excluded) minus the running costs of the week (upkeep, grooming, snowmaking, loan
+   * interest), INCLUDING the ones the night will charge (estimated by weekCharges() while the day runs), so the figure
+   * never looks better during the day than the report says at night. Construction, land and loan principal are
+   * investments / financing: see todayFlows().
+   */
+  todayNet() { return this.todayFlows().net; }
+
+  /**
+   * This week's money, split the standard way: `net` operating result (see todayNet; `netBooked` = without tonight's
+   * charges, `pending` = tonight's running costs still to come, `pendingRev` = tonight's lodging income, both 0 once the
+   * night has run), `invest` construction and
+   * land (net of demolition refunds; > 0 = spent), `financing` loan principal repaid (> 0 = paid), `grants` mission /
+   * star bonuses, `borrowed` loans taken, `cash` = the change of the cash balance so far from them all.
+   */
+  todayFlows() {
+    const s = this.game.state, t0 = s.stats.today, rev = t0.revenue, exp = t0.expenses;
+    const grants = rev.grant || 0, invest = exp.build || 0, financing = exp.loan || 0, borrowed = t0.borrowed || 0;
+    const netBooked = (sumObj(rev) - grants) - (sumObj(exp) - invest - financing);
+    let pending = 0, pendingRev = 0;
+    if (s.time.phase === 'day') { pending = this.weekCharges().running; pendingRev = this.tonightLodging(); }
+    return { net: netBooked + pendingRev - pending, netBooked, pending, pendingRev, invest, financing, grants, borrowed, cash: netBooked + grants - invest - financing + borrowed };
+  }
+
+  /** lodging income the night will book (tourist tax + partnership share of today's guests), as night() + earn() do */
+  tonightLodging() {
+    const s = this.game.state, d = this._demand;
+    if (!d || this._demandKey !== s.time.season + ':' + s.time.day) return 0;
+    const guests = d.lodgingGuests || 0;
+    if (!(guests > 0)) return 0;
+    const tax = Math.round(guests * LODGING.TOURIST_TAX * (1 + LODGING.TAX_PER_STAR * (s.stars || 0)));
+    const share = Math.round(this.investors ? this.investors.partnerIncome(guests) : 0);
+    return (tax + share) * this.eventMult('lodging') * TIME.WEEK_MONEY;
+  }
+
+  /**
+   * What the night will charge for this week (economy.night() books it at the end of the day, in this week's
+   * ledger): lifts (by length, liftUpkeepOf), buildings, grooming (+ safety nets), snowmaking, loan interest (+ the
+   * overdraft interest at today's cash) and the loan principal (financing, not a running cost). Grooming / snowmaking
+   * depend on tonight's snow and cold: estimated from the current depths and today's temperature; `snowMax` counts
+   * every snowmaking piste instead (finance panel: "max").
+   * @returns {{lifts:number, buildings:number, grooming:number, snowmaking:number, interest:number, principal:number, running:number}}
+   */
+  weekCharges(snowMax = false) {
+    // read several times a second by the HUD / finance panel: recomputed at most once a second (cheap anyway)
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const c = this._wc && this._wc[snowMax ? 1 : 0];
+    if (c && now - c.at < 1000 && c.n === this.game.state.lifts.length + this.game.state.pistes.length * 1000) return c.v;
+    const v = this._weekCharges(snowMax);
+    (this._wc || (this._wc = []))[snowMax ? 1 : 0] = { at: now, n: this.game.state.lifts.length + this.game.state.pistes.length * 1000, v };
+    return v;
+  }
+
+  _weekCharges(snowMax) {
+    const g = this.game, s = g.state;
+    let lifts = 0, buildings = 0, grooming = 0, snowmaking = 0, interest = 0, principal = 0;
+    for (const l of s.lifts) if (LIFTS[l.type]) lifts += this.liftUpkeepOf(l);
+    for (const b of s.buildings) {
+      if (!BUILDINGS[b.type] || b.owner === 'investor') continue;
+      buildings += buildingUpkeep(b) * (b.open === false ? CLOSED_BUILDING_UPKEEP : 1);
+    }
+    const tBase = s.weather && s.weather.tempBase;
+    for (const p of s.pistes) {
+      const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
+      if (p.safetyNets) grooming += (rt ? rt.length : 0) * PATROL.NETS_UPKEEP_PER_M;
+      const area = rt && rt.area > 0 ? rt.area : pisteAreaEstimate(p, rt);
+      // weather.night(): grooming whenever enabled on a skiable piste, snowmaking when cold and below target
+      if (p.groom !== false && !(p.snowDepth < PISTE.CLOSE_BELOW_CM)) grooming += area * PISTE.GROOM_COST_PER_M2;
+      if (p.snowmaking) {
+        let runs = snowMax;
+        if (!runs) {
+          const low = g.weather && g.weather.pisteRange ? g.weather.pisteRange(p).low : 0;
+          runs = !(p.snowDepth >= PISTE.SNOWMAKING_TARGET_CM) && (tBase == null || tempAt(tBase, low) - balance.WEATHER.NIGHT_COOLING <= PISTE.SNOWMAKING_MAX_TEMP);
+        }
+        if (runs) snowmaking += area * PISTE.SNOWMAKING_RUN_COST_PER_M2;
+      }
+    }
+    const rate = LOANS.FLAT_INTEREST;
+    for (const ln of s.loans) { const pay = Math.min(ln.dailyPayment, ln.remaining), int = pay * rate / (1 + rate); interest += int; principal += pay - int; }
+    if (s.money < 0) interest += Math.ceil(-s.money * LOANS.OVERDRAFT_DAILY_RATE);
+    return { lifts, buildings, grooming, snowmaking, interest, principal, running: lifts + buildings + grooming + snowmaking + interest };
+  }
+
+  /** weekly upkeep of one lift as the night charges it: length (balance.liftUpkeep), closed share, fleet factor */
+  liftUpkeepOf(l) {
+    const s = this.game.state;
+    return liftUpkeep(l.type, liftRecLength(this.game, l)) * (l.open === false ? CLOSED_LIFT_UPKEEP : 1) * balance.liftFleetFactor(s.lifts.length);
   }
 
   // ------------------------------------------------------------------ demand
@@ -332,8 +418,8 @@ export class EconomySystem {
 
     // --- upkeep
     let lifts = 0;
-    for (const l of s.lifts) { const def = LIFTS[l.type]; if (def) lifts += def.upkeep * (l.open === false ? CLOSED_LIFT_UPKEEP : 1); }
-    this._charge(Math.round(lifts * balance.liftFleetFactor(s.lifts.length)), 'liftUpkeep');   // big networks: economies of scale
+    for (const l of s.lifts) { if (LIFTS[l.type]) lifts += this.liftUpkeepOf(l); }
+    this._charge(Math.round(lifts), 'liftUpkeep');   // by length; big networks: economies of scale (liftUpkeepOf)
     let blds = 0, schoolBonus = 0;
     for (const b of s.buildings) {
       const def = BUILDINGS[b.type];

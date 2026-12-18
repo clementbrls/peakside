@@ -582,7 +582,8 @@ function liftView(g, id) {
       if (rt?.ridesDown > 0) kDown.set(fmtNumber(rt.ridesDown));
       kAvg.set(rt?.waitCount > 0 ? fmtWait(rt.waitSum / rt.waitCount) : '—');
       updateModel(rt);
-      kUp.set(`${fmtMoney((def.upkeep || 0) * (l.open === false ? 0.4 : 1) * liftFleetFactor(g.state.lifts.length))} / ${t('panel.day')}`);
+      // by length (balance.liftUpkeep), closed share, economies of scale: as the night charges it (economy.liftUpkeepOf)
+      kUp.set(`${fmtMoney(g.economy?.liftUpkeepOf ? g.economy.liftUpkeepOf(l) : (def.upkeep || 0) * (l.open === false ? 0.4 : 1) * liftFleetFactor(g.state.lifts.length))} / ${t('panel.day')}`);
       const wind = !!(g.weather?.windClosed?.(l.type));
       let key = 'open', cls = 'good';
       if (wind) { key = 'wind'; cls = 'bad'; }

@@ -110,8 +110,14 @@ export default {
   'panel.fin.today': 'Cette semaine en direct', 'panel.fin.history': '20 dernières semaines',
   'panel.fin.upkeep': 'Charges par semaine', 'panel.fin.upkeepHint': 'Estimation : la neige de culture ne tourne que s’il fait assez froid.',
   'panel.fin.up.lifts': 'Remontées', 'panel.fin.up.buildings': 'Bâtiments', 'panel.fin.up.grooming': 'Damage',
-  'panel.fin.up.snowmaking': 'Neige de culture (max)', 'panel.fin.up.loans': 'Mensualités de prêts',
+  'panel.fin.up.snowmaking': 'Neige de culture (max)',
   'panel.fin.up.total': 'Total',
+  'panel.fin.up.interest': 'Intérêts des prêts', 'panel.fin.up.principal': 'Hors charges : remboursement du capital',
+  'panel.fin.pendingRev': 'Taxe de séjour de cette nuit (estim.)',
+  'panel.fin.pending': 'Charges de cette nuit (estim.)',
+  'panel.fin.borrowed': 'Emprunts reçus',
+  'panel.fin.cashChange': 'Variation de la trésorerie',
+  'panel.fin.netHint': 'Résultat = recettes − charges courantes de la semaine (entretien, damage, neige, intérêts), y compris celles prélevées cette nuit. Constructions, terrain et capital des prêts sont des investissements : comptés à part, pas dans le résultat.',
 
   // banque
   'panel.bank.active': 'Prêts en cours', 'panel.bank.repay': 'À rembourser : {total}',

@@ -41,7 +41,7 @@ export default {
   'econ.exp.buildingUpkeep': 'Entretien des bâtiments',
   'econ.exp.grooming': 'Damage',
   'econ.exp.snowmaking': 'Neige de culture',
-  'econ.exp.loan': 'Remboursement de prêts',
+  'econ.exp.loan': 'Remboursement du capital',
   'econ.exp.interest': 'Intérêts',
   'econ.exp.heli': 'Hélicoptère de secours',
 
