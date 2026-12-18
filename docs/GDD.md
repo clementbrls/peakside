@@ -180,8 +180,14 @@ Météo du jour par chaîne de Markov (soleil, nuageux, neige, tempête), prévi
 ## 9. Interface
 
 - Barre du haut : argent (+ variation du jour), date (Saison 2 · Jour 12 · Sam · 10:45 · Vacances de Noël), visiteurs présents/du jour, étoiles + réputation, météo + température, vitesses.
-- Barre d'outils en bas : Sélection, Pistes, Remontées, Bâtiments, Hébergements, Décor, Démolir | Calques (pente, neige) | Station (stats, objectifs), Finances (prix, graphiques), Banque, Menu (sauvegarder, charger, paramètres).
+- Barre d'outils en bas : Sélection, Pistes, Remontées, Bâtiments, Hébergements, Décor, Démolir | Calques (pente, neige, altitude, secours, humeur) | Station (stats, objectifs), Finances (prix, graphiques), Banque, Menu (sauvegarder, charger, paramètres).
 - Panneaux d'info contextuels, toasts de notification, rapport de nuit (désactivable), bilan de saison.
+- **Lire la station** (rien de nouveau dans la simulation, tout est calculé à partir de `sim/demand.js`) :
+  - Jauges de demande par niveau (vert / bleu / rouge / noir, façon SimCity) dans la puce visiteurs du HUD : une barre haute = ce niveau manque de pistes reliées (1 − offre du niveau).
+  - Clic sur la puce visiteurs → onglet Visiteurs « Pourquoi N visiteurs ? » : une phrase sur le facteur qui retient le plus de skieurs (parmi ceux que le joueur contrôle : pistes, réputation, services, prix, neige), les jauges en grand, une barre par facteur (offre, réputation, services, prix, neige, météo, période, renommée, événement ; « ×1,25 » = multiplicateur ; météo et période en gris, hors de portée du joueur) et l'estimation « avec vos changements » quand elle s'écarte de celle du matin.
+  - Calque **Humeur** (avec pente / neige / altitude / secours) : chaque skieur prend la couleur de son humeur (rouge < 30, jaune ≈ 55, vert > 80), un peu grossi ; légende avec le compte mécontents / mitigés / contents et la plainte n° 1 avec « Montre-moi ». Pas de calque « files d'attente » : les étiquettes de file (bouton Files) et les horloges rouges des problèmes le font déjà.
+  - Rapport de nuit court : résultat, visiteurs, humeur, plainte n° 1 avec « Montre-moi » (la caméra va sur le lieu, la carte attend « Continuer » sans compte à rebours, rangée à gauche ; sur téléphone réduite à son titre et ses boutons, en haut) et compliment n° 1. « Voir le détail » ouvre le rapport complet ; ses conseils et plaintes ont aussi « Montre-moi ».
+  - Seuils visibles : « Grand domaine » (km de pistes reliées / `DEMAND.SIZE_REF_M`, puis le bonus forfait / clientèle) dans Station, « Économies d'échelle » (remontées / `LIFT_FLEET.FREE_UPTO`, puis la baisse d'entretien) dans Finances › Charges, et un toast avec fanfare au franchissement (une fois par session).
 - Menu principal : Nouvelle partie (choix carte + bac à sable), Continuer, Charger, Paramètres (langue FR/EN, qualité, volumes), Crédits.
 - Mobile : contrôles tactiles basiques (1 doigt = déplacer, 2 doigts = zoom/rotation, tap = sélectionner), UI qui s'adapte ; la compatibilité complète viendra plus tard.
 
