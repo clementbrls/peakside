@@ -63,7 +63,11 @@ export class EconomySystem {
     }
   }
   rebuildFromState() { this._fairDirty = true; this._demand = null; this._seasonSeen = this.game.state.time.season; }
-  update() {}
+  update(dt) {
+    // "follow the advised price": re-checked every 2 s (the fair price is cached, so this is cheap)
+    this._followT = (this._followT || 0) + (dt || 0);
+    if (this._followT >= 2) { this._followT = 0; this.applyAdvisedPrice(); }
+  }
   dispose() { for (const off of this._offs) if (typeof off === 'function') off(); this._offs.length = 0; }
 
   // ------------------------------------------------------------------ money
@@ -88,7 +92,15 @@ export class EconomySystem {
     if (!(cost > 0)) return true;
     if (!this.canAfford(cost)) {
       const ev = this.game.events;
-      ev.emit('toast', { text: this.game.state.money < 0 ? t('econ.overdrawn') : t('econ.cantAfford', { cost: fmtEuro(cost) }), kind: 'bad' });
+      const over = this.game.state.money < 0;
+      const toast = { text: over ? t('econ.overdrawn') : t('econ.cantAfford', { cost: fmtEuro(cost) }), kind: 'bad' };
+      if (category === 'build') {
+        // offer the smallest loan that covers the shortfall (the player confirms it: src/ui/toast.js)
+        const loan = this.loanFor(cost - this.game.state.money);
+        if (loan) { toast.action = { label: t('econ.borrow.btn', { amount: fmtEuro(loan) }), event: 'bank:borrowAsk', amount: loan }; toast.ttl = 9000; }
+        else toast.text += ' ' + t(this.maxDebt() - this.totalDebt() < LOANS.AMOUNTS[0] - 0.5 ? 'econ.borrow.ceiling' : 'econ.borrow.tooBig');
+      }
+      ev.emit('toast', toast);
       ev.emit('sfx', { name: 'error' });
       return false;
     }
@@ -128,7 +140,7 @@ export class EconomySystem {
   }
 
   /**
-   * Unavoidable fee (e.g. a rescue helicopter, category 'heli'): booked even when it overdraws.
+   * Unavoidable fee: booked even when it overdraws.
    * @param {number} amount euros (> 0)
    * @param {string} category key of stats.today.expenses
    */
@@ -154,7 +166,28 @@ export class EconomySystem {
   setTicketPrice(p) {
     if (!(p > 0)) return;
     this.game.state.prices.ticket = p;
+    this.game.state.prices.followAdvised = false;   // touching the price by hand switches "follow the advised price" off
     this._fairDirty = true;
+  }
+
+  /**
+   * "Follow the advised price" switch (finance panel; a shared action in multiplayer, src/net/sync.js).
+   * Switching it on applies the advised price at once.
+   */
+  setFollowAdvised(on) {
+    const pr = this.game.state.prices;
+    pr.followAdvised = !!on;
+    if (on) this.applyAdvisedPrice();
+  }
+
+  /** when the switch is on: the ticket price becomes the advised one (the host decides in multiplayer: guests get it with the snapshots) */
+  applyAdvisedPrice() {
+    const g = this.game, pr = g.state.prices;
+    if (!pr.followAdvised) return;
+    const n = g.net;
+    if (n && n.isGuest && !n.local) return;
+    const p = Math.max(balance.PRICES.TICKET_MIN, Math.min(balance.PRICES.TICKET_MAX, this.advisedTicketPrice()));
+    if (p > 0 && p !== pr.ticket) { pr.ticket = p; g.events.emit('prices:changed', { ticket: p, auto: true }); }
   }
 
   /** Today's operating balance so far (revenue - expenses, construction excluded) for the HUD. */
@@ -408,7 +441,7 @@ export class EconomySystem {
       report.patrol = {
         injuries: ps.injuries || 0, rescued: ps.rescued || 0, limped: ps.limped || 0, healed: ps.healed || 0,
         resp: ps.rescued ? Math.round((ps.respSum || 0) / ps.rescued * 10) / 10 : 0,
-        heli: ps.heli || 0, heliCost: ps.heliCost || 0,
+        heli: ps.heli || 0,
       };
       s.stats.patrolHealed = (s.stats.patrolHealed || 0) + report.patrol.healed; // all time ('healed20' mission)
     }
@@ -439,6 +472,7 @@ export class EconomySystem {
     // --- reset the day ledger and announce
     s.stats.today = emptyDayStats();
     this._fairDirty = true;
+    this.applyAdvisedPrice();   // "follow the advised price": recomputed every night
     if (s.money < 0) ev.emit('sfx', { name: 'error' });
     else if (net > 0) ev.emit('sfx', { name: 'cash' });
     ev.emit('night:report', report);
@@ -479,6 +513,12 @@ export class EconomySystem {
     let d = 0;
     for (const l of this.game.state.loans) d += l.remaining / (1 + LOANS.FLAT_INTEREST);
     return d;
+  }
+
+  /** Smallest loan offer (LOANS.AMOUNTS) that covers `need` euros and that the debt ceiling still allows, or 0. */
+  loanFor(need) {
+    for (const a of LOANS.AMOUNTS) if (a >= need && this.canBorrow(a)) return a;
+    return 0;
   }
 
   /** Can a loan of `amount` be taken now? */

@@ -413,16 +413,10 @@ export class PisteSystem {
         }
       }
     }
-    // land not bought yet (maps with zones, src/sim/zones.js): red segments + reason below
-    let offLand = false;
-    if (g.zones && g.zones.enabled) {
-      for (let i = 0; i < n; i++) {
-        if (g.zones.ownedAt(poly[i * 3], poly[i * 3 + 2])) continue;
-        offLand = true;
-        if (i > 0) segBad[i - 1] = 1;
-        if (i < n - 1) segBad[i] = 1;
-      }
-    }
+    // land (maps with zones, src/sim/zones.js): tiles not owned yet are bought with the piste (res.land, cost apart);
+    // tiles locked by stars are red + reason below
+    const land = g.zones && g.zones.enabled ? g.zones.landForPolyline(poly, n, w / 2, segBad) : null;
+    res.land = land; res.landCost = land ? land.cost : 0;
     res.segmentDifficulties = segD; res.segmentInvalid = segBad;
     res.analysis = an;
 
@@ -437,7 +431,7 @@ export class PisteSystem {
       if (!g.terrain.isInside(x, z, 3)) reason = 'piste.invalid.outside';
       else if (home.length && this._inHome(home, x, z)) reason = 'piste.invalid.home';
     }
-    if (!reason && offLand) reason = 'piste.invalid.land';
+    if (!reason && land && land.locked) { reason = 'piste.invalid.land'; params = { why: land.locked.text }; }
     if (!reason && an.length < PISTE.MIN_LENGTH) { reason = 'piste.invalid.tooShort'; params = { min: dispM(PISTE.MIN_LENGTH) }; }
     if (!reason && an.minSlope < PISTE.MIN_DESCENT && an.maxClimb >= CLIMB_TOLERANCE) { reason = 'piste.invalid.uphill'; params = { pct: Math.round(-PISTE.MIN_DESCENT * 100) }; }
     if (!reason && rockHit) reason = 'piste.reason.rock';
@@ -522,7 +516,9 @@ export class PisteSystem {
     const g = this.game;
     const res = this._evaluate(points, width, true);
     if (!res.valid) { this._fail(res); return null; }
-    if (!g.economy.spend(res.cost, 'build')) return null;
+    const rc = g.zones ? g.zones.reserve(res.land, res.cost) : null; // land not owned yet: bought with the piste
+    if (g.zones && !rc) return null;
+    if (!g.economy.spend(res.cost, 'build')) { g.zones?.settle(rc, false); return null; }
     g.trees.removeInPolyline(this._treePts(res.polyline, res.n), res.halfWidth);
     const s = g.state;
     const p = {
@@ -541,6 +537,7 @@ export class PisteSystem {
     g.events.emit('toast', this._createdToast(p));
     const pid = p.id;
     g.undo?.push({ kind: 'piste', amount: res.cost, valid: () => !!this._find(pid), undo: () => this.remove(pid, { refund: false, silent: true }) });
+    g.zones?.settle(rc, true);
     return p.id;
   }
 
@@ -577,6 +574,7 @@ export class PisteSystem {
     if (!p || !patch) return false;
     let geometryChanged = false;
     let undoRec = null;
+    let landRc = null;
 
     if (patch.points || patch.width !== undefined) {
       const pts = patch.points || p.points;
@@ -584,7 +582,9 @@ export class PisteSystem {
       const res = this._evaluate(pts, w, true);
       if (!res.valid) { this._fail(res); return false; }
       const delta = this._editDelta(p, res);
-      if (!g.economy.spend(delta, 'build')) return false;
+      landRc = g.zones ? g.zones.reserve(res.land, delta) : null;
+      if (g.zones && !landRc) return false;
+      if (!g.economy.spend(delta, 'build')) { g.zones?.settle(landRc, false); return false; }
       if (delta > 0 || res.trees > 0) g.trees.removeInPolyline(this._treePts(res.polyline, res.n), res.halfWidth);
       undoRec = { points: this._cleanPoints(p.points), width: p.width, cost: p.cost || 0, amount: delta };
       p.points = this._cleanPoints(res.points);
@@ -645,6 +645,7 @@ export class PisteSystem {
         },
       });
     }
+    g.zones?.settle(landRc, true);
     return true;
   }
 

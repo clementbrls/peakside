@@ -4,6 +4,8 @@ export default {
   'econ.cantAfford': 'Not enough money: you need {cost}.',
   'econ.overdrawn': 'You are overdrawn: construction is blocked for now.',
   'econ.overdraft': 'Overdraft: {amount} of interest charged this week.',
+  'econ.borrow.btn': "Borrow {amount}", 'econ.borrow.ceiling': "The bank cannot lend you more: debt ceiling reached (stars raise it).", 'econ.borrow.tooBig': "No bank loan covers that shortfall: earn some money first.",
+  'econ.borrow.title': "Borrow {amount}", 'econ.borrow.text': "The bank pays you {amount} right now. You will repay {total} (flat 10 % interest): {daily} per week for {days} weeks.", 'econ.borrow.ok': "Borrow",
   'econ.loanTaken': 'Loan approved: {amount} added to your account.',
   'econ.loanRefused': 'The bank says no: debt ceiling is {max}. Earn stars to raise it.',
   'econ.loanRepaid': 'Loan repaid early ({amount}).',

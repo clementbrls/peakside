@@ -227,7 +227,7 @@ export class DecorationSystem {
   _pointBlocked(x, z) {
     const g = this.game;
     if (!g.terrain.isInside(x, z, EDGE_MARGIN)) return 'outside';
-    if (g.zones && !g.zones.ownedAt(x, z)) return 'land'; // land not bought yet (src/sim/zones.js)
+    if (g.zones && !g.zones.ownedAt(x, z)) return 'decoLand'; // props stay on owned land (no automatic purchase)
     if (g.road && g.road.hitsRect(x, z, 0, 0.8, 0.8, 0.5)) return 'road'; // not on the road
     const pistes = g.pistes;
     if (pistes && typeof pistes.nearestPoint === 'function') {

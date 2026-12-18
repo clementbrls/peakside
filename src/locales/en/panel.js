@@ -24,6 +24,8 @@ export default {
   'panel.piste.perNight': '{cost} per week',
   'panel.piste.installCost': 'Installation: {cost}, then {run} per week of use',
   'panel.piste.edit': 'Edit trace',
+  'panel.piste.exposure': 'Exposure', 'panel.piste.exposure.north': '{dir} · shady, the snow keeps', 'panel.piste.exposure.south': '{dir} · sunny, the snow melts faster',
+  'panel.piste.exposure.side': '{dir}', 'panel.piste.exposure.flat': 'Flat',
   'panel.piste.refund': '50% refund',
   'panel.status.deadEnd': 'Dead end',
   'panel.piste.unreachable': 'Unreachable: its start must be near a lift exit (or the village).',
@@ -88,7 +90,7 @@ export default {
   'panel.season.visitors': 'Season visitors', 'panel.season.bestDay': 'Record (week {day})', 'panel.season.cash': 'In the bank',
   'panel.season.chart': 'Weekly result', 'panel.season.next': 'Start the next season',
 
-  'panel.fin.ticket': 'Ticket price', 'panel.fin.apply': 'Apply',
+  'panel.fin.ticket': 'Ticket price', 'panel.fin.apply': 'Apply', 'panel.fin.follow': 'Follow the advised price',
   'panel.fin.impact.even': 'Balanced price: normal attendance.',
   'panel.fin.impact.cheap': 'Friendly price: about +{pct}% visitors (watch the queues).',
   'panel.fin.impact.dear': 'High price: about −{pct}% visitors.',
@@ -100,7 +102,7 @@ export default {
   'panel.fin.upkeep': 'Weekly costs', 'panel.fin.upkeepHint': 'Estimate: snowmaking only runs when it is cold enough.',
   'panel.fin.up.lifts': 'Lifts', 'panel.fin.up.buildings': 'Buildings', 'panel.fin.up.grooming': 'Grooming',
   'panel.fin.up.snowmaking': 'Snowmaking (max)', 'panel.fin.up.loans': 'Loan payments',
-  'panel.fin.up.heli': 'Rescue helicopter (this week)', 'panel.fin.up.heliVal': '{n} × · {cost}', 'panel.fin.up.total': 'Total',
+  'panel.fin.up.total': 'Total',
 
   'panel.bank.active': 'Active loans', 'panel.bank.repay': 'To repay: {total}',
   'panel.bank.overCeiling': 'Above the ceiling',

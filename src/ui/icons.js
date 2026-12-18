@@ -28,6 +28,7 @@ const P = {
   play: '<path d="M8 5l11 7-11 7z"/>',
   play2: '<path d="M4 5l7 7-7 7zM12 5l7 7-7 7z"/>',
   play3: '<path d="M2.5 5l5.5 7-5.5 7zM9.5 5l5.5 7-5.5 7zM16.5 5l5 7-5 7z"/>',
+  toEnd: '<path d="M4.5 5l10 7-10 7z"/><path d="M19 5v14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M6 15l6-6 6 6"/>',

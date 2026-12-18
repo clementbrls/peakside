@@ -4,7 +4,6 @@
 // follows the language at display time.
 import { t } from '../core/i18n.js';
 import { BUILDINGS, PISTE, QUEUE, CHOICE, PATROL } from '../config/balance.js';
-import { fmtEuro } from './economy.js';
 
 const QUEUE_WAIT = QUEUE.GREEN;   // sim seconds of estimated wait from which a lift counts as saturated (generic `queue` advice)
 const _firstSeen = new WeakMap(); // game -> Map(liftId -> absolute day when the lift was first seen): "open for at least a day"
@@ -221,7 +220,7 @@ export function computeAdvice(game, opts = {}) {
       if (byP[id] > wn) { wn = byP[id]; worstP = id; }
     }
     const pName = nameOf(st.pistes.find((p) => p.id === worstP));
-    if ((pt.heli || 0) > 0) add('heliRescue', 'bad', 82, { n: pt.heli, cost: fmtEuro(pt.heliCost || pt.heli * PATROL.HELI_COST), name: pName });
+    if ((pt.heli || 0) > 0) add('heliRescue', 'bad', 82, { n: pt.heli, name: pName });
     if ((pt.limped || 0) > 0 || (pt.heli || 0) > 0 || sig(wn)) {
       if (!hasType('patrolPost', 'patrolCenter')) add('patrolNone', 'bad', 80, { name: pName, n: pt.limped || 0 });
       else add('patrolFar', 'warn', 75, { name: pName, n: pt.limped || 0 });

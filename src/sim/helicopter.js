@@ -1,6 +1,6 @@
 // HelicopterSystem: the evening rescue helicopter (src/sim/skiers.js _callHeli, PATROL.HELI_* in balance.js).
 // After the last ride (TIME.LAST_RIDE_MIN), casualties nobody picked up are not left to limp down: call(a) pays
-// PATROL.HELI_COST (expense 'heli', unavoidable, may overdraw) and PATROL.HELI_REPUTATION, and adds him to the round
+// nothing (free, no reputation loss), and adds him to the round
 // of the one helicopter. It flies in from the valley side (towards the nearest village, at most HELI_SPAWN_MAX away),
 // comes down over each casualty in turn, winches him up, and once the round is empty flies back out the way it came:
 // the skiers aboard leave the game (valley hospital). Phases: IN -> DOWN -> WINCH -> UP -> (IN to the next stop | OUT).
@@ -8,7 +8,6 @@
 import * as THREE from 'three';
 import { PATROL } from '../config/balance.js';
 import { t } from '../core/i18n.js';
-import { fmtEuro } from './economy.js';
 import { buildHeliGeometry, bodyMaterial, HELI_ROTOR_Y, HELI_TAIL_POS } from '../entities/meshes.js';
 
 const PH_IN = 0, PH_DOWN = 1, PH_WINCH = 2, PH_UP = 3, PH_OUT = 4;
@@ -70,11 +69,8 @@ export class HelicopterSystem {
     } else if (f.phase === PH_OUT) {
       f.a = a; f.id = a.id; f.phase = PH_IN;   // already leaving: turns back
     } else f.queue.push({ a, id: a.id });
-    g.economy.payFee(PATROL.HELI_COST, 'heli');   // unavoidable (like upkeep): may overdraw
-    const crowd = Math.max(1, (s.stats && s.stats.today && s.stats.today.visitors) || 0);
-    const hit = PATROL.HELI_REPUTATION * Math.min(1, (PATROL.HELI_REP_REF || Infinity) / crowd);
-    s.reputation = Math.max(0, Math.round((s.reputation + hit) * 100) / 100);
-    g.events.emit('toast', { text: t('patrol.heli.toast', { name: pisteName || '—', cost: fmtEuro(PATROL.HELI_COST) }), kind: 'bad' });
+    // the evacuation is free and costs no reputation (spectacle only): the pressure comes from the skiers' thoughts / complaints
+    g.events.emit('toast', { text: t('patrol.heli.toast', { name: pisteName || '—' }), kind: 'info' });
     g.events.emit('sfx', { name: 'heli' });
     return true;
   }

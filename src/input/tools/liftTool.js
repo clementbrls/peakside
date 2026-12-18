@@ -5,7 +5,7 @@
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
 // Keyboard: Enter builds to the candidate / the point under the mouse (edit mode: applies the move); Esc cancels.
 import * as THREE from 'three';
-import { LIFTS, PISTE, BUILDINGS, TRAVEL } from '../../config/balance.js';
+import { LIFTS, PISTE, BUILDINGS, TRAVEL, LIFT_TREE_CORRIDOR } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 
@@ -189,7 +189,8 @@ export class LiftTool {
       rows.push(this._row(t('lift.tip.slope'), `${Math.round(r.slope * 100)} %`, r.slope > def.maxSlope ? '#e0605e' : null));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.rideTime'), this._fmtTime(r.length / (def.speed * TRAVEL.LIFT_SPEED_SCALE))));
-      rows.push(this._row(t(this.editId != null ? 'lift.tip.extraCost' : 'lift.tip.cost'), fmtMoney(this.editId != null ? r.extra : r.cost), r.affordable ? null : '#e0605e'));
+      rows.push(this._row(t(this.editId != null ? 'lift.tip.extraCost' : 'lift.tip.cost'), fmtMoney((this.editId != null ? r.extra : r.cost) + (r.landCost || 0)), r.affordable ? null : '#e0605e'));
+      if (r.landCost > 0) rows.push(this._row(t('zones.row.land'), fmtMoney(r.landCost)));
       if (r.trees > 0) rows.push(this._row(t('lift.tip.trees'), fmtNumber(r.trees)));
       if (r.pylons.length) rows.push(this._row(t('lift.tip.pylons'), String(r.pylons.length)));
       const { bottom, top } = this.prev;
@@ -644,8 +645,10 @@ export class LiftTool {
     const same = (rec) => rec && Math.hypot(rec.a.x - this.pts[0].x, rec.a.z - this.pts[0].z) < 0.5 && Math.hypot(rec.b.x - this.pts[1].x, rec.b.z - this.pts[1].z) < 0.5;
     const rec = (g.state.lifts || []).find((l) => l.id === id);
     if (!rec) { g.tools.activate('select'); return; }
-    if (!same(rec) && this._offLand(this.pts[0], this.pts[1])) return;
-    if (same(rec) || (this.held < 0 && g.lifts.relocate(id, this.pts[0], this.pts[1]))) g.tools.activate('select');
+    if (same(rec)) { g.tools.activate('select'); return; }
+    if (this.held >= 0) return;
+    const [a, b] = this.pts, extra = g.lifts.previewRelocate(id, a, b)?.extra || 0;
+    if (this._withLand(a, b, extra, () => g.lifts.relocate(id, a, b))) g.tools.activate('select');
   }
 
   _cancelButton() {
@@ -658,33 +661,36 @@ export class LiftTool {
   }
 
   /**
-   * Land not bought yet (maps with zones, src/sim/zones.js): the whole line must be on owned land. Marks a preview
-   * result invalid (reason + the point where the line leaves the owned land); returns it.
+   * Land (maps with zones, src/sim/zones.js): the tiles under the line not owned yet are bought with the lift
+   * (res.land / res.landCost, included in the cost shown); a tile locked by stars makes the preview invalid (reason
+   * "Glacier — 4 ★" + the point where the line enters it). Returns the result.
    */
   _landCheck(res, a, b) {
-    const z = this.game.zones;
+    const g = this.game, z = g.zones;
     if (!res || !z || !z.enabled || !a || !b) return res;
-    const off = z.firstUnownedOnSegment(a.x, a.z, b.x, b.z);
-    if (!off) return res;
-    res.valid = false;
-    res.reason = t('zones.notOwned');
-    res.errAt = { x: off.x, y: this.game.terrain.heightAt(off.x, off.z), z: off.z, d: off.d };
+    const land = z.landForSegment(a, b, LIFT_TREE_CORRIDOR);
+    res.land = land; res.landCost = land.cost;
+    if (land.locked) {
+      res.valid = false;
+      res.reason = land.locked.text;
+      res.errAt = { x: land.locked.x, y: g.terrain.heightAt(land.locked.x, land.locked.z), z: land.locked.z, d: land.locked.d };
+    } else if (land.cost > 0) {
+      res.affordable = g.economy.canAfford((this.editId != null ? res.extra || 0 : res.cost) + land.cost);
+    }
     return res;
   }
 
-  /** true (with a toast) when the line a-b leaves the owned land */
-  _offLand(a, b) {
-    const g = this.game, z = g.zones;
-    if (!z || !z.enabled || !z.firstUnownedOnSegment(a.x, a.z, b.x, b.z)) return false;
-    g.events.emit('toast', { text: t('zones.notOwned'), kind: 'bad' });
-    g.events.emit('sfx', { name: 'error' });
-    return true;
+  /** builds through the land purchase (one action: land + lift, refunded together if the lift fails) */
+  _withLand(a, b, cost, build) {
+    const z = this.game.zones;
+    if (!z || !z.enabled) return build();
+    return z.withLand(z.landForSegment(a, b, LIFT_TREE_CORRIDOR), cost, build);
   }
 
   _build(p) {
     const { bottom, top } = this._order(this.a, this._clampTarget(this.a, p));
-    if (this._offLand(bottom, top)) return;
-    const id = this.game.lifts.create(this.type, bottom, top);
+    const cost = this.game.lifts.preview(this.type, bottom, top)?.cost || 0;
+    const id = this._withLand(bottom, top, cost, () => this.game.lifts.create(this.type, bottom, top));
     if (id != null) {
       this._reset();
     }

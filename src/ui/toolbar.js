@@ -2,7 +2,7 @@
 // Lifts / buildings / decorations open an "asset drawer" of item cards just above the dock.
 import { el, fmtMoneyShort, isTyping } from './dom.js';
 import { icon, itemArt } from './icons.js';
-import { t, hasKey, getLang, onLangChange } from '../core/i18n.js';
+import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, liftFleetFactor } from '../config/balance.js';
 import * as THREE from 'three';
@@ -31,6 +31,14 @@ const liftItem = (id, fleet = 1) => {
 };
 const buildingItem = (id) => {
   const B = BUILDINGS[id];
+  if (B.base) {
+    // arrival base (parking): no capacity / need / meal price, it brings skiers in
+    return {
+      id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
+      rows: [[t('ui.card.spaces'), String(B.spaces)], [t('ui.card.arrivals'), t('ui.card.arrivalsVal', { pct: Math.round(B.arrivals * 100) })], [t('ui.card.upkeep'), perDay(B.upkeep)]],
+      more: B.road ? [[t('ui.card.road'), t('ui.card.roadVal', { m: B.road })]] : [],
+    };
+  }
   if (B.patrollers || B.careBeds) {
     return {
       id, cost: B.cost, stars: B.stars, desc: t(`building.desc.${id}`),
@@ -58,7 +66,6 @@ const TOOLS = [
   { id: 'lift', icon: 'lift', menu: (g) => { const f = liftFleetFactor(((g && g.state.lifts) || []).length + 1); return LIFT_ORDER.map((id) => liftItem(id, f)); } },
   { id: 'building', icon: 'building', menu: (g) => BUILDING_ORDER.filter((id) => id !== 'parking' || g?.road?.enabled).map(buildingItem) }, // parking: maps with a road only
   { id: 'decoration', icon: 'decor', menu: () => Object.keys(DECORATIONS).map(decoItem) },
-  { id: 'zones', icon: 'zones', tool: 'zones', optional: true },
   { id: 'demolish', icon: 'demolish', tool: 'demolish' },
 ];
 const OVERLAYS = [{ id: 'slope', icon: 'slope' }, { id: 'snow', icon: 'snow' }, { id: 'alt', icon: 'alt' }, { id: 'patrol', icon: 'patrol' }, { id: 'mood', icon: 'mood' }];
@@ -134,7 +141,7 @@ export class Toolbar {
     this._syncScrollHint();
   }
 
-  /** the Zones button only exists in the UI when another module registered a 'zones' tool */
+  /** optional tool buttons only exist in the UI when another module registered that tool (none at the moment) */
   _syncOptional() {
     for (const def of TOOLS) {
       if (!def.optional) continue;
@@ -274,7 +281,7 @@ export class Toolbar {
   _toolLabel(def) {
     const k = `ui.tool.${def.id}`;
     if (hasKey(k)) return t(k);
-    return def.id === 'zones' ? (getLang() === 'fr' ? 'Terrains' : 'Zones') : def.id; // graceful fallback until the locale key lands
+    return def.id;
   }
 
   _onTool(def, btn) {

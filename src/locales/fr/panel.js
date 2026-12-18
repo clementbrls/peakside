@@ -27,6 +27,8 @@ export default {
   'panel.piste.perNight': '{cost} par semaine',
   'panel.piste.installCost': 'Installation : {cost}, puis {run} par semaine d’utilisation',
   'panel.piste.edit': 'Modifier le tracé',
+  'panel.piste.exposure': 'Exposition', 'panel.piste.exposure.north': '{dir} · à l’ombre, la neige tient', 'panel.piste.exposure.south': '{dir} · au soleil, la neige fond plus vite',
+  'panel.piste.exposure.side': '{dir}', 'panel.piste.exposure.flat': 'Replat',
   'panel.piste.refund': 'remboursement de 50 %',
   'panel.status.deadEnd': 'Sans issue',
   'panel.piste.unreachable': 'Inaccessible : son départ doit être près de l’arrivée d’une remontée (ou du village).',
@@ -97,7 +99,7 @@ export default {
   'panel.season.chart': 'Résultat de chaque semaine', 'panel.season.next': 'Lancer la saison suivante',
 
   // finances
-  'panel.fin.ticket': 'Prix du forfait', 'panel.fin.apply': 'Appliquer',
+  'panel.fin.ticket': 'Prix du forfait', 'panel.fin.apply': 'Appliquer', 'panel.fin.follow': 'Suivre le prix conseillé',
   'panel.fin.impact.even': 'Prix équilibré : fréquentation normale.',
   'panel.fin.impact.cheap': 'Prix doux : environ +{pct} % de visiteurs (attention aux files d’attente).',
   'panel.fin.impact.dear': 'Prix élevé : environ −{pct} % de visiteurs.',
@@ -109,7 +111,7 @@ export default {
   'panel.fin.upkeep': 'Charges par semaine', 'panel.fin.upkeepHint': 'Estimation : la neige de culture ne tourne que s’il fait assez froid.',
   'panel.fin.up.lifts': 'Remontées', 'panel.fin.up.buildings': 'Bâtiments', 'panel.fin.up.grooming': 'Damage',
   'panel.fin.up.snowmaking': 'Neige de culture (max)', 'panel.fin.up.loans': 'Mensualités de prêts',
-  'panel.fin.up.heli': 'Hélicoptère de secours (cette semaine)', 'panel.fin.up.heliVal': '{n} × · {cost}', 'panel.fin.up.total': 'Total',
+  'panel.fin.up.total': 'Total',
 
   // banque
   'panel.bank.active': 'Prêts en cours', 'panel.bank.repay': 'À rembourser : {total}',

@@ -244,7 +244,7 @@ export class ReportModal {
       if (pr && pr.injuries > 0) {
         waitLines.push(t('patrol.report.line', { n: pr.injuries, rescued: pr.rescued, wait: waitMinutes(pr.resp) }));
         if (pr.limped > 0) waitLines.push(t('patrol.report.limped', { n: pr.limped }));
-        if (pr.heli > 0) waitLines.push(t('patrol.report.heli', { n: pr.heli, cost: fmtMoney(pr.heliCost || 0) }));
+        if (pr.heli > 0) waitLines.push(t('patrol.report.heli', { n: pr.heli }));
       }
       const waitBox = waitLines.length ? el('div', { class: 'rp-wait' }, waitLines.map((x) => el('div', { text: x }))) : null;
 

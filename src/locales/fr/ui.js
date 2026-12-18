@@ -15,7 +15,10 @@ export default {
   'ui.period.lateSeason': 'Fin de saison',
   'ui.weather.sunny': 'Ensoleillé', 'ui.weather.cloudy': 'Nuageux', 'ui.weather.snow': 'Neige', 'ui.weather.storm': 'Tempête',
   'ui.speed.pause': 'Pause', 'ui.speed.x1': 'Vitesse x1', 'ui.speed.x2': 'Vitesse x2', 'ui.speed.x4': 'Vitesse x4',
+  'ui.ff.start': 'Aller à ce soir (simulation accélérée de la fin de journée)', 'ui.ff.stop': 'Arrêter l\'avance rapide',
   'ui.hud.money': 'Trésorerie',
+  'ui.hud.compass': 'Boussole : cliquez pour remettre le nord en haut (touche N)',
+  'ui.dir.n': 'Nord', 'ui.dir.ne': 'Nord-Est', 'ui.dir.e': 'Est', 'ui.dir.se': 'Sud-Est', 'ui.dir.s': 'Sud', 'ui.dir.sw': 'Sud-Ouest', 'ui.dir.w': 'Ouest', 'ui.dir.nw': 'Nord-Ouest',
   'ui.hud.moneyBank': 'Trésorerie : cliquez pour ouvrir la banque',
   'ui.hud.visitors': 'Skieurs présents / visiteurs de la semaine',
   'ui.hud.reputation': 'Étoiles et réputation',
@@ -44,6 +47,7 @@ export default {
   // menu
   'ui.menu.tagline': 'Construisez la station de ski de vos rêves',
   'ui.menu.newGame': 'Nouvelle partie', 'ui.menu.load': 'Charger',
+  'ui.menu.githubTip': 'Le code du jeu sur GitHub (nouvel onglet)',
   'ui.menu.continue': 'Continuer',
   'ui.menu.sandbox': 'Bac à sable',
   'ui.menu.sandboxHint': '5 M€ et tout débloqué',
@@ -92,6 +96,7 @@ export default {
   // toolbar asset drawer (item cards)
   'ui.card.flow': 'Débit', 'ui.card.maxLen': 'Longueur max', 'ui.card.maxRise': 'Dénivelé max', 'ui.card.comfort': 'Confort',
   'ui.card.upkeep': 'Entretien', 'ui.card.perMeter': 'Au mètre', 'ui.card.wind': 'Fermée par grand vent',
+  'ui.card.spaces': 'Places', 'ui.card.arrivals': 'Arrivées', 'ui.card.arrivalsVal': '{pct} % d’un village', 'ui.card.road': 'Route', 'ui.card.roadVal': 'à moins de {m} m',
   'ui.card.capacity': 'Capacité', 'ui.card.capacityVal': '{n} clients', 'ui.card.serves': 'Sert à', 'ui.card.mood': 'Humeur', 'ui.card.radius': 'Rayon',
   'ui.card.unlock': 'Débloqué à {n} ★', 'ui.card.free': 'Gratuit', 'ui.card.hover': 'Survolez une carte pour voir le détail.',
   'ui.need.cold': 'Se réchauffer', 'ui.need.hunger': 'Manger', 'ui.need.gear': 'Matériel', 'ui.need.lesson': 'Cours',

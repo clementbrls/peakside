@@ -7,6 +7,7 @@ import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
+import { pisteExposure } from './compass.js';
 import { resortName, setResortName, RESORT_NAME_MAX } from '../core/resort.js';
 
 const REFRESH = 0.25;
@@ -179,6 +180,8 @@ function pisteView(g, id) {
   const kLen = kv(t('panel.piste.length')), kWidth = kv(t('panel.piste.width')), kArea = kv(t('panel.piste.area'));
   const kAlt = kv(t('building.tip.altitude')); // top -> bottom (vertical drop)
   const kSnow = kv(t('panel.piste.snow')), kPass = kv(t('panel.piste.passes'));
+  const kExpo = kv(t('panel.piste.exposure')); // the side its slopes face: north keeps the snow, south loses it
+  let expoOf = null;
   const qBar = bar({ className: 'quality' });
   const qVal = el('span', { class: 'q-val' });
   const qSet = cached(qVal);
@@ -236,7 +239,7 @@ function pisteView(g, id) {
     kvs([kAlt, kLen, kWidth, kArea]),
     widthRow,
     quality,
-    kvs([kSnow]), snowBar.root, snowHint,
+    kvs([kSnow, kExpo]), snowBar.root, snowHint,
     kvs([kPass, kSafety, kInjured]), safetyHint,
     el('div', { class: 'sw-list' }, [sOpen.root, sGroom.root, sSnow.root, sNets.root]),
     el('div', { class: 'btn-col' }, [editBtn, del]),
@@ -282,6 +285,11 @@ function pisteView(g, id) {
       }
       snowBar.set(depth / 100, depth < PISTE.CLOSE_BELOW_CM ? '#ee8c8a' : depth < PISTE.POOR_BELOW_CM ? '#f0c060' : '#9fc4ff');
       kPass.set(String(rt?.passesToday ?? p.passesToday ?? 0));
+      if (P !== expoOf) { // the polyline changes only when the piste is redrawn
+        expoOf = P;
+        const ex = pisteExposure(g.terrain, P);
+        kExpo.set(ex ? t(`panel.piste.exposure.${ex.side}`, { dir: t(`ui.dir.${ex.key}`) }) : t('panel.piste.exposure.flat'));
+      }
 
       // status + connections ("Reliée ✓" / "Inaccessible : …" / "Sans issue : …" with the fix)
       const c = connection();

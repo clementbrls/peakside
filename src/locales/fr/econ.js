@@ -4,6 +4,8 @@ export default {
   'econ.cantAfford': 'Pas assez d\'argent : il faut {cost}.',
   'econ.overdrawn': 'Vous êtes à découvert : impossible de construire pour l\'instant.',
   'econ.overdraft': 'Découvert : {amount} d\'intérêts prélevés cette semaine.',
+  'econ.borrow.btn': "Emprunter {amount}", 'econ.borrow.ceiling': "La banque ne peut plus vous prêter : plafond d'endettement atteint (les étoiles le relèvent).", 'econ.borrow.tooBig': "Aucun prêt de la banque ne couvre ce manque : gagnez d'abord un peu d'argent.",
+  'econ.borrow.title': "Emprunter {amount}", 'econ.borrow.text': "La banque verse {amount} tout de suite. Vous rembourserez {total} (intérêts fixes de 10 %), soit {daily} par semaine pendant {days} semaines.", 'econ.borrow.ok': "Emprunter",
   'econ.loanTaken': 'Prêt accordé : {amount} sur votre compte.',
   'econ.loanRefused': 'La banque refuse : plafond d\'endettement de {max}. Gagnez des étoiles pour l\'augmenter.',
   'econ.loanRepaid': 'Prêt remboursé par anticipation ({amount}).',
