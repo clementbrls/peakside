@@ -114,6 +114,13 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .clock-week { font-size: 14px; font-weight: 800; }
 .clock-sub { font-size: 12px; font-weight: 700; color: var(--muted); }
 .clock-sub.holiday { color: var(--accent); font-weight: 800; }
+.clock-season { position: absolute; left: 0; right: 0; top: 0; height: 4px; display: flex; gap: 1px; background: rgba(127, 140, 180, .08); }
+.clock-season > i { display: block; height: 100%; background: rgba(127, 140, 180, .32); }
+.clock-season > i.hol { background: #f08a4b; opacity: .85; }
+.clock-season > .season-now { position: absolute; top: -1px; width: 3px; height: 6px; margin-left: -1.5px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 1px #fff; transition: left .4s; }
+.chip-date { cursor: pointer; }
+.season-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 45; pointer-events: none; max-width: min(340px, calc(100vw / var(--ui-zoom, 1) - 16px)); padding: 7px 11px; border-radius: 12px; background: rgba(255, 255, 255, .94); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 13px; font-weight: 700; line-height: 1.35; color: var(--text); }
+.season-pop[hidden] { display: none; }
 .clock-day { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(127, 140, 180, .15); }
 .clock-day > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f2c94c, #f08a4b); border-radius: 0 2px 2px 0; transition: width .4s linear; }
 .speed-inline { display: flex; align-items: center; gap: 2px; padding: 3px; margin-left: 2px; background: rgba(127, 140, 180, .12); border-radius: 11px; }
@@ -1109,6 +1116,8 @@ html { -webkit-tap-highlight-color: transparent; }
 /* portrait phone: two HUD rows (date text hidden: it is in the resort panel), objective card beside the feed button */
 @media (max-width: 560px) {
   .chip .clock-date { display: none; }
+  .clock-season { height: 6px; }
+  .clock-season > .season-now { height: 8px; }
   .obj-card { width: calc(calc(100vw / var(--ui-zoom, 1)) - 70px); max-width: 420px; }
   .obj-card.collapsed { width: auto; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 70px); }
   .th-feed.th-shift { right: calc(6px + env(safe-area-inset-right)); }
