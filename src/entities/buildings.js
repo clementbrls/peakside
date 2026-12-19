@@ -162,7 +162,7 @@ export class BuildingSystem {
     const r = this._recs.get(id);
     if (!r) return null;
     return {
-      visitsToday: r.visitsToday, revenueToday: r.revenueToday, occupancy: r.occupancy,
+      visitsToday: r.visitsToday, revenueToday: r.revenueToday, occupancy: Math.round(r.occupancy),
       capacity: buildingCapacity(r.b), beds: r.def.beds || 0, connected: this._connected(id), open: r.b.open !== false,
     };
   }
@@ -184,20 +184,31 @@ export class BuildingSystem {
     return out;
   }
 
-  /** @returns {boolean} true when a customer slot was taken (capacity of BUILDINGS[type]) */
-  tryEnter(id) {
+  /**
+   * @param {number} id building
+   * @param {number} [w] people the agent stands for (skiers.js sample weight): they take w places; when fewer are
+   *   left, the group gets in with a chance of free / w (same number served on average as one by one)
+   * @returns {boolean} true when the places were taken (capacity of BUILDINGS[type])
+   */
+  tryEnter(id, w = 1) {
     const r = this._recs.get(id);
     if (!r || r.b.open === false) return false;
     const cap = buildingCapacity(r.b);   // + upgrades (terrace, instructors...)
-    if (cap && r.occupancy >= cap) return false;
-    r.occupancy++;
-    r.visitsToday++;
+    if (cap) {
+      const free = cap - r.occupancy;
+      if (free <= 0) return false;
+      if (w > 1 && free < w && this.game.rng() >= free / w) return false;
+    }
+    r.occupancy += w;
+    r._vf = (r._vf || 0) + w;
+    const n = Math.floor(r._vf);
+    r._vf -= n; r.visitsToday += n;
     return true;
   }
 
-  leave(id) {
+  leave(id, w = 1) {
     const r = this._recs.get(id);
-    if (r && r.occupancy > 0) r.occupancy--;
+    if (r) r.occupancy = Math.max(0, r.occupancy - w);
   }
 
   /** stats helper for the skier agent (it calls economy.earn itself) */

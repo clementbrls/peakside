@@ -538,7 +538,7 @@ export class DailyEvents {
   liveMood() {
     const today = this.today(), sk = this.game.skiers;
     let sum = today.moodSum || 0, n = today.moodCount || 0;
-    if (sk && sk.agents) for (const a of sk.agents) if (a.active) { sum += a.mood; n++; }
+    if (sk && sk.agents) for (const a of sk.agents) if (a.active) { const w = a.w || 1; sum += a.mood * w; n += w; }   // weighted like the day's mood (skiers.js sample weight)
     return n > 0 ? sum / n : null;
   }
 

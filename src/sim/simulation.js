@@ -63,8 +63,8 @@ export class Simulation {
     // multiplayer guest: the host computes the demand (src/net/sync.js); the arrivals are drawn here (approximate skiers)
     const d = this._guest() && g.net.demand ? g.net.demand : g.economy.computeDayDemand();
     this.demand = d;
-    g.skiers.beginDay();
     const total = Math.max(0, Math.round(d.visitors || 0));
+    g.skiers.beginDay(total);   // sample weight of the day (SKIER.SIM_AGENTS): past the pool, an agent stands for several visitors
     this._scheduled = total;
     this._lateAt = (resumed ? st.time.minutes : TIME.DAY_START_MIN) + 6;
     const nLodge = Math.min(total, Math.max(0, Math.round(d.lodgingGuests || 0)));
@@ -181,19 +181,13 @@ export class Simulation {
   /**
    * F4: one extra visitor brought by a daily event, optionally of a given level (0 beginner .. 3 expert, -1 = usual mix).
    * Counts as a visitor like arrive(); nothing happens while no piste is connected.
-   * @returns {object|null} the real agent, or null (virtual visitor / nobody)
+   * @returns {object|null} the agent, or null (visitor carried by another agent / nobody)
    */
   arriveExtra(level = -1) {
     const g = this.game, sk = g.skiers;
     const conn = g.graph && g.graph.connectedPisteLength ? g.graph.connectedPisteLength() : null;
     if (conn && conn[0] + conn[1] + conn[2] + conn[3] <= 0) return null;
-    if (!(level >= 0)) return sk.arrive(0);
-    g.state.stats.today.visitors++;
-    const a = sk.spawn({}, { level });
-    if (a) return a;
-    // TODO(contract): skiers.arrive(lodgeId, {level}) would avoid reaching into the private virtual-visitor helper
-    if (typeof sk._virtualVisitor === 'function') sk._virtualVisitor();
-    return null;
+    return sk.arrive(0, level >= 0 ? { level } : null);
   }
 
   /** @returns {boolean} true when a new day was started */
