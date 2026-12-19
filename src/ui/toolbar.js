@@ -417,6 +417,7 @@ export class Toolbar {
     this.root.classList.toggle('more-open', this.moreOpen);
     this.moreBtn.setAttribute('aria-expanded', this.moreOpen ? 'true' : 'false');
     this._syncMore();
+    this.game.events.emit('ui:drawer', { open: this.moreOpen }); // the left cards under the "More" sheet step aside
   }
 
   /** wide screens: the Views popover above its button (opening it closes the drawer, and the other way round) */

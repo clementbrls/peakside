@@ -19,6 +19,7 @@ export default {
   'goal.readyLong': "C'est payable : à vous de construire !",
   'goal.tipLine': 'Objectif : {name} ({cost}) · {eta}',
   'goal.chipTip': 'Objectif : {name} — {money} sur {cost}\nClic : reprendre l\'outil',
+  'goal.chipTip@touch': 'Objectif : {name} — {money} sur {cost}\nTouchez : reprendre l\'outil',
   'goal.clear': "Abandonner l'objectif",
   'goal.reached': 'Objectif atteint : vous pouvez acheter {name} ({cost}) !',
   'goal.done': 'Objectif accompli : {name} !',

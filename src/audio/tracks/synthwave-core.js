@@ -12,9 +12,10 @@
 // an 80s drum machine (punchy kick, gated snare, clap, closed/open hats, shaker, rim, Simmons-style tom
 // fills, soft crash, reverse swell into new sections, riser + roll for builds).
 
+import { isLiteAudio } from '../profile.js';
 const MIN = 1e-4;
-const LOOKAHEAD = 0.2;
-const TICK_MS = 25;
+const LOOKAHEAD = 1.2; // s scheduled ahead of ctx.currentTime: survives main-thread stalls (render, throttled timers)
+const TICK_MS = 50;
 export const BEATS = 4, STEPS = 16;
 
 export const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -96,6 +97,7 @@ export const INSTRUMENTS = ['pad', 'arp', 'lead', 'bell', 'bass', 'kick', 'snare
 
 // ------------------------------------------------------------------ generated buffers / waves
 function makeIR(ctx, secs, decay) {
+  if (isLiteAudio()) secs *= 0.6; // cheaper convolution on phones; the tail fades over the shorter length
   const sr = ctx.sampleRate, len = Math.floor(secs * sr), pre = Math.floor(0.025 * sr);
   const buf = ctx.createBuffer(2, len, sr);
   for (let c = 0; c < 2; c++) {
@@ -233,7 +235,7 @@ export class SynthwaveEngine {
     this.tone.connect(this.comp);
     this.dcb = ctx.createBiquadFilter(); this.dcb.type = 'highpass'; this.dcb.frequency.value = 18; this.dcb.Q.value = 0.5;
     this.dcb.connect(this.tone);
-    this.sat = ctx.createWaveShaper(); this.sat.curve = satCurve(1.3); this.sat.oversample = '2x';
+    this.sat = ctx.createWaveShaper(); this.sat.curve = satCurve(1.3); this.sat.oversample = isLiteAudio() ? 'none' : '2x';
     this.sat.connect(this.dcb);
     this.hp = ctx.createBiquadFilter(); this.hp.type = 'highpass'; this.hp.frequency.value = 30; this.hp.Q.value = 0.6;
     this.hp.connect(this.sat);
@@ -431,7 +433,7 @@ export class SynthwaveEngine {
   _tick() {
     if (!this.running) return;
     const now = this.ctx.currentTime, horizon = now + LOOKAHEAD;
-    if (this.nextBar < now - 0.3) this.nextBar = now + 0.05;
+    if (this.nextBar < now - 0.3) this.nextBar = now + 0.05; // long stall: restart the bar grid, no burst
     let guard = 0;
     while (this.nextBar < horizon && guard++ < 4) {
       this.bpm += (this.P.bpm - this.bpm) * 0.35;
@@ -443,7 +445,7 @@ export class SynthwaveEngine {
     let i = 0;
     for (; i < this.q.length && this.q[i].t < horizon; i++) {
       const e = this.q[i];
-      if (e.t >= now - 0.02) { try { e.fn(Math.max(e.t, now)); } catch (err) { this.errors = (this.errors || 0) + 1; this.lastError = err; /* never break the game */ } }
+      if (e.t >= now - 0.25) { try { e.fn(Math.max(e.t, now)); } catch (err) { this.errors = (this.errors || 0) + 1; this.lastError = err; /* never break the game */ } }
     }
     if (i) this.q.splice(0, i);
   }
@@ -617,13 +619,13 @@ export class SynthwaveEngine {
   _bell(t, m, v, dur, busName = 'bell') {
     const ctx = this.ctx, f = mtof(m), end = t + Math.max(0.2, dur), stop = end + 2.2;
     const car = ctx.createOscillator(); car.frequency.value = f;
-    const mod = ctx.createOscillator(); mod.frequency.value = f * (this.def.bellRatio ?? 1);
+    const mod = ctx.createOscillator(); mod.frequency.value = Math.min(f * (this.def.bellRatio ?? 1), ctx.sampleRate / 2 - 1);
     const mi = ctx.createGain();
     mi.gain.setValueAtTime(f * 2.0 * v, t); mi.gain.setTargetAtTime(f * 0.25, t, 0.3);
     mod.connect(mi); mi.connect(car.frequency);
     const os = [car, mod];
     if (f < 700) {
-      const tine = ctx.createOscillator(); tine.frequency.value = f * 7;
+      const tine = ctx.createOscillator(); tine.frequency.value = Math.min(f * 7, ctx.sampleRate / 2 - 1);
       const ti = ctx.createGain(); ti.gain.setValueAtTime(f * 1.2 * v, t); ti.gain.setTargetAtTime(0, t, 0.03);
       tine.connect(ti); ti.connect(car.frequency); os.push(tine);
     }

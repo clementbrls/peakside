@@ -1,5 +1,5 @@
 // Settings modal shared by the main menu (no game) and the in-game pause menu, in four tabs: General (language,
-// night report, developer mode), Display (quality: live in game, except antialiasing / skier pool: next game;
+// night report), Display (quality: live in game, except antialiasing / skier pool: next game;
 // frame-rate cap and battery saver: live, src/core/power.js; interface size), Sound (volumes), Controls
 // (wheel / trackpad + the list of keys).
 import { el, clear } from './dom.js';
@@ -8,9 +8,9 @@ import { t, getLang, onLangChange, LANGS } from '../core/i18n.js';
 import { getSettings, setSettings, VOLUME_KEY } from '../core/save.js';
 import { applyQuality } from '../core/quality.js';
 import { getPower, setPower, onPowerChange, FPS_CHOICES, SAVER_CHOICES } from '../core/power.js';
-import { isDevEnabled, setDevEnabled } from './devMode.js';
 import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
-import { APP_VERSION } from '../config/version.js';
+import { APP_VERSION, ISSUES_URL } from '../config/version.js';
+import { icon } from './icons.js';
 import { controlsHelp, wheelSetting } from './controlsHelp.js';
 
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
@@ -45,7 +45,12 @@ function setMuted(game, b) {
   setSettings({ volume: { muted: !!b } });
 }
 
-/** credits (title screen and pause menu, from the settings) */
+const REPO_URL = 'https://github.com/clementbrls/peakside';
+const link = (href, ico, text) => el('a', { class: 'btn btn-small credits-link', href, target: '_blank', rel: 'noopener noreferrer' }, [
+  el('span', { html: icon(ico, 15) }), el('span', { text }),
+]);
+
+/** credits (title screen and pause menu, from the settings): licences, data credits, "Report a bug" */
 export function openCredits(parent) {
   const m = openModal(parent, { title: t('panel.credits.title') });
   m.body.append(
@@ -55,6 +60,13 @@ export function openCredits(parent) {
       el('p', { class: 'dim', text: t('panel.credits.text3') }),
       el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
       el('p', { class: 'dim credits-small', text: t('panel.credits.osm') }),
+      el('p', { class: 'dim credits-small', text: t('panel.credits.licence') }),
+      el('p', { class: 'dim credits-small', text: t('panel.credits.noAffil') }),
+      el('div', { class: 'credits-links' }, [
+        link(ISSUES_URL, 'megaphone', t('ui.menu.reportBug')),
+        link('./THIRD_PARTY_LICENSES.txt', 'folder', t('panel.credits.licences')),
+        link(REPO_URL, 'globe', t('panel.credits.source')),
+      ]),
       el('p', { class: 'dim credits-small credits-version', text: t('panel.credits.version', { v: APP_VERSION }) }),
     ]),
     el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
@@ -66,7 +78,7 @@ const TABS = ['general', 'display', 'sound', 'controls'];
 let lastTab = 'general'; // the tab shown last (this visit): the settings reopen on it
 
 /**
- * Opens the settings modal: four tabs (General: language, night report, developer mode / Display: quality, frame
+ * Opens the settings modal: four tabs (General: language, night report / Display: quality, frame
  * rate, battery saver, interface size / Sound: volumes, mute / Controls: wheel or trackpad + the list of keys),
  * Credits and Close at the bottom of every tab.
  * @param {HTMLElement} parent
@@ -96,11 +108,7 @@ export function openSettings(parent, opts = {}) {
         }, t('panel.settings.nightReport')),
       ]),
       el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }),
-      // developer mode (dev panel: F9 / Ctrl+Shift+D, or ?dev in the URL)
-      el('div', { class: 'set-row' }, [
-        toggle(isDevEnabled(), (b) => { if (game?.ui?.setDevMode) game.ui.setDevMode(b); else setDevEnabled(b); }, t('dev.setting')),
-      ]),
-      el('div', { class: 'set-note', text: t('dev.settingHint') }),
+      // (the developer mode is not a setting: ?dev in the URL, src/ui/devMode.js)
     ];
   }
 

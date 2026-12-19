@@ -16,6 +16,7 @@ import { FinancePanel } from './financePanel.js';
 import { StationPanel } from './stationPanel.js';
 import { ObjectiveCard } from './objectiveCard.js'; // F1 objective card + "Montre-moi" hints
 import { Milestones } from './milestones.js'; // fanfare when the resort crosses a hidden threshold (renown, lift fleet)
+import { isCompact } from './layout.js';
 import { openSettings } from './settingsPanel.js';
 import { isDevEnabled, setDevEnabled, isDevHotkey } from './devMode.js'; // developer mode flag (the panel itself is loaded on demand)
 import { openModal, confirmModal, modalCount, closeAllModals } from './kit.js';
@@ -23,6 +24,7 @@ import { buildSlotList, pickSaveFile } from './menu.js';
 import { icon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { getMap } from '../config/maps.js';
+import { ISSUES_URL } from '../config/version.js';
 import { saveGame, loadGame, exportToFile, attachAutosave, getSettings } from '../core/save.js';
 import { NetChip, openNetPanel } from './netPanel.js';
 import { FundingCard, openDigest } from './goal.js'; // build preview "missing X · ~N weeks" card, "advance to the goal" digest
@@ -77,6 +79,13 @@ export class UISystem {
       // a toast needs the room under the cards (phones): the offer and the event fold too (the objective and the feed
       // fold themselves)
       game.events.on('ui:needRoom', () => { this.investorCard?.fold?.(); this.eventCard?.fold?.(); }),
+      // phones: while a build tool is in use the event / investor cards fold into pills (the objective folds itself),
+      // so the tool card and the terrain stay visible; they open again back on "Select"
+      game.events.on('tool:changed', ({ id }) => {
+        const on = id !== 'select' && isCompact();
+        this.eventCard?.toolFold?.(on);
+        this.investorCard?.toolFold?.(on);
+      }),
       // a toolbar drawer (Pistes, Remontées, Bâtiments...) opened over the left column: the cards it would cover step aside
       game.events.on('ui:drawer', () => { this._avoidDrawer(); setTimeout(() => this._avoidDrawer(), 200); }),
       game.events.on('night:report', () => setTimeout(() => this._avoidDrawer(), 300)),
@@ -85,7 +94,7 @@ export class UISystem {
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey, true);
-    if (isDevEnabled()) this._mountDev(false); // developer mode (persisted / ?dev): nothing is loaded when it is off
+    if (isDevEnabled()) this._mountDev(false); // developer mode (?dev in the URL): nothing is loaded when it is off
   }
 
   /** autosave: no toast, the Menu button gets a small green dot for a moment */
@@ -115,6 +124,8 @@ export class UISystem {
     if (!s) return;
     const covers = [];
     if (menu && menu.style.display !== 'none' && this.root.classList.contains('flyout-open')) covers.push(menu.getBoundingClientRect());
+    const extra = this.toolbar?.moreOpen ? this.toolbar.root.querySelector('.tb-extra') : null; // phones: the "More" sheet
+    if (extra) covers.push(extra.getBoundingClientRect());
     const nc = this.report?.card?.root;
     if (nc?.isConnected && !nc.classList.contains('out')) covers.push(nc.getBoundingClientRect());
     for (const c of s.children) {
@@ -125,7 +136,7 @@ export class UISystem {
   }
 
   // ------------------------------------------------------------------ developer mode (src/ui/devPanel.js)
-  /** turns the developer mode on / off (persisted in localStorage; Settings toggle). On: the panel is shown. */
+  /** turns the developer mode on / off for this page load (it starts on with ?dev in the URL). On: the panel is shown. */
   setDevMode(on) {
     setDevEnabled(!!on);
     if (on) this._mountDev(true); else this._unmountDev();
@@ -262,6 +273,9 @@ export class UISystem {
           el('div', { class: 'pm-row' }, [
             small('net.menu.title', 'users', () => { m.close(); this.open('net'); }),
             small('panel.settings.tab.controls', 'keyboard', () => openSettings(this.root, { game, tab: 'controls' })),
+            el('a', { class: 'btn btn-ghost pm-small pm-bug', href: ISSUES_URL, target: '_blank', rel: 'noopener noreferrer' }, [
+              el('span', { class: 'pm-ico', html: icon('megaphone', 17) }), el('span', { text: t('ui.menu.reportBug') }),
+            ]),
           ]),
           el('div', { class: 'pm-sep' }),
           el('button', {

@@ -158,7 +158,11 @@ export default {
   'panel.credits.text2': 'Music, sound effects and ambience are generated live in your browser. Made with three.js, Vite and a lot of snow.',
   'panel.credits.text3': 'Thanks for playing!',
   'panel.credits.dem': 'Real relief (Uncharted Valley, Real Resorts): produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
-  'panel.credits.osm': 'Roads of the Real Resorts: © OpenStreetMap contributors, data available under the ODbL (openstreetmap.org/copyright).',
+  'panel.credits.osm': 'Roads of the Real Resorts: derived from OpenStreetMap data, © OpenStreetMap contributors, database available under the ODbL (openstreetmap.org/copyright).',
+  'panel.credits.licence': 'Code under the MIT licence. Bundled libraries and font, under their own licences: three.js (MIT), PeerJS and its dependencies (MIT, BSD-3-Clause, ISC), Nunito font (SIL Open Font License 1.1).',
+  'panel.credits.noAffil': 'Peakside is not affiliated with any ski resort; the names of real resorts are used descriptively.',
+  'panel.credits.licences': 'Third-party licences',
+  'panel.credits.source': 'Source code',
   'panel.credits.version': 'Version {v}',
 
   'panel.settings.title': 'Settings',

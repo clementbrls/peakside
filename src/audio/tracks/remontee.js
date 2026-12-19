@@ -13,9 +13,10 @@
 // pumped on the beat, soft pluck doubling the hook at the drop, soft kick, clap, off-beat hats,
 // shaker, a filtered-noise riser and a soft snare roll for the build, a sub "boom" at the release.
 
+import { isLiteAudio } from '../profile.js';
 const MIN = 1e-4;
-const LOOKAHEAD = 0.2;
-const TICK_MS = 25;
+const LOOKAHEAD = 1.2; // s scheduled ahead of ctx.currentTime: survives main-thread stalls (render, throttled timers)
+const TICK_MS = 50;
 const OUT_LEVEL = 0.7; // matches the current score's in-game loudness (-19 LUFS at the module output)
 const KEY_NAME = 'C minor';
 const BEATS = 4, STEPS = 16;
@@ -125,6 +126,7 @@ export const SKETCH = { stopAt: 0.15 + (60 / MOODS.day.bpm) * BEATS * 39 + 2.0 }
 
 // ------------------------------------------------------------------ generated buffers
 function makeIR(ctx, secs, decay) {
+  if (isLiteAudio()) secs *= 0.6; // cheaper convolution on phones; the tail fades over the shorter length
   const sr = ctx.sampleRate, len = Math.floor(secs * sr), pre = Math.floor(0.02 * sr);
   const buf = ctx.createBuffer(2, len, sr);
   for (let c = 0; c < 2; c++) {
@@ -211,7 +213,7 @@ export class MusicGenerator {
     this.tone.connect(this.comp);
     this.dcb = ctx.createBiquadFilter(); this.dcb.type = 'highpass'; this.dcb.frequency.value = 18; this.dcb.Q.value = 0.5;
     this.dcb.connect(this.tone);
-    this.sat = ctx.createWaveShaper(); this.sat.curve = satCurve(1.4); this.sat.oversample = '2x';
+    this.sat = ctx.createWaveShaper(); this.sat.curve = satCurve(1.4); this.sat.oversample = isLiteAudio() ? 'none' : '2x';
     this.sat.connect(this.dcb);
     this.hp = ctx.createBiquadFilter(); this.hp.type = 'highpass'; this.hp.frequency.value = 28; this.hp.Q.value = 0.6;
     this.hp.connect(this.sat);
@@ -395,7 +397,7 @@ export class MusicGenerator {
   _tick() {
     if (!this.running) return;
     const now = this.ctx.currentTime, horizon = now + LOOKAHEAD;
-    if (this.nextBar < now - 0.3) this.nextBar = now + 0.05;
+    if (this.nextBar < now - 0.3) this.nextBar = now + 0.05; // long stall: restart the bar grid, no burst
     let guard = 0;
     while (this.nextBar < horizon && guard++ < 4) {
       this.bpm += (this.P.bpm - this.bpm) * 0.35;
@@ -407,7 +409,7 @@ export class MusicGenerator {
     let i = 0;
     for (; i < this.q.length && this.q[i].t < horizon; i++) {
       const e = this.q[i];
-      if (e.t >= now - 0.02) { try { e.fn(Math.max(e.t, now)); } catch (err) { this.errors = (this.errors || 0) + 1; this.lastError = err; /* never break the game */ } }
+      if (e.t >= now - 0.25) { try { e.fn(Math.max(e.t, now)); } catch (err) { this.errors = (this.errors || 0) + 1; this.lastError = err; /* never break the game */ } }
     }
     if (i) this.q.splice(0, i);
   }
