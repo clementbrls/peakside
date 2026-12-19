@@ -132,6 +132,20 @@ export class Metrics {
     return row;
   }
 
+  /** sales and visits per building type and season (all services, investor-owned ones included in sales, not in upkeep):
+   *  {type: {season: {n, weeks, revenue, visits, upkeep}}}; n = buildings of the type that were open in the season */
+  serviceRows() {
+    const out = {};
+    for (const a of this.assets.values()) {
+      if (a.kind !== 'building') continue;
+      for (const [k, se] of Object.entries(a.seasons)) {
+        const c = ((out[a.type] ||= {})[k] ||= { n: 0, weeks: 0, revenue: 0, visits: 0, upkeep: 0 });
+        c.n++; c.weeks += se.weeks; c.revenue += Math.round(se.revenue); c.visits += se.visits || 0; c.upkeep += Math.round(se.upkeep);
+      }
+    }
+    return out;
+  }
+
   /** asset rows with a payback per season of operation: cost / (revenue - upkeep), in seasons (Infinity if <= 0) */
   assetRows() {
     const out = [];

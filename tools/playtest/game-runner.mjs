@@ -69,6 +69,7 @@ export async function runGame(o) {
       rec.weeks = metrics.weeks;
       rec.seasons = seasonRows(metrics.weeks);
       rec.assets = metrics.assetRows();
+      rec.services = metrics.serviceRows();
       metrics.dispose();
     }
     try { game?.dispose(); } catch (e) { /* ignore */ }

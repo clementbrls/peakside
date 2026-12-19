@@ -272,7 +272,8 @@ export const SKIER = {
   HUNGER_START: [0.05, 0.35],
   HUNGER_RATE: 0.004,      // ~150 s to go from 0.1 to 0.7
   HUNGER_SEEK: 0.7,
-  COLD_RATE: 0.003,        // multiplied by coldness (temp <= -5 => 1.5, sunny => 0.6)
+  COLD_START: [0, 0.3],
+  COLD_RATE: 0.0045,        // multiplied by coldness (temp <= -5 => 1.5, sunny => 0.6)
   COLD_SEEK: 0.75,
   FATIGUE_PER_RUN: [0.16, 0.11, 0.09, 0.08], // by level, per whole piste; leaves when >= 1 (or end of day): ~6 / 9 / 11 / 12 pistes
   NEEDS_GEAR: [0.6, 0.3, 0.1, 0.05],

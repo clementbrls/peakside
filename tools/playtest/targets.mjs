@@ -114,6 +114,24 @@ export const TARGETS = [
       return out;
     },
   },
+  {
+    id: 'good.cafe-with-restaurant', title: 'good player: a café next to a restaurant earns >= 3 x its upkeep over the season', quick: false,
+    check(records) {
+      const out = [];
+      for (const r of by(records, (x) => x.strategy === 'good')) {
+        const rest = (r.assets || []).filter((a) => a.kind === 'building' && a.type === 'restaurant' && !a.investor);
+        for (const c of (r.assets || []).filter((a) => a.kind === 'building' && a.type === 'cafe' && !a.investor)) {
+          for (const [sn, se] of Object.entries(c.seasons)) {
+            // full seasons only (>= 15 weeks open) and with a restaurant open too
+            if (se.weeks < 15 || !rest.some((a) => (a.seasons[sn]?.weeks || 0) >= 15)) continue;
+            const ratio = se.upkeep > 0 ? se.revenue / se.upkeep : Infinity;
+            out.push({ scope: `${label(r)} S${sn} ${c.key}`, pass: ratio >= 3, value: `sales ${se.revenue} / upkeep ${se.upkeep} = ${isFinite(ratio) ? ratio.toFixed(1) : 'inf'} x`, expect: '>= 3 x' });
+          }
+        }
+      }
+      return out;
+    },
+  },
 ];
 
 export function evaluateTargets(records, opts = {}) {

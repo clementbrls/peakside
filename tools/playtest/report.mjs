@@ -100,6 +100,22 @@ export function paybackTable(records) {
 }
 const paybackStr = (m) => (m == null ? '-' : !isFinite(m) ? '∞' : f1(m));
 
+/** sales and visits per building type, map and season (mean over the games that have the type): k€ revenue, visits per
+ *  building and week, upkeep k€ */
+export function servicesTable(records) {
+  const cells = new Map();
+  for (const r of records) {
+    if (r.strategy !== 'good') continue;
+    for (const [type, seasons] of Object.entries(r.services || {})) for (const [sn, c] of Object.entries(seasons)) {
+      const id = `${mapLabel(r)}|${type}|${sn}`;
+      const x = cells.get(id) || { map: mapLabel(r), type, season: Number(sn), games: 0, n: 0, weeks: 0, revenue: 0, visits: 0, upkeep: 0 };
+      x.games++; x.n += c.n; x.weeks += c.weeks; x.revenue += c.revenue; x.visits += c.visits; x.upkeep += c.upkeep;
+      cells.set(id, x);
+    }
+  }
+  return [...cells.values()].sort((a, b) => (a.map < b.map ? -1 : a.map > b.map ? 1 : a.type < b.type ? -1 : a.type > b.type ? 1 : a.season - b.season));
+}
+
 /** first-week figures per map and strategy (mean over seeds) */
 export function firstWeekTable(records) {
   const groups = new Map();
@@ -174,6 +190,8 @@ function sections(data) {
     agg, targets, exc, ov,
     detail: detailTable(records), aggT: aggTable(agg), tgt: targetTable(targets),
     payback: { head: ['map', 'kind', 'type', 'assets', 'median payback (seasons)'], rows: paybackTable(records).map((p) => [p.map, p.kind === 'lift' ? 'lift' : 'service', p.type, p.n, paybackStr(p.median)]) },
+    services: { head: ['map (good)', 'type', 'season', 'games', 'bldgs/game', 'sales k€/game', 'visits/bldg/wk', 'upkeep k€/game'],
+      rows: servicesTable(records).map((x) => [x.map, x.type, x.season, x.games, f1(x.n / x.games), f1(x.revenue / x.games / 1000), f1(x.weeks ? x.visits / x.weeks : 0), f1(x.upkeep / x.games / 1000)]) },
     first: { head: ['map', 'strat', 'week 1 net €', 'season 1 mission rewards €', 'ticket €', 'advised €'], rows: firstWeekTable(records).map((x) => [x.map, x.strategy, Math.round(x.net), Math.round(x.missions), f1(x.ticket), Math.round(x.advised)]) },
     excT: { head: ['game', 'kind', 'S', 'W', 'message'], rows: exc.map((e) => [e.key, e.kind, e.s, e.w, String(e.msg).split('\n')[0].slice(0, 300)]) },
     counts: summaryCounts({ records, targets }),
@@ -203,6 +221,7 @@ export function markdownReport(data) {
   out.push('## Games, per season', '', mdTable(S.detail), '');
   out.push('Columns: money / net / debt in k€ (net = sum of weekly net of the season); day shares ski/ride/queue/walk/in-buildings; balk/v = balks per visitor; income split passes/services/lodging/missions/events in k€; ovr = weeks with money < 0; idle = weeks without a purchase.', '');
   out.push('## Payback of assets (median, seasons)', '', S.payback.rows.length ? mdTable(S.payback) : '_No asset._', '');
+  out.push('## Sales per building type (good player, mean over games)', '', S.services.rows.length ? mdTable(S.services) : '_No service._', '');
   out.push('## First week', '', mdTable(S.first), '');
   out.push(`## Exceptions (${S.exc.length})`, '', S.exc.length ? mdTable(S.excT) : '_None._', '');
   return out.join('\n');
@@ -250,6 +269,7 @@ export function htmlReport(data) {
     `<h2>By map x strategy (mean over seeds)</h2><div class="wrap">${htmlTable(S.aggT)}</div>`,
     `<h2>Games, per season</h2><div class="wrap">${htmlTable(S.detail)}</div>`,
     `<h2>Payback of assets (median, seasons)</h2><div class="wrap">${htmlTable(S.payback)}</div>`,
+    `<h2>Sales per building type (good player)</h2><div class="wrap">${htmlTable(S.services)}</div>`,
     `<h2>First week</h2><div class="wrap">${htmlTable(S.first)}</div>`,
     `<h2>Exceptions (${S.exc.length})</h2>`, S.exc.length ? `<div class="wrap">${htmlTable(S.excT)}</div>` : '<p>None.</p>',
   ].join('\n');

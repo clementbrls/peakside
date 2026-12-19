@@ -15,6 +15,7 @@
 // that sum (they do not eat the savings). With `loans`, a high-priority purchase is borrowed when the loan burden
 // stays low (economy.loanBurden).
 import { LIFTS, BUILDINGS, FIT, PISTE, LIFT_ORDER, MARKETING } from '../../../src/config/balance.js';
+import { getMap } from '../../../src/config/maps.js';
 import { SLOPE_FOR } from '../bot/planner.mjs';
 
 export const PROFILE = {
@@ -62,8 +63,11 @@ export function makeBrain(profile = {}) {
 }
 
 // ------------------------------------------------------------------ the week
-function weekly(ctx, P) {
+function weekly(ctx, P0) {
   const s = ctx.state;
+  // a big map (market >= bigMap.market) takes more actions per week from a slow profile: same habits, bigger job
+  const market = getMap(s.mapId)?.market || 0;
+  const P = P0.bigMap && market >= P0.bigMap.market ? { ...P0, actions: Math.max(P0.actions, P0.bigMap.actions), actEvery: Math.min(P0.actEvery, P0.bigMap.actEvery) } : P0;
   ctx.memory.week = (ctx.memory.week || 0) + 1;
   housekeeping(ctx, P);
   if ((ctx.memory.week - 1) % P.actEvery !== 0) return;
@@ -356,8 +360,8 @@ const STEPS = {
       const key = `${st.id}:${ctx.state.time.season}:${ctx.state.time.day}`;
       if (ctx.memory.capTried[key]) continue;
       ctx.memory.capTried[key] = true;
-      const ups = g.lifts.upgradeOptions(st.id).filter((u) => !u.locked && u.valid && throughput(u.type) > throughput(st.type) * 1.3);
-      // the most seats per euro among the real gains
+      const ups = g.lifts.upgradeOptions(st.id).filter((u) => !u.locked && u.valid && throughput(u.type) > throughput(st.type) * 1.1);
+      // the cheapest euro per added seat/s among the real gains (a 2-seat chair over a t-bar counts as one)
       ups.sort((a, b) => (throughput(b.type) - throughput(st.type)) / Math.max(1, b.cost) - (throughput(a.type) - throughput(st.type)) / Math.max(1, a.cost));
       const up = ups[0];
       if (up) {
@@ -391,12 +395,11 @@ const STEPS = {
     }
     want.sort((a, b) => b.gap - a.gap || (BUILDINGS[a.type].cost - BUILDINGS[b.type].cost));
     // a second café / rental / school only at a base that has none (skiers use the one at their village: a twin next
-    // to it stays empty), and no new café once a restaurant serves (a meal also warms up: the café stays empty)
+    // to it stays empty); the café keeps its role beside a restaurant (the cold goes to the café)
     const bases = ctx.plan.bases(), lifts = ctx.plan.lifts();
     const at = (b, type) => s.buildings.some((x) => x.type === type && Math.hypot(x.x - b.x, x.z - b.z) < 130);
     for (const w of want) {
       if (['cafe', 'rental', 'school'].includes(w.type) && count(w.type) >= 1) {
-        if (w.type === 'cafe' && count('restaurant') > 0) continue;
         const free = bases.find((b) => lifts.some((l) => l.base === b.id) && !at(b, w.type));
         if (!free) continue;
         w.base = free.id;

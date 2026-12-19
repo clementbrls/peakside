@@ -104,6 +104,8 @@ Outil : clic gare aval, clic gare amont (doit monter), aperçu validité (longue
 | Location de ski | 20 k | 200 | 15 | 22 € | matériel (sinon −10 humeur) | 0 |
 | École de ski | 35 k | 450 | 20 | 45 € | débutants +10, réputation | ★1 |
 
+**Rôle du café.** Le froid (départ 0–0,3, +0,0045/s, ×1,5 à ≤ −5 °C, ×0,6 au soleil : il se déclenche en ~150 s de journée de ski par temps couvert ou froid) envoie le skieur au **café** s'il y en a un d'accessible, au restaurant seulement sinon ; un verre remet le froid à 0 et réduit la faim de 0,35. La faim, elle, va d'abord au restaurant (café en secours) et un repas ne réchauffe plus qu'à moitié (froid −0,3). Cible : ~0,5 verre par visiteur par temps couvert, ~1 par grand froid, peu au soleil ; le café à côté d'un restaurant rapporte au moins 3× son entretien sur la saison. La terrasse chauffée (+6 places, +3 humeur par temps froid) sert donc surtout les jours de grand froid, quand le café sature.
+
 
 **Hébergements : proposés par des investisseurs, placés par le joueur** (refonte déc. 2026). Chalet (24 lits), hôtel (80 lits, +4 humeur clients) et palace (140 lits, +8 humeur clients). Quand la station devient attractive, un investisseur fait une **offre** : une carte dans la colonne de gauche (sous l'objectif et l'événement), jamais bloquante, avec les clients attendus et 3 semaines pour répondre. Le joueur choisit le **contrat** puis **place** le bâtiment lui-même (outil hébergement, fantôme posé d'avance sur un bon emplacement) à 250 m au plus d'un village :
 - **Clé en main** : gratuit, la station touche la taxe de séjour de ses clients (comme avant) ;
