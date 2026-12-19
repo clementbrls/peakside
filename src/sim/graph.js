@@ -27,6 +27,7 @@ const SKI_AVG = PISTE.SKI_SPEED[1] * 0.9;
 // Bois (Dec. 2026): beginners ~2.4x, level 1 ~1.2x, levels 2-3 a bit faster (kept at 1: the deadline stays safe).
 // Only the way-back deadline uses it (homeRoute().board, skiers.js _planFactor), not the routing.
 export const BOARD_SKI_K = [2, 1.2, 1, 1];   // (2.4 before the levels' speeds were brought closer, PISTE.SKI_SPEED)
+const SECTOR_GAP = 600;         // linked-domain sectors (sectorStats): lift bottoms / villages closer than this (m) belong together
 const BASE_WALK = 160;         // lift bottoms / villages linked on foot within this (m, summed walk links) form one base area
 const ALT_DIST = 150;          // a lift whose bottom is this close (same base area) may be a "parallel" alternative
 const MAX_HOMES = 16;          // village bitmasks (returnFor) are 16-bit
@@ -222,6 +223,49 @@ export class Graph {
   }
 
   connectedPisteLength() { this._flush(); return this._connLen.slice(); }
+
+  /**
+   * Linked-domain sectors reached from a village: villages and lift bottoms (reached lifts only) grouped by distance
+   * (single linkage, SECTOR_GAP game metres: a link lift's far top is no member, so a far basin stays a sector of its own
+   * even with a run back to the village). Served pistes go to the group of the nearest member from their end.
+   * Input of demand.linkedSectors. `home` = the start village's group.
+   * @returns {{id:number, home:boolean, len:number, lifts:number}[]}
+   */
+  sectorStats() {
+    this._flush();
+    if (this._sectorStatsV === this.version && this._sectorStats) return this._sectorStats;
+    const reach = this._reachTopo, edges = this.edges, nodes = this.nodes;
+    if (!reach) return [];
+    const pts = [];   // {x, z, home, lift}
+    this.homeNodes.forEach((h, i) => { if (h >= 0) pts.push({ x: nodes[h].x, z: nodes[h].z, home: i === 0, lift: 0 }); });
+    for (const e of edges) if (e.kind === 'lift' && reach[e.from]) pts.push({ x: nodes[e.from].x, z: nodes[e.from].z, home: false, lift: 1 });
+    const par = pts.map((_, i) => i);
+    const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const G2 = SECTOR_GAP * SECTOR_GAP;
+    for (let a = 0; a < pts.length; a++) {
+      for (let b = a + 1; b < pts.length; b++) {
+        if ((pts[a].x - pts[b].x) ** 2 + (pts[a].z - pts[b].z) ** 2 <= G2) { const ra = find(a), rb = find(b); if (ra !== rb) par[rb] = ra; }
+      }
+    }
+    const byRoot = new Map();
+    pts.forEach((p, i) => {
+      const r = find(i);
+      let o = byRoot.get(r);
+      if (!o) { o = { id: r, home: false, len: 0, lifts: 0 }; byRoot.set(r, o); }
+      if (p.home) o.home = true;
+      o.lifts += p.lift;
+    });
+    for (const e of edges) {
+      if (e.kind !== 'piste' || !e.served || !reach[e.from]) continue;
+      const n = nodes[e.to];
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < pts.length; i++) { const d = (pts[i].x - n.x) ** 2 + (pts[i].z - n.z) ** 2; if (d < bd) { bd = d; best = i; } }
+      if (best >= 0) byRoot.get(find(best)).len += e.len;
+    }
+    this._sectorStats = [...byRoot.values()];
+    this._sectorStatsV = this.version;
+    return this._sectorStats;
+  }
 
   /** @param {'piste'|'lift'|'building'} kind */
   isConnected(kind, id) {

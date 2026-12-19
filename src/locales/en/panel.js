@@ -218,6 +218,7 @@ export default {
   'panel.lift.upgradeLocked': 'required', 'panel.lift.move': 'Move stations',
 
   // Lift model: role, importance, KPIs, advice
+  'panel.lift.rideShare': 'Share of the resort’s rides',
   'panel.lift.role': 'Role',
   'panel.lift.role.access': 'Main access',
   'panel.lift.role.link': 'Link → {sector}',

@@ -78,6 +78,29 @@ export function sizeFactor(totalLen, map, balance, k = balance.DEMAND.SIZE_K) {
 }
 
 /**
+ * Linked domain: sectors of the resort (base areas reached from a village) that count, i.e. with at least
+ * DEMAND.SECTOR_MIN_KM real km of served pistes (game metres x displayScale) and SECTOR_MIN_LIFTS lifts.
+ * @param {{home:boolean, len:number, lifts:number}[]} stats graph.sectorStats()
+ * @param {number} displayScale real metres per game metre (map.displayScale)
+ * @returns {number} counted sectors, the start village's one included (0 or 1 means no linked domain)
+ */
+export function linkedSectors(stats, displayScale, balance) {
+  const D = balance.DEMAND, sc = displayScale > 0 ? displayScale : 1;
+  let n = 0;
+  for (const s of stats || []) {
+    if (s.lifts >= D.SECTOR_MIN_LIFTS && s.len * sc >= D.SECTOR_MIN_KM * 1000) n++;
+    else if (s.home) n++;     // the start village's sector is always the first one
+  }
+  return n;
+}
+
+/** market multiplier of `count` linked sectors (1 for 0 or 1 sector, +SECTOR_BONUS per extra one, capped) */
+export function sectorBonus(count, balance) {
+  const D = balance.DEMAND;
+  return 1 + Math.min(D.SECTOR_BONUS_MAX, Math.max(0, (count || 0) - 1) * D.SECTOR_BONUS);
+}
+
+/**
  * Offer of each skier level (0..1, same saturation as computeOffer, which is their LEVEL_MIX-weighted sum).
  * Display only (the "demand by level" gauges): 1 - offer = how much that level still lacks.
  * @param {number[]} connected meters of connected pistes [green, blue, red, black]
@@ -204,7 +227,8 @@ export function computeDemand(input, balance, map, rng) {
 
   const ef = input.eventFactor > 0 ? input.eventFactor : 1;
   const size = sizeFactor(total, map, balance);
-  const market = map.market * size * (D.VISITOR_FLOOR + (1 - D.VISITOR_FLOOR) * attract) * pf * wf * sf * cal * noise * ramp * ef;
+  const secF = map && map.sectorBonus ? sectorBonus(input.linkedSectors, balance) : 1;
+  const market = map.market * size * secF * (D.VISITOR_FLOOR + (1 - D.VISITOR_FLOOR) * attract) * pf * wf * sf * cal * noise * ramp * ef;
 
   // Lodging: guests come in addition to the market.
   let occupancy = 0, guests = 0;
@@ -219,7 +243,7 @@ export function computeDemand(input, balance, map, rng) {
   const marketVisitors = Math.max(0, Math.round(market));
   return {
     visitors: marketVisitors + guests, marketVisitors, lodgingGuests: guests,
-    attract, offer, pref, priceFactor: pf, occupancy, services, size,
+    attract, offer, pref, priceFactor: pf, occupancy, services, size, sectorF: secF, linkedSectors: input.linkedSectors || 0,
     calendar: cal, weatherFactor: wf, snowFactor: sf, noise,
   };
 }

@@ -29,6 +29,8 @@ export default {
   'insight.tip.renown': 'A big ski area draws skiers from further away.',
   'insight.tip.event': 'This week’s event.',
   'insight.f.renownTodo': '{km} / {ref}',
+  'insight.f.sectors': 'Linked domain', 'insight.tip.sectors': 'Each sector linked to the resort by lift (at least 3 km of runs and 2 lifts) draws extra skiers.',
+  'insight.f.sectorsVal': '{n} sectors (+{pct}%)', 'insight.f.sectorsOne': '1 sector',
   'insight.weak.offer': 'What holds most skiers back: not enough pistes for {level}. Add connected {color} pistes.',
   'insight.weak.reputation': 'What holds most skiers back: the reputation ({rep}%). It follows their mood: see their complaints below.',
   'insight.weak.services': 'What holds most skiers back: services. Missing: {list}.',

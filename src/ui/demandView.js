@@ -105,6 +105,11 @@ export function demandBreakdown(game) {
     const on = d.size > 1;
     factors.push({ id: 'renown', v: d.size, ratio: on ? Math.min(1, (d.size - 1) / ((DEMAND.SIZE_MAX || 2) - 1)) : total / ref, bonus: true, on });
   }
+  // linked domain (maps with sectorBonus): sectors beyond the start village's, each with pistes and lifts of its own
+  if (game.map.sectorBonus && total > 0) {
+    const n = Math.max(1, inp.linkedSectors || 0), on = n > 1;
+    factors.push({ id: 'sectors', v: d.sectorF || 1, ratio: Math.min(1, ((d.sectorF || 1) - 1) / (DEMAND.SECTOR_BONUS_MAX || 0.3)), bonus: true, on, n, pct: Math.round(((d.sectorF || 1) - 1) * 100) });
+  }
   const ef = eco.eventMult ? eco.eventMult('demand') : 1;
   if (ef > 0 && Math.abs(ef - 1) > 0.005) factors.push({ id: 'event', v: ef, ratio: Math.min(1, ef), bonus: ef > 1 });
   // marketing campaigns running this week (src/sim/marketing.js; already inside eventFactor, shown apart)

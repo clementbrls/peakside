@@ -202,6 +202,10 @@ plus long que le temps de trajet.
   - Piste pas encore skiée aujourd'hui (8 dernières pistes en mémoire) : `× (1 + 0,3·explore)`.
 - **Nœud mixte** (gare intermédiaire) : `MIXED_LIFT = 0,35` fait qu'environ 75 % des skieurs continuent à descendre
   et 25 % refont le haut. On le règle avec la télémétrie (§5, étape 9).
+- **Liaison** (remontée sans piste propre à son sommet : `!trap && !(vSki > 0) && vLink > 0`) : son trajet est réparti sur
+  `CHOICE.LINK_LAPS = 3` tours au sommet (`_scoreLift`, `src/sim/skiers.js`), c'est-à-dire que `vLink` est divisé par 3 : un
+  skieur qui monte par une télécabine vers un secteur éloigné compte y faire environ trois descentes avant de revenir. Sans
+  cela, une liaison valait un seul tour et les secteurs lointains n'étaient jamais choisis.
 - `nothingForMe` (« rien pour moi ») est désormais calculé sur `!trap` et `vSki > 0`, et non plus sur le meilleur fit.
 
 Exemple, à une base avec un téléski (V = 200, montée 100 s, descente 60 s) et un TSD4 (V = 200, montée 50 s,

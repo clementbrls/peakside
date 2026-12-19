@@ -29,6 +29,8 @@ export default {
   'insight.tip.renown': 'Un grand domaine attire des skieurs de plus loin.',
   'insight.tip.event': 'L’événement de la semaine.',
   'insight.f.renownTodo': '{km} / {ref}',
+  'insight.f.sectors': 'Domaine relié', 'insight.tip.sectors': 'Chaque secteur relié par remontée à la station (3 km de pistes et 2 remontées au moins) attire des skieurs en plus.',
+  'insight.f.sectorsVal': '{n} secteurs (+{pct} %)', 'insight.f.sectorsOne': '1 secteur',
   'insight.weak.offer': 'Ce qui retient le plus de skieurs : pas assez de pistes pour les {level}. Ajoutez des pistes {color} reliées.',
   'insight.weak.reputation': 'Ce qui retient le plus de skieurs : la réputation ({rep} %). Elle suit leur humeur : voyez leurs plaintes plus bas.',
   'insight.weak.services': 'Ce qui retient le plus de skieurs : les services. Il manque {list}.',
