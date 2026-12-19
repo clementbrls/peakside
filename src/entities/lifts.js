@@ -1087,7 +1087,9 @@ export class LiftSystem {
       if (v && !(v.vSki[0] > 0 || v.vSki[1] > 0 || v.vSki[2] > 0 || v.vSki[3] > 0)) continue;
       sum += rt.throughput;
     }
-    return Math.round(sum * OPEN_SECONDS * 0.8 / Math.max(0.5, DEMAND.ESTIMATED_RIDES_PER_VISITOR));
+    // rides per skier: 4.4 at pace 1, ~5 at 1.3, ~5.2 at 1.6 (measured, tools/laps-check.js)
+    const rides = DEMAND.ESTIMATED_RIDES_PER_VISITOR * Math.pow(TRAVEL.PACE || 1, 0.3);
+    return Math.round(sum * OPEN_SECONDS * 0.8 / Math.max(0.5, rides));
   }
 
   /** expected wait in sim seconds for a skier joining now (queue length / throughput) */
@@ -1202,11 +1204,16 @@ export class LiftSystem {
       // boarding
       const k = Math.floor(rt.clockT / rt.interval);
       if (k > rt.lastK) {
+        // every carrier that left during this step boards (a fast lift at x4 / in turbo sends several per step)
+        let nc = Math.min(8, k - rt.lastK);
         rt.lastK = k;
-        if (open && !wind && g.clock.boardingAllowed() && rt.queue.length) this._board(rt, skiers);
-        else if (rt.credit < 0) rt.credit = Math.min(0, rt.credit + rt.def.seats);   // seats still owed to the last group
-        if (rt.downQueue.length && this.downloadAllowed(rt.id)) this._boardDown(rt, skiers);
-        else if (rt.creditDown < 0) rt.creditDown = Math.min(0, rt.creditDown + rt.def.seats);
+        const up = open && !wind && g.clock.boardingAllowed(), down = this.downloadAllowed(rt.id);
+        for (; nc > 0; nc--) {
+          if (up && rt.queue.length) this._board(rt, skiers);
+          else if (rt.credit < 0) rt.credit = Math.min(0, rt.credit + rt.def.seats);   // seats still owed to the last group
+          if (down && rt.downQueue.length) this._boardDown(rt, skiers);
+          else if (rt.creditDown < 0) rt.creditDown = Math.min(0, rt.creditDown + rt.def.seats);
+        }
       }
       if (simDt > 0) this._checkSaturation(rt, simDt, open && !wind);
       if (rt.running || rt.dirty) {

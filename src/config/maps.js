@@ -131,6 +131,7 @@ export const MAPS = [
     id: 'valmeleze',
     nameKey: 'map.valmeleze.name', descKey: 'map.valmeleze.desc',
     difficulty: 2,
+    pace: 1.3,                     // longer lifts and pistes than Le Petit Bois: travel and boarding x1.3 (balance.js "Map pace")
     size: 2100, cell: 6,           // 351^2 = 123k vertices
     displayScale: MODEL_DISPLAY,   // displayed (real) metres per game metre
     terrainVersion: 2,
@@ -195,7 +196,7 @@ export const MAPS = [
     startMoney: 420000,
     market: 1300,
     refLen: 4400,
-    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
+    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
     rewardScale: 2.8,
     missionVisitors: [280, 900],
     stars: [
@@ -238,7 +239,7 @@ export const MAPS = [
     startMoney: 480000,
     market: 1500,
     refLen: 4600,
-    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
+    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
     rewardScale: 2.8,
     missionVisitors: [330, 1050],
     stars: [
@@ -299,7 +300,7 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
-    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
+    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
     rewardScale: 1.8,
     missionVisitors: [120, 600],
     stars: [
@@ -338,7 +339,7 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
-    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
+    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
     rewardScale: 1.8,
     missionVisitors: [120, 600],
     stars: [

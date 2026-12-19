@@ -81,35 +81,43 @@ export const PISTE = {
   SNOWMAKING_TARGET_CM: 80,      // stops when the depth at the piste bottom reaches this
   PACKED_MELT_SAVE: 0.25,        // groomed (packed) piste snow melts this much slower than the snow around it
   MAX_EXTRA_CM: 150,             // cap of the resort-made layer (machine snow + packing) on a piste
-  QUALITY_LOSS_PER_PASS: 0.002,  // scaled by 20 / width
+  QUALITY_LOSS_PER_PASS: 0.00075, // scaled by 20 / width (was 0.002 with ~1.7 rides a day: same wear per skier-day)
   QUALITY_LOSS_UNGROOMED_NIGHT: 0.15, // per week
   FRESH_SNOW_RESET_CM: 10,       // >= this much fresh snow resets quality to 1
   CLOSE_BELOW_CM: 15,            // piste auto-closes
   POOR_BELOW_CM: 35,             // quality capped at 0.5
-  // skier speed on piste (m/s) by level, multiplied by slopeSpeedFactor
-  SKI_SPEED: [7, 11, 15, 19],
+  // skier speed on piste (m/s) by level, x TRAVEL.SKI_SPEED_SCALE x the slope factor (src/sim/skiers.js _stepSki).
+  // Levels are closer than they were (7 / 11 / 15 / 19 at scale 2): the experts already looked fast, the beginners crawled
+  SKI_SPEED: [8, 10.5, 13, 14.5],
 };
 
-// ---- Travel time scale (designer knob; 2 = the tuned default, 1 = the original speeds, which gave ~1.3 laps per visitor instead of the ~2 the balance assumes). Multiplies the cable speed of every lift
-// (ride time = length / (speed x LIFT); the boarding interval stays LIFTS[type].interval, so the hourly capacity does
-// not change: faster cable = carriers further apart), the ski speed on pistes (PISTE.SKI_SPEED x SKI) and the walk
-// speed (SKIER.WALK_SPEED / STUCK_WALK_SPEED x WALK). Used for the animation AND every travel-time estimate (graph
-// edge costs, route tables, lift values, way-home deadlines, balance-sim lap model) so they always agree. Patience in
-// lines (QUEUE.FREE_RIDE) keeps using the unscaled ride. Mutable at runtime ONLY through game.setTravelScale().
+// ---- Time model of a ski day (Dec. 2026, docs/GDD.md "Rythme d'une journée de ski"). A round is 240 s at x1 and a
+// skier stays ~170 s on the resort. With the first scales (2 / 2 / 2) a lap (line + ride + run + the walk between them)
+// took ~95 s on Le Petit Bois: ~1.7 lift rides a day (measured, tools/laps-check.js), 40 % of the day on a lift, 16 %
+// on foot. A real skier does 8-15 runs. The target is 4-6 lift rides per skier and per day on every map:
+//   - travel: cable x3.25 (LIFT 6.5), skiing x1.9-2.9 (SKI 5 with PISTE.SKI_SPEED, the slow levels gain the most),
+//     walking x4.5 (WALK 9: they skate between two lifts);
+//   - lifts board 2.5 x the skiers (LIFTS[type].interval / 2.5): same visitors, 2.5 x the rides;
+//   - every time in a line is / 2.5 (QUEUE: patience, tolerated wait, thresholds; a "felt minute" is 1.6 s-sim);
+//   - what a skier gets PER RUN or PER RIDE is / ~2.7 so that a day adds up as before: fatigue, run / comfort mood,
+//     snow wear per pass; hunger, cold and injuries run per second and did not move (same meals, same falls a day).
+// The scales multiply the cable speed of every lift (ride time = length / (speed x LIFT)), the ski speed on pistes
+// (PISTE.SKI_SPEED x SKI) and the walk speed (SKIER.WALK_SPEED / STUCK_WALK_SPEED x WALK). Used for the animation AND
+// every travel-time estimate (graph edge costs, route tables, lift values, way-home deadlines, balance-sim lap model)
+// so they always agree. Mutable at runtime ONLY through game.setTravelScale().
 export const TRAVEL = {
-  LIFT_SPEED_SCALE: 2,
-  SKI_SPEED_SCALE: 2,
-  WALK_SPEED_SCALE: 2,
+  LIFT_SPEED_SCALE: 6.5,
+  SKI_SPEED_SCALE: 5,
+  WALK_SPEED_SCALE: 9,
   PACE: 1,                 // the map's pace (maps.js `pace`, set by setMapPace when a game is created): see below
 };
-// ---- Map pace (Dec. 2026). A lift boards the same skiers per second on every map and the day is the same 240 s, but a
-// big map draws 4-6 x the visitors of Le Petit Bois over lifts and runs twice as long: measured with tools/autoplay.js,
-// a skier of Les Trois Hameaux did ~0.5 lap a day (1.7 on Le Petit Bois), every village lift turned people away all
-// day (about one abandon per skier) and the satisfaction stayed near 62-65, under the 74 of the 4th star whatever was
-// built. `pace` k (maps.js, 1 on the small and medium maps) gives the skiers of a big map k x the skiing time in the
-// same day: cable, ski and walk speeds x k AND every lift boards k x the skiers (interval / k, so the carriers keep the
-// same spacing on the line: the lift simply turns faster). Costs, prices and demand do not change.
-export const TRAVEL_DEFAULT = Object.freeze({ LIFT_SPEED_SCALE: 2, SKI_SPEED_SCALE: 2, WALK_SPEED_SCALE: 2 });
+// ---- Map pace. The day is the same 240 s on every map, but lifts and runs are 1.5 to 3 x longer on the bigger maps
+// than on Le Petit Bois (the reference, pace 1): at the same speeds a skier of Les Trois Hameaux would ride one lift
+// when a skier of Le Petit Bois rides three. `pace` k (maps.js) is the map's own time factor: the mountain "turns" k x
+// faster: cable, ski and walk speeds x k AND every lift boards k x the skiers (interval / k: the carriers keep the same
+// spacing on the line), so that a lap takes about the same time, and a skier does about the same number of runs,
+// whatever the size of the map. Costs, prices and demand do not change. The numbers of this file are those of pace 1.
+export const TRAVEL_DEFAULT = Object.freeze({ LIFT_SPEED_SCALE: 6.5, SKI_SPEED_SCALE: 5, WALK_SPEED_SCALE: 9 });
 /** apply a map's pace (createGame): resets the three travel scales to their default x k, and the lift flow x k */
 export function setMapPace(k) {
   const p = k > 0 ? k : 1;
@@ -126,14 +134,17 @@ export function liftFlow(type) {
 }
 
 // Lift types. interval = seconds between carriers, seats per carrier. upkeep = per week at LIFT_UPKEEP.REF_LEN (liftUpkeep()).
-// throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.
+// throughput (skiers/s) = seats / interval (x the map's pace). Open window ≈ 183 s/day at x1. `speed` = cable speed
+// before TRAVEL.LIFT_SPEED_SCALE. Intervals were / 2.5 with the "ski day" time model (TRAVEL above): a skier rides ~4.5
+// lifts a day instead of ~1.7, so the same visitors need 2.5 x the seats (the carriers keep about the same spacing on a
+// cable that runs 3 x faster).
 export const LIFTS = {
-  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 1.0, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
-  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 300,  interval: 2.4, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
-  chair2:   { cost: 32000,  costPerM: 95,  upkeep: 675,  interval: 2.0, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
-  chair4:   { cost: 105000, costPerM: 185, upkeep: 1650, interval: 2.6, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  chair6:   { cost: 200000, costPerM: 270, upkeep: 2850, interval: 2.6, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  gondola:  { cost: 270000, costPerM: 320, upkeep: 3600, interval: 3.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
+  carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 0.4, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
+  tbar:     { cost: 12000,  costPerM: 55,  upkeep: 300,  interval: 0.96, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
+  chair2:   { cost: 32000,  costPerM: 95,  upkeep: 675,  interval: 0.8, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
+  chair4:   { cost: 105000, costPerM: 185, upkeep: 1650, interval: 1.04, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  chair6:   { cost: 200000, costPerM: 270, upkeep: 2850, interval: 1.04, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  gondola:  { cost: 270000, costPerM: 320, upkeep: 3600, interval: 1.2, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
 };
 // Chair / gondola prices (-30 % in Dec. 2026): the first chairlift took 10-15 weeks of saving (10-15 min at x4) and a
 // TSD 4 a whole season at Petit Bois; `node tools/balance-sim.mjs --pace` measures the weeks without a purchase.
@@ -171,7 +182,7 @@ export const BUILDING_ORDER = ['cafe', 'restaurant', 'summitRestaurant', 'rental
 // Ski patrol (src/sim/patrol.js + injuries in src/sim/skiers.js). Times in sim seconds unless named *_MIN (game minutes).
 export const PATROL = {
   UNLOCK_STARS: 2,          // the ski patrol unlocks (buildings) and skiers start getting injured at this star count
-  INJURY_RATE: 6e-5,        // injury chance per second of skiing, before risk factors (~1 injury per 400 runs)
+  INJURY_RATE: 6e-5,        // injury chance per second of skiing, before risk factors (~1 injury per 1500 runs)
   RISK_MISMATCH: 4,         // piste too hard for the skier's level (FIT < 0)
   RISK_POOR_SNOW: 2,        // snow quality below 0.5 (scaled in between)
   RISK_UNGROOMED: 1.3,
@@ -183,26 +194,26 @@ export const PATROL = {
   NETS_COST_PER_M: 25,      // one-time install (per metre of piste)
   NETS_UPKEEP_PER_M: 0.225, // per week (booked with grooming: piste maintenance)
   NETS_MIN_SLOPE: 0.3,      // nets are drawn where the piste is at least this steep (else on its steepest third)
-  SPEED_DOWN: 14,           // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
-  SPEED_UP: 6,              // ... going up it (snowmobile)
-  SPEED_FLAT: 9,            // ... on walk links / patrol links
+  SPEED_DOWN: 13,           // patroller speed going down a piste (m/s, x TRAVEL.SKI_SPEED_SCALE)
+  SPEED_UP: 5.5,            // ... going up it (snowmobile)
+  SPEED_FLAT: 8.5,            // ... on walk links / patrol links
   LINK_R: 120,              // m: patrol-only snowmobile links between any two network points closer than this
   LIFT_TOP_R: 40, LIFT_TOP_SPEED: 1.25,   // a patrol base within this of a lift top station: its patrollers are 25 % faster
   // lost skiers (patrol missions): some afternoons a skier gets lost off-piste and waits for a patroller to drive him back
   LOST_CHANCE: 0.5,                         // chance of a lost skier on a given day (a second one: half of it again)
   LOST_FROM_MIN: 13 * 60, LOST_TO_MIN: 16 * 60 + 30,   // when (clock minutes)
-  LOST_WAIT: 60,                            // s waiting before walking back alone (complaint)
+  LOST_WAIT: 25,                            // s waiting before walking back alone (complaint)
   MOOD_LOST: -10, MOOD_FOUND: 14,           // getting lost / found and driven back by the patrol (net positive)
   STAFF_MIN: 1, STAFF_MAX: 4,    // patrollers per post / main station, set by the player (b.patrollers)
   UPKEEP_PER_PATROLLER: 150,     // per week, for each patroller above or below the building's default team
-  LIFT_BOARD: 3,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
-  FIRST_AID: 6,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
-  HANDOVER: 2,              // s at the door of the care building
-  MAX_WAIT: 120,            // s an injured skier waits for a patroller before limping down alone (~5 game hours)
-  UNREACHABLE_WAIT: 20,      // s before limping down when no post can reach the piste at all
-  SLOW_WAIT: 30,            // s after which bystanders complain about the patrol
+  LIFT_BOARD: 1.2,            // s to board a lift (patrollers skip the queue; never while towing a casualty)
+  FIRST_AID: 2.5,             // s kneeling next to the casualty (a game day lasts TIME.DAY_SECONDS = 240 s)
+  HANDOVER: 1,              // s at the door of the care building
+  MAX_WAIT: 50,             // s an injured skier waits for a patroller before limping down alone (~30 felt minutes)
+  UNREACHABLE_WAIT: 8,      // s before limping down when no post can reach the piste at all
+  SLOW_WAIT: 12,            // s after which bystanders complain about the patrol
   BYSTANDER_R: 25,          // m
-  LIMP_SPEED: 1.3,          // m/s (x TRAVEL.WALK_SPEED_SCALE)
+  LIMP_SPEED: 0.45,         // m/s (x TRAVEL.WALK_SPEED_SCALE)
   // end of the day (skiers.nightReady): at TIME.DAY_END_MIN the night waits until every skier is home or stuck on the
   // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim for the ones still on
   // their way. The stuck ones are collected in turn by one rescue helicopter (src/sim/helicopter.js) and flown to the
@@ -256,23 +267,28 @@ export const SKIER = {
   // ones); an agent costs ~0.6 us of CPU per frame while on the resort, nothing while the pool slot is free.
   SIM_AGENTS: 3000,
   SIM_FILL: 0.9,           // share of the pool the day's arrivals may fill (the rest: event extras, late leavers)
-  START_MOOD: 65,
+  START_MOOD: 50,          // neutral on arrival: the resort earns the rest (was 65: every skier left at 80+ whatever was built,
+                           // the reputation ran to the 4th star in one season on Le Petit Bois)
   HUNGER_START: [0.05, 0.35],
   HUNGER_RATE: 0.004,      // ~150 s to go from 0.1 to 0.7
   HUNGER_SEEK: 0.7,
   COLD_RATE: 0.003,        // multiplied by coldness (temp <= -5 => 1.5, sunny => 0.6)
   COLD_SEEK: 0.75,
-  FATIGUE_PER_RUN: [0.35, 0.25, 0.2, 0.18], // by level; leaves when >= 1 (or end of day)
+  FATIGUE_PER_RUN: [0.16, 0.11, 0.09, 0.08], // by level, per whole piste; leaves when >= 1 (or end of day): ~6 / 9 / 11 / 12 pistes
   NEEDS_GEAR: [0.6, 0.3, 0.1, 0.05],
   TAKES_LESSON: 0.6,       // share of beginners who take a lesson if a school exists
   BUDGET_MEAN: 35,         // € extra spending budget beyond the ticket, x(1 + 0.1*stars)
   BUDGET_SPREAD: 0.5,      // lognormal sigma
   MOOD: {
-    runGoodFit: 6, runOkFit: 2, runTooHard: -10, runWayTooHard: -18, runTooEasy: 0.5,
-    qualityFactor: 6,       // mood += qualityFactor * (quality - 0.5)
-    queueFreeSeconds: 15, queuePerSecond: -0.15,
-    liftComfort: 1,         // x lift.comfort
-    beginnerOnTbar: -4,
+    // per run / per ride amounts are those of the first model / 2.7 (a day has 2.7 x the runs: the day adds up the same)
+    runGoodFit: 2.2, runOkFit: 0.75, runTooHard: -3.7, runWayTooHard: -6.7, runTooEasy: 0.2,
+    qualityFactor: 1.2,     // mood += qualityFactor * (quality - 0.5) per whole piste (~6 x (q - 0.5) a day)
+    queueFreeSeconds: 6, queuePerSecond: -0.3,    // per second over the tolerated wait (-0.5 per felt minute)
+    liftComfort: 0.4,       // x lift.comfort
+    beginnerOnTbar: -1.5,
+    abandon: -2.5,          // gave up a line after waiting past his patience
+    balk: -1.5,             // did not even join a line that looked too long (went elsewhere)
+    decor: 0.2,             // x the decoration bonus of a place, each time he comes by (was 0.5)
     starvingPerSecond: -0.05,
     noRental: -10,
     weather: { sunny: 5, cloudy: 0, snow: -2, storm: -10 },
@@ -285,25 +301,32 @@ export const SKIER = {
 };
 
 // ---- Lift queues & lift choice (docs/LIFT_MODEL.md). All times in sim seconds (s-sim).
-// Waits are shown to the player as "felt minutes": minutes = s-sim x DISPLAY_MIN_PER_S (20 s -> 5 min, 60 s -> 15 min).
+// Waits are shown to the player as "felt minutes": minutes = s-sim x DISPLAY_MIN_PER_S (8 s -> 5 min, 24 s -> 15 min).
+// Every time below is the first model's / 2.5 (TRAVEL: 2.5 x the rides a day, lifts boarding 2.5 x faster), so a line of
+// the same length reads the same felt minutes and costs the same share of the day as before.
 export const QUEUE = {
-  DISPLAY_MIN_PER_S: 0.25, GREEN: 20, ORANGE: 60, ICON_ON: 40, ICON_OFF: 28, SAT_WAIT: 60, SAT_TIME: 20,
-  FREE_BASE: 8, FREE_RIDE: 0.12, PATIENCE_BASE: 40, PATIENCE_MIN: 15, PATIENCE_MAX: 150,
+  DISPLAY_MIN_PER_S: 0.625, GREEN: 8, ORANGE: 24, ICON_ON: 16, ICON_OFF: 11, SAT_WAIT: 24, SAT_TIME: 10,
+  FREE_BASE: 3.2, FREE_RIDE: 0.048,   // tolerated wait = FREE_BASE + FREE_RIDE x the ride at the lift's own speed (rideBase)
+  PATIENCE_BASE: 16, PATIENCE_MIN: 6, PATIENCE_MAX: 60,
   PATIENCE_LEVEL: [1.2, 1, 0.9, 0.85], PATIENCE_NO_ALT: 1.5, PATIENCE_RETURN: 2,
-  BAN_SECONDS: 40, FEDUP_ABANDONS: 2, FEDUP_CHANCE: 0.4,
-  SWITCH_EVERY: 2, SWITCH_RATIO: 1.6, SWITCH_MIN_LEFT: 15, PERCEIVE_LEN_W: 0.3, PERCEIVE_SIGMA: 0.25,
-  EMA_TAU: 20, ROUTE_REFRESH: 8,
+  BAN_SECONDS: 16, FEDUP_ABANDONS: 3, FEDUP_CHANCE: 0.4,
+  CHECK_EVERY: 0.4,        // s-sim between two looks at the line (patience, closed lift); SWITCH_EVERY counts them
+  SWITCH_EVERY: 2, SWITCH_RATIO: 1.6, SWITCH_MIN_LEFT: 6, PERCEIVE_LEN_W: 0.12, PERCEIVE_SIGMA: 0.25,
+  EMA_TAU: 8, ROUTE_REFRESH: 4,
+  SHUFFLE_SPEED: 7.5,      // m/s a line moves up (display)
   // riding down (LIFTS[type].download): route cost = (ride + down-line wait) x DOWN_COST_K + DOWN_PENALTY s-sim, so an
   // open run home at the skier's level wins unless it is about twice as long (timing of the way home uses the real
   // ride + wait). Riding down goes on until the end of the day (the lines are cleared); a way home that only rides
   // down is planned to be done DOWN_GRACE_MIN game minutes after the last ride up ("last descent")
-  DOWN_COST_K: 2, DOWN_PENALTY: 30, DOWN_GRACE_MIN: 45,
+  DOWN_COST_K: 2, DOWN_PENALTY: 12, DOWN_GRACE_MIN: 45,
 };
 export const CHOICE = {
   FIT_W: { 2: 1, 1: 0.7, 0: 0.25, '-1': -0.6 }, HARD_TOL: 60, VARIETY_STEP: 0.12, VARIETY_MAX: 5,
-  WALK_AV: 1.5, WAIT_AV: 2.0, COMFORT_RIDE: 0.08, RATE_REF: 1.5, SHARPNESS: 1.5, MIXED_LIFT: 0.35, TRAP: 0.02,
+  WALK_AV: 1.5, WAIT_AV: 2.0, COMFORT_RIDE: 0.08, RATE_REF: 4, SHARPNESS: 1.5, MIXED_LIFT: 0.35, TRAP: 0.02,
   NOVEL_TOP: 0.6, NEW_BASES: 0.3, FAV: 0.5, REPEAT_EXPLORER: 0.3, NOISE: [0.75, 1.25],
-  MORNING_END: 630, MORNING_UP: 0.3, RETURN_FROM: 840, RETURN_MARGIN: 25, RETURN_MARGIN_PCT: 0.2,
+  MORNING_END: 630, MORNING_UP: 0.3, RETURN_FROM: 840, RETURN_MARGIN: 10, RETURN_MARGIN_PCT: 0.2,
+  PLAN_SLACK: 24,          // s-sim of slack on the way back under which a lift top loses its appeal (_planFactor)
+  WALK_COST: 12,           // s-sim on foot that halve the weight of a candidate (local choice)
   FIRST_TIMERS: 0.5, CARPET_BOOST: 4, CONF_CARPET: 0.25, CONF_GREEN: 0.15, CONF_LESSON: 0.5,
   LUNCH: { from: 705, to: 795, hunger: 1.8 }, SHUTTLE_MOOD: -8, ACCESS_SHARE: 0.25,
   PLAN_NO_WAY_BACK: 0.01, // lift-model addition: weight x of a top from which the way home (needs a lift) can no longer fit before 16:30
@@ -311,7 +334,7 @@ export const CHOICE = {
   LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
   // day plan (skiers.js _planDay, Dec. 2026): at the first choice of the day a skier weighs every lift he can reach
   // (walks, pistes of his level, lifts) over this many clock minutes: U = (metres skied on the way + (H - way) x u) / H
-  PLAN_HORIZON: 480,       // (the lift day: a lap takes ~2-3 clock hours at the TRAVEL scales, so a shorter horizon never pays a detour)
+  PLAN_HORIZON: 180,       // (~2 laps: a lap takes ~80-90 clock minutes at the TRAVEL scales; was the whole lift day when a lap took 2-3 h)
   PLAN_WALK_MAX: 250,      // m on foot at most on the way to the planned lift (the local choice walks <= 2 links)
 };
 /** a wait in s-sim as rounded "felt minutes" for display (see QUEUE.DISPLAY_MIN_PER_S) */
@@ -409,7 +432,7 @@ export const DEMAND = {
   PRICE_ELASTICITY: 1.3, PRICE_FACTOR_MAX: 1.6,
   WEATHER: { sunny: 1.1, cloudy: 1.0, snow: 0.85, storm: 0.5, powderDayBonus: 1.15 },
   SNOW_FACTOR: [[0, 0.3], [20, 0.6], [40, 0.9], [70, 1.05]], // piecewise linear on avg open piste depth (cm)
-  ESTIMATED_RIDES_PER_VISITOR: 2,           // balance-sim (at the TRAVEL scales as configured) + lifts.comfortCapacity()
+  ESTIMATED_RIDES_PER_VISITOR: 4.5,         // lift rides per skier and per day (tools/laps-check.js); balance-sim (at the TRAVEL scales as configured) + lifts.comfortCapacity()
 };
 
 export const LODGING = {
@@ -454,7 +477,7 @@ export const PRICES = {
 
 export const REPUTATION = {
   START: 40,
-  LERP: 0.07,                // R += (avgMood - R) * LERP each week (was 0.12: ★5 came within season 1, Dec. 2026)
+  LERP: 0.05,                // R += (avgMood - R) * LERP each week (0.12 then 0.07 before: the stars came within season 1)
   STARS_FROM_MISSIONS: true, // stars require map thresholds (see maps.js)
 };
 
