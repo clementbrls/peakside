@@ -44,6 +44,7 @@ export default {
   'net.feed.spend': '{name} spent {amount}',
   'net.ping': '{name}: look here!',
   'net.chip.title': '{n} player(s) — click for the code and the list',
+  'net.chip.title@touch': '{n} player(s) — tap for the code and the list',
   'net.panel.title': 'Multiplayer',
   'net.panel.soloHint': 'Open this game to your friends: they join it with a code and run the resort with you.',
   'net.panel.open': 'Open the game',
@@ -55,6 +56,8 @@ export default {
   'net.panel.host': 'host',
   'net.panel.you': 'you',
   'net.panel.tipsHost': 'You set the game speed and move on to the next weeks for everybody. Alt + click: ping on the map.',
+  'net.panel.tipsHost@touch': 'You set the game speed and move on to the next weeks for everybody.',
   'net.panel.tipsGuest': 'The host sets the game speed. Alt + click: ping on the map. Ctrl+Z undoes your own actions.',
+  'net.panel.tipsGuest@touch': 'The host sets the game speed. The Undo button undoes your own actions.',
   'net.panel.leave': 'Leave the room',
 };

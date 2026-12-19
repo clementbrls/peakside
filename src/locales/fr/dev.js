@@ -1,7 +1,5 @@
 // Developer mode (src/ui/devPanel.js). FR / EN key sets must stay identical.
 export default {
-  'dev.setting': 'Mode développeur',
-  'dev.settingHint': 'Affiche un panneau de test (temps, météo, neige, argent, visiteurs…). Raccourci : F9 ou Ctrl+Maj+D. Aussi activable avec ?dev dans l’URL.',
   'dev.title': 'DEV',
   'dev.collapse': 'Replier / déplier',
   'dev.hide': 'Masquer (F9)',

@@ -19,6 +19,7 @@ export default {
   'goal.readyLong': 'You can afford it: go and build!',
   'goal.tipLine': 'Goal: {name} ({cost}) · {eta}',
   'goal.chipTip': 'Goal: {name} — {money} of {cost}\nClick: back to the tool',
+  'goal.chipTip@touch': 'Goal: {name} — {money} of {cost}\nTap: back to the tool',
   'goal.clear': 'Drop the goal',
   'goal.reached': 'Goal reached: you can afford {name} ({cost})!',
   'goal.done': 'Goal done: {name}!',

@@ -58,6 +58,7 @@ export default {
   'ui.legend.mood.top': 'Top complaint: {text}',
   'ui.legend.mood.why': 'The week’s mood moves the reputation up or down, and the reputation brings skiers.',
   'ui.legend.mood.todo': 'Click a red skier to read what they think.',
+  'ui.legend.mood.todo@touch': 'Tap a red skier to read what they think.',
 
   'insight.report.complaint': 'Top complaint',
   'insight.report.compliment': 'Top compliment',
