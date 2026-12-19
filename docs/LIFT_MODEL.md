@@ -51,13 +51,22 @@ tout cela dans le panneau de la remontée, dans les pensées des skieurs et dans
   conséquence. C'est pourtant une des dynamiques les plus marquantes des grands domaines reliés.
 
 ### 1.4 Échelle de temps (à garder en tête pour tout le reste)
-- 1 s-sim = 2,625 min d'horloge. Les remontées tournent 183 s-sim par jour (8:30–16:30). Les vitesses sont
-  réalistes en m/s-sim : un téléski de 650 m demande 100 s-sim, une télécabine de 2 600 m demande 217 s-sim,
-  **plus que la journée entière**.
-- Un skieur fait donc environ **2 tours par jour** (balance.js : `ESTIMATED_RIDES_PER_VISITOR: 2`). La fatigue
-  (0,18–0,35 par piste) n'atteint presque jamais 1, et les départs sont dictés par 16:30.
-- Conséquence : **chaque décision compte énormément**. Une mauvaise remontée gâche la moitié de la journée d'un
-  skieur. C'est aussi pourquoi l'attente doit être jugée **par rapport au tour qu'elle permet**, pas en absolu.
+- 1 s-sim = 2,625 min d'horloge. Les remontées tournent 183 s-sim par jour (8:30–16:30).
+- **Modèle « journée de ski » (déc. 2026, GDD « Rythme d'une journée de ski »)** : les vitesses ne sont plus réalistes
+  en m/s-sim. Câbles × 6,5, ski × 5 (× `PISTE.SKI_SPEED` 8 / 10,5 / 13 / 14,5), marche × 9, le tout × le rythme de la
+  carte (`pace` : 1 au Petit Bois, 1,3 à Val Mélèze, 1,6 sur les grandes cartes). Un téléski de 490 m se monte en
+  ~12 s-sim, un tour complet prend ~30 s-sim.
+- Un skieur fait **4 à 6 montées par jour** (balance.js : `ESTIMATED_RIDES_PER_VISITOR: 4,5`, mesuré 4,2–5,8 avec
+  `tools/laps-check.js`). Les intervalles d'embarquement sont ÷ 2,5 (débit × 2,5) et tous les temps de file de `QUEUE`
+  ÷ 2,5 (patience de base 16 s-sim, attente tolérée 3,2 s + 0,048 × montée, vert 8 s, orange 24 s) ; une minute
+  ressentie = 1,6 s-sim. Fatigue 0,08–0,16 par piste : rarement 1 avant 16:30.
+- Les nombres en s-sim des sections suivantes (patience 40–60 s, seuils 20 / 60 s, `PLAN_HORIZON` 480…) datent du
+  premier modèle : les valeurs en vigueur sont celles de `balance.js` (`QUEUE`, `CHOICE` : `PLAN_HORIZON` 180,
+  `RETURN_MARGIN` 10, `PLAN_SLACK` 24, `WALK_COST` 12 ; `graph.js` : `BOARD_SKI_K` [2 ; 1,2 ; 1 ; 1]).
+- Une décision compte moins qu'avant (un tour = 1/5 de la journée, plus la moitié), mais l'attente reste jugée
+  **par rapport au tour qu'elle permet**, pas en absolu.
+- Embarquement : `lifts.tick` embarque une fois par véhicule parti pendant le pas (jusqu'à 8 par pas), l'intervalle
+  d'un tapis (0,4 s ÷ rythme) étant plus court qu'un pas de simulation à ×4.
 
 ### 1.5 Ce que voit le joueur, et l'outil d'équilibrage
 - Le panneau d'une remontée montre longueur, dénivelé, débit, file, attente et montées. Il ne dit ni **à quoi sert**
