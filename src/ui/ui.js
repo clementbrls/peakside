@@ -281,7 +281,8 @@ export class UISystem {
           el('button', {
             class: 'btn btn-ghost pm-quit', type: 'button',
             onclick: () => confirmModal(this.root, {
-              title: t('ui.menu.backToMenu'), text: t('panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: true, game,
+              // solo / host: main.js autosaves on 'game:quit'; a multiplayer guest keeps the last night's 'mp' save
+              title: t('ui.menu.backToMenu'), text: t(game.net?.isGuest ? 'saves.quitGuest' : 'panel.menu.quitConfirm'), okText: t('panel.menu.quit'), danger: !!game.net?.isGuest, game,
               onOk: () => { m.close(); game.events.emit('game:quit'); },
             }),
           }, [el('span', { class: 'pm-ico', html: icon('exit', 17) }), el('span', { text: t('ui.menu.backToMenu') })]),

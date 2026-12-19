@@ -7,7 +7,7 @@ import { openSettings } from './settingsPanel.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
 import { isProcedural, isResortMap, normalizeSeed, randomSeed, SEED_MAX, RESORT_IDS } from '../world/procgen.js';
 import { t, getLang, setLang, onLangChange, hasKey } from '../core/i18n.js';
-import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
+import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, isAutoSlot, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
 import { mapDisplayScale } from '../world/altitude.js';
 import { loadProfile, saveProfile, PLAYER_COLORS, cleanCode } from '../net/index.js';
@@ -53,7 +53,7 @@ const LOGO_MARK = `<svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true"
 
 // ------------------------------------------------------------------ save slots
 function slotName(slot) {
-  return slot === 'auto' ? t('panel.slot.auto') : slot === 'mp' ? t('net.slot') : t('panel.slot.n', { n: slot });
+  return isAutoSlot(slot) ? t('panel.slot.auto') : slot === 'mp' ? t('net.slot') : t('panel.slot.n', { n: slot });
 }
 
 function fmtDate(ts) {
@@ -67,7 +67,10 @@ function fmtDate(ts) {
 export function buildSlotList(o) {
   const list = el('div', { class: 'slot-list' });
   const infos = listSlots();
-  for (const slot of o.slots) {
+  // 'auto': the autosave of each recent solo game (core/saveCore.js), most recent first; one empty row when none
+  const autos = infos.filter((s) => isAutoSlot(s.slot)).map((s) => s.slot);
+  const slots = o.slots.flatMap((s) => (s === 'auto' ? (autos.length ? autos : ['auto']) : [s]));
+  for (const slot of slots) {
     const info = infos.find((s) => s.slot === slot) || { slot, exists: false };
     const map = info.exists ? getMap(info.mapId) : null;
     const thumb = info.exists && info.thumb
@@ -83,7 +86,7 @@ export function buildSlotList(o) {
       ])
       : el('div', { class: 'slot-meta' }, el('div', { class: 'slot-sub dim', text: t('panel.slot.empty') }));
     // a save of an older terrain of its map cannot be loaded (it can still be deleted or overwritten)
-    const canPick = o.mode === 'save' ? slot !== 'auto' : info.exists && !info.outdated;
+    const canPick = o.mode === 'save' ? !isAutoSlot(slot) : info.exists && !info.outdated;
     const row = el('div', { class: `slot-row${canPick ? '' : ' disabled'}` }, [
       thumb,
       el('div', { class: 'slot-main' }, [el('div', { class: 'slot-name', text: slotName(slot) }), meta]),
@@ -121,6 +124,7 @@ export function pickSaveFile() {
 /**
  * @param {HTMLElement} root
  * @param {{onStart:(mapId:string, opts:{sandbox:boolean, mp?:'host'})=>void, onContinue?:(state:object, opts?:{mp?:'host'})=>void,
+ *   confirmStart?:(opts:object, go:()=>void, parent:HTMLElement)=>void,
  *   onJoin?:(code:string)=>Promise<void>, quality:string, onQuality:(q:string)=>void}} h
  *   mp 'host': open the game to friends once it runs (src/net); onJoin: join a friend's room (rejects with an Error)
  * @returns {{close:()=>void}}
@@ -153,8 +157,10 @@ export function showMainMenu(root, h) {
 
   function start(mapId) {
     const m = getMap(mapId);
-    close();
-    h.onStart(mapId, { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}), ...(mpHost ? { mp: 'host' } : {}) });
+    const opts = { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}), ...(mpHost ? { mp: 'host' } : {}) };
+    const go = () => { close(); h.onStart(mapId, opts); };
+    // main.js may ask first (a new game would push the oldest autosave out of the rotation); cancel = stay here
+    if (h.confirmStart) h.confirmStart(opts, go, wrap); else go();
   }
   function cont(state) { if (state) { close(); h.onContinue?.(state, mpHost ? { mp: 'host' } : {}); } }
 

@@ -1,0 +1,155 @@
+{
+ "v": 1,
+ "savedAt": 1797692696036,
+ "meta": {
+  "mapId": "valmeleze",
+  "terrainVersion": 2,
+  "season": 1,
+  "day": 1,
+  "money": 230000,
+  "stars": 0,
+  "sandbox": false,
+  "reputation": 40,
+  "thumb": null,
+  "gameId": "mxujtcmqmzga0"
+ },
+ "state": {
+  "version": 1,
+  "gameId": "mxujtcmqmzga0",
+  "mapId": "valmeleze",
+  "terrainVersion": 2,
+  "sandbox": false,
+  "money": 230000,
+  "time": {
+   "season": 1,
+   "day": 1,
+   "minutes": 450,
+   "speed": 0,
+   "phase": "day",
+   "weeks": true
+  },
+  "prices": {
+   "ticket": 12,
+   "foodMult": 1,
+   "lodgingMult": 1,
+   "followAdvised": true
+  },
+  "reputation": 40,
+  "stars": 0,
+  "weather": {
+   "today": "sunny",
+   "forecast": [
+    "snow",
+    "sunny",
+    "snow"
+   ],
+   "tempBase": -1,
+   "freshSnowCm": 0,
+   "villageDepthCm": 40,
+   "snowBands": [
+    40,
+    45.5,
+    51,
+    56.5,
+    62,
+    67.5,
+    73,
+    78.5,
+    84,
+    89.5,
+    95,
+    100.5,
+    106,
+    111.5,
+    117,
+    122.5,
+    128,
+    133.5,
+    139,
+    144.5,
+    150,
+    155.5,
+    161,
+    166.5
+   ]
+  },
+  "pistes": [],
+  "lifts": [],
+  "buildings": [
+   {
+    "id": 1,
+    "type": "home",
+    "x": 820,
+    "z": 1950,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.valmeleze.village.1"
+   },
+   {
+    "id": 2,
+    "type": "home",
+    "x": 1800,
+    "z": 1820,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.valmeleze.village.2"
+   }
+  ],
+  "decorations": [],
+  "terrainEdits": [],
+  "removedTrees": [],
+  "loans": [],
+  "goal": null,
+  "missions": {},
+  "stats": {
+   "today": {
+    "visitors": 0,
+    "revenue": {
+     "ticket": 0,
+     "food": 0,
+     "rental": 0,
+     "school": 0,
+     "lodging": 0,
+     "grant": 0
+    },
+    "expenses": {
+     "build": 0,
+     "liftUpkeep": 0,
+     "buildingUpkeep": 0,
+     "grooming": 0,
+     "snowmaking": 0,
+     "marketing": 0,
+     "loan": 0,
+     "interest": 0
+    },
+    "moodSum": 0,
+    "moodCount": 0,
+    "complaints": {},
+    "compliments": {}
+   },
+   "history": [],
+   "seasonNet": 0,
+   "bestDayVisitors": 0
+  },
+  "nextId": 3,
+  "options": {
+   "nightReport": true
+  },
+  "treeGen": 7,
+  "pisteGrade": 2,
+  "events": {
+   "seed": 1843092463,
+   "next": null,
+   "active": null,
+   "recent": []
+  },
+  "investors": {
+   "lastDay": -999,
+   "offer": null,
+   "cooldownUntil": -999
+  },
+  "tutorial": {
+   "seen": true
+  }
+ }
+}
