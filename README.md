@@ -66,6 +66,18 @@ Every push to `main` builds the game and publishes `dist/` to the `gh-pages` bra
 
 **Developer mode**: add `?dev` to the URL (e.g. `http://localhost:5173/?dev`) to get the test panel (time, weather, snow, money, visitors…; F9 or Ctrl+Shift+D shows / hides it). It is a cheat panel, so it is not in the settings and lasts only for that page load; `?dev=0` turns it off.
 
+## Development
+
+```sh
+node tools/save-check.mjs        # released saves still load (CI)
+node tools/balance-sim.mjs       # aggregate economy model, balance targets (CI)
+npm run playtest -- --quick      # bots play the real game headless in Node, PASS / FAIL targets (CI)
+npm run playtest                 # full matrix: 6 maps x 4 bots x 2 seeds x 3 seasons, report in playtest-out/
+node tools/playtest/fidelity.mjs # headless vs the real page (Vite + headless Chrome): same numbers within noise
+```
+
+`npm run playtest` runs the real simulation without a browser (`createGame({headless: true})`) and lets bot players (`good`, `average`, `greedy`, `idle`) build and run resorts season after season; options `--maps --strategies --seeds --seasons --jobs --override`. It writes `playtest-out/latest.{json,md,html}`: stars, reputation, cash, visitors, rides per skier, where the skiers' day goes, waits, mood, leave reasons, income split and payback of lifts vs services. See `docs/ARCHITECTURE.md` "headless game and bot playtests" to add a bot or a target.
+
 ## Multiplayer
 
 Co-op games are peer-to-peer (WebRTC): the players' browsers talk to each other directly, and the public [PeerJS](https://peerjs.com/) server (a third-party service, not run by this project) is only used to find each other with the 6-letter code. There is no TURN relay, so some networks cannot connect (corporate or school networks, some mobile / 4G connections, symmetric NAT). As with any peer-to-peer connection, the players of a game can see each other's IP address.
@@ -80,6 +92,7 @@ Source is in `src/` (three.js scene, simulation, UI), assets in `public/`, scrip
 - `docs/MULTIPLAYER.md`: co-op design and network protocol
 - `CHANGELOG.md`: what is in each release
 - `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`; `--pace`: weeks without a purchase)
+- `tools/playtest/`: headless game + bot players (`npm run playtest`, see Development)
 - `tools/autoplay.js`: a scripted player plays the real game in the browser (`npm run dev`, then in the console `const ap = await import('/tools/autoplay.js'); ap.summary(await ap.autoplay({ weeks: 40, price: 'cap' }))`)
 - `tools/dem/build.mjs`: builds the real-terrain assets (`public/terrain/`, `src/config/demZones.js`) from Copernicus DEM GLO-30 tiles; `tools/dem/sheet.mjs`: contact sheets of the placed maps; `tools/dem/roads.mjs`: builds the real roads of the resorts (`src/config/resortRoads.js`) from an OpenStreetMap (Overpass) extract
 
