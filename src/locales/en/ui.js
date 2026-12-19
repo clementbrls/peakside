@@ -112,6 +112,8 @@ export default {
   'ui.legend.close': 'Close legend',
   'ui.report.fix': 'To improve',
   'ui.report.fixNone': 'Nothing to report, nice week!',
+  'ui.report.fixNoVisitors': 'No skiers this week: check that there is snow, that lifts are open and that pistes are connected to them.',
+  'ui.report.fixLoss': 'Losing week: watch your costs (maintenance, loan repayments) and your prices.',
   'ui.report.details': 'Details',
   'ui.report.hideDetails': 'Hide details',
   'ui.report.missionsDone': 'Missions completed: {n}',

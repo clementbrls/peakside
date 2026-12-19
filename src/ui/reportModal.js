@@ -1,6 +1,7 @@
 // Night report (every evening, can be disabled) and season report (`season:end`).
 // Both freeze the clock while open (game.ui.hold) and advance the calendar through
 // game.simulation.startNextDay() / startNextSeason().
+import { localDec } from '../core/numfmt.js';
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates, whenNoModal } from './kit.js';
@@ -308,7 +309,7 @@ export class ReportModal {
         fixes.length
           ? el('ul', { class: 'advice-list' }, fixes.map((x) => el('li', { class: `advice-item ${x.kind}` }, [el('span', { class: 'ad-ico', text: '!' }), el('span', { text: x.text }),
             x.place ? el('button', { class: 'btn ad-show', type: 'button', text: t('tutorial.showMe'), onclick: () => this._showFrom(m, r, x.place) }) : null])))
-          : el('div', { class: 'advice-item good' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: t('ui.report.fixNone') })]),
+          : el('div', { class: 'advice-item good' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: t((r.visitors || 0) <= 0 ? 'ui.report.fixNoVisitors' : net < 0 ? 'ui.report.fixLoss' : 'ui.report.fixNone') })]),
       ]);
       const nodes = [hero, stats];
       if (waitBox) nodes.push(waitBox);
@@ -487,7 +488,7 @@ function chip(iconHtml, value, label, color) {
 function shortMoney(v) {
   const a = Math.abs(v);
   const s = v < 0 ? '−' : '';
-  if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1).replace('.', ',')}M`;
+  if (a >= 1e6) return `${s}${localDec((a / 1e6).toFixed(1))}M`;
   if (a >= 1e3) return `${s}${Math.round(a / 1e3)}k`;
   return `${s}${Math.round(a)}`;
 }

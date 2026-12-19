@@ -3,6 +3,7 @@
 //   nightly upkeep summary;
 // - Bank: loans, debt and the savings goal (src/ui/bankPanel.js, mounted while its tab is shown).
 // Other sections can be appended to `this.budget` (the Budget tab's container).
+import { localDec } from '../core/numfmt.js';
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { kv, seg, slider, toggle, section, fmtSigned, progressRow } from './kit.js';
 import { fleetState } from './demandView.js';
@@ -96,7 +97,7 @@ export class FinancePanel {
         min, max, step: 0.05, value: s.prices[key],
         onInput: (v) => { s.prices[key] = Math.round(v * 100) / 100; setV(); },
       });
-      const setV = () => { val.textContent = `×${s.prices[key].toFixed(2).replace('.', ',')} (${fmtSigned((s.prices[key] - 1) * 100, ' %')})`; };
+      const setV = () => { val.textContent = `×${localDec(s.prices[key].toFixed(2))} (${fmtSigned((s.prices[key] - 1) * 100, ' %')})`; };
       setV();
       return el('div', { class: 'mult' }, [el('div', { class: 'mult-top' }, [el('span', { class: 'kv-lab', text: t(labelKey) }), val]), sl, el('div', { class: 'hint', text: t(hintKey) })]);
     };
@@ -251,7 +252,7 @@ export class FinancePanel {
     // operating account only (= the `net` bars): bonuses, construction and loan principal are not revenue / costs
     const R = (h) => Math.round(sum(h.revenue || {}) - ((h.revenue && h.revenue.grant) || 0));
     const E = (h) => Math.round(sum(h.expenses || {}) - ((h.expenses && h.expenses.build) || 0) - ((h.expenses && h.expenses.loan) || 0));
-    const money = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}${(a / 1e6).toFixed(1).replace('.', ',')}M` : a >= 1000 ? `${sg}${Math.round(a / 1000)}k` : `${sg}${Math.round(a)}`; };
+    const money = (v) => { const a = Math.abs(v); const sg = v < 0 ? '−' : ''; return a >= 1e6 ? `${sg}${localDec((a / 1e6).toFixed(1))}M` : a >= 1000 ? `${sg}${Math.round(a / 1000)}k` : `${sg}${Math.round(a)}`; };
     if (this._chartTab === 'net') {
       this.chart.setData({ labels, series: [{ name: t('econ.net'), data: hist.map((h) => Math.round(h.net || 0)), color: '#7fa3ff', type: 'bar', signed: true }], format: money });
     } else if (this._chartTab === 'rev') {

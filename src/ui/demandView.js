@@ -5,6 +5,7 @@
 //   weather, calendar, renown, event), each as a share of the best it can be, and one sentence on the weakest lever;
 // - the two hidden thresholds: renown past DEMAND.SIZE_REF_M of connected pistes, lift upkeep economies of scale past
 //   LIFT_FLEET.FREE_UPTO lifts.
+import { localDec } from '../core/numfmt.js';
 import { el, fmtMoney } from './dom.js';
 import * as balance from '../config/balance.js';
 import { computeDemand, levelOffers, sizeFactor } from '../sim/demand.js';
@@ -153,7 +154,7 @@ function weakestText(game, f, { levels, inp }) {
 }
 
 /** x1,25 */
-export function fmtMult(v) { return `×${(Math.round(v * 100) / 100).toFixed(2).replace('.', ',')}`; }
+export function fmtMult(v) { return `×${localDec((Math.round(v * 100) / 100).toFixed(2))}`; }
 
 // ------------------------------------------------------------------ thresholds
 /** renown (big domain) progress: {total, ref, on, ratio, priceK, marketK} (connected piste meters, game units) */
