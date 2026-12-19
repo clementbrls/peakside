@@ -47,6 +47,10 @@ import { setDisplay } from '../world/altitude.js';
  * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
  * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, site?: string, uiRoot?: HTMLElement}} opts
  *   seed: "Vallée inconnue" seed of a new game; site: resort of a new "Stations réelles" game (src/world/procgen.js).
+ *   headless: simulation only (Node playtests, tools/playtest): no renderer, UI, audio, input tools or camera; the
+ *   per-frame work that only draws (scenery, trees, decor, smoke, cars, skier meshes...) is skipped. The gameplay
+ *   systems and their update order are the same as in the real game. rngSeed: seed of the gameplay RNG (game.rng),
+ *   default the map seed mixed with the clock.
  *   Real-terrain maps: the terrain asset must be preloaded (procgen.preloadMapTerrain, see main.js).
  */
 export function createGame(mapIdOrState, opts = {}) {
@@ -61,8 +65,9 @@ export function createGame(mapIdOrState, opts = {}) {
   setDisplay(map);      // displayed units: real altitudes and real metres (x map.displayScale on the real-terrain maps)
   const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';
   const quality = { id: qid, ...QUALITY_PRESETS[qid] };
-  const renderer = opts.renderer;
-  const dom = renderer.domElement;
+  const headless = !!opts.headless;
+  const renderer = opts.renderer || null;
+  const dom = renderer ? renderer.domElement : { clientWidth: 1280, clientHeight: 720 };
 
   const scene = new THREE.Scene();
   // far plane: the whole map must stay visible at max zoom-out (camera distance up to 1.25 x size + the map diagonal)
@@ -72,11 +77,12 @@ export function createGame(mapIdOrState, opts = {}) {
   const game = {
     state, map, quality, renderer, scene, camera,
     events: new EventBus(),
-    rng: createRng((map.seed * 2654435761) ^ (Date.now() & 0xfffff)),
+    headless,
+    rng: createRng(Number.isFinite(opts.rngSeed) ? opts.rngSeed : (map.seed * 2654435761) ^ (Date.now() & 0xfffff)),
     // multiplayer guest: the NetSync is known from the start (the systems check game.net.isGuest while they init);
     // a host gets it later through net.install(game) (src/net/sync.js)
     net: opts.net || null,
-    uiRoot: opts.uiRoot || document.getElementById('ui'),
+    uiRoot: headless ? null : opts.uiRoot || document.getElementById('ui'),
     time: 0, // real seconds since start (animations)
   };
 
@@ -88,7 +94,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.road = map.proc ? new RoadSystem(game) : null; // real-terrain maps: road + cars (src/entities/road.js)
   game.rocks = map.rockSites ? new RockSystem(game) : null; // real-terrain maps: rock outcrop props (src/entities/rocks.js)
   game.scenery = new Scenery(game);
-  game.cameraCtl = new CameraController(game);
+  game.cameraCtl = headless ? null : new CameraController(game);
   game.economy = new EconomySystem(game);
   game.weather = new WeatherSystem(game);
   game.objectives = new ObjectivesSystem(game);
@@ -102,19 +108,22 @@ export function createGame(mapIdOrState, opts = {}) {
   game.patrol = new PatrolSystem(game);
   game.helicopter = new HelicopterSystem(game);
   game.simulation = new Simulation(game);
-  game.audio = new AudioSystem(game);
-  game.ui = new UISystem(game);
-  game.tools = new ToolManager(game);
+  // presentation and input: not built headless (nothing in the simulation needs them)
+  game.audio = headless ? null : new AudioSystem(game);
+  game.ui = headless ? null : new UISystem(game);
+  game.tools = headless ? null : new ToolManager(game);
 
-  game.tools.register('select', new SelectTool(game));
-  game.tools.register('demolish', new DemolishTool(game));
-  game.tools.register('piste', new PisteTool(game));
-  game.tools.register('lift', new LiftTool(game));
-  game.tools.register('building', new BuildTool(game, 'building'));
-  game.tools.register('lodging', new BuildTool(game, 'lodging'));
-  game.tools.register('decoration', new BuildTool(game, 'decoration'));
+  if (!headless) {
+    game.tools.register('select', new SelectTool(game));
+    game.tools.register('demolish', new DemolishTool(game));
+    game.tools.register('piste', new PisteTool(game));
+    game.tools.register('lift', new LiftTool(game));
+    game.tools.register('building', new BuildTool(game, 'building'));
+    game.tools.register('lodging', new BuildTool(game, 'lodging'));
+    game.tools.register('decoration', new BuildTool(game, 'decoration'));
+  }
   // land ownership outline (maps with zones in play); the land itself is bought by the constructions (src/sim/zones.js)
-  if (game.zones.enabled) game.zoneOverlay = new ZoneOverlay(game);
+  if (game.zones.enabled && !headless) game.zoneOverlay = new ZoneOverlay(game);
 
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
@@ -124,7 +133,7 @@ export function createGame(mapIdOrState, opts = {}) {
   ];
   if (game.road) initOrder.splice(initOrder.indexOf(game.decorations) + 1, 0, game.road);
   if (game.rocks) initOrder.splice(initOrder.indexOf(game.decorations) + 1, 0, game.rocks);
-  for (const s of initOrder) s.init?.();
+  for (const s of initOrder) s?.init?.();
   game.zones.init();
   game.zoneOverlay?.init();
   if (loaded) {
@@ -153,6 +162,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.skiers.update?.(dt, simDt);
     game.patrol.update?.(dt, simDt);
     game.helicopter.update(dt, simDt);
+    if (headless) return; // headless: the rest only draws, animates or listens to the player
     game.pistes.tick?.(dt, simDt);
     game.buildings.tick?.(dt, simDt);
     game.decorations.tick?.(dt, simDt);
@@ -192,11 +202,11 @@ export function createGame(mapIdOrState, opts = {}) {
   };
   game.travelScale = () => ({ lift: TRAVEL.LIFT_SPEED_SCALE, ski: TRAVEL.SKI_SPEED_SCALE, walk: TRAVEL.WALK_SPEED_SCALE });
 
-  game.render = () => renderer.render(scene, camera);
+  game.render = () => renderer?.render(scene, camera);
 
   /** call on window resize */
   game.resize = (w, h) => {
-    renderer.setSize(w, h);
+    renderer?.setSize(w, h);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
   };
@@ -207,7 +217,7 @@ export function createGame(mapIdOrState, opts = {}) {
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
       game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), ...(game.road ? [game.road] : []), ...(game.rocks ? [game.rocks] : []), game.zones, game.trees, game.terrain];
     for (const s of order) {
-      try { s.dispose?.(); } catch (e) { console.error('[game] dispose failed', e); }
+      try { s?.dispose?.(); } catch (e) { console.error('[game] dispose failed', e); }
     }
     scene.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
@@ -217,6 +227,6 @@ export function createGame(mapIdOrState, opts = {}) {
     game.events.clear();
   };
 
-  game.resize(dom.clientWidth || window.innerWidth, dom.clientHeight || window.innerHeight);
+  if (!headless) game.resize(dom.clientWidth || window.innerWidth, dom.clientHeight || window.innerHeight);
   return game;
 }

@@ -269,6 +269,7 @@ export class Terrain {
 
   /** deterministic boulders at the foot of rock faces (still inside the rock area, so never on a piste) */
   _placeBoulders() {
+    if (this.game.headless) return; // props only
     const B = this.boulders;
     if (!B) return;
     const V = this.V, n = this.n, cell = this.cell, R = this.rock, H = this.heights;
@@ -592,6 +593,7 @@ export class Terrain {
    * (same depth, or deep snow / bare ground before and after) and the facets around them are skipped. The overlays themselves are drawn by the shader (setOverlay does not recolour).
    */
   _recolor(ix0, ix1, iz0, iz1, snowOnly = false) {
+    if (this.game.headless) return; // colours only draw (headless playtests, src/core/game.js)
     this._recolorVertices(ix0, ix1, iz0, iz1, snowOnly);
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
     this._facets(qx0, qx1, qz0, qz1, snowOnly);

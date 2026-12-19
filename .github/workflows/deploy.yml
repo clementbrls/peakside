@@ -29,6 +29,10 @@ jobs:
       # balance targets of the aggregate model (< 1 s); the tool prints FAIL lines without failing itself
       - name: Balance targets
         run: node tools/balance-sim.mjs | tee balance.txt && ! grep -q '^FAIL' balance.txt
+      # bots play the real game headless in Node (tools/playtest, docs/ARCHITECTURE.md "headless game and bot
+      # playtests"): the invariant targets (no exception, good player solvent, idle does not thrive, greedy not dominant)
+      - name: Playtest (bots, headless)
+        run: npm run playtest -- --quick --json-only
       - run: npm run build
       # publishes dist/ to the gh-pages branch (GitHub Pages source: "Deploy from a branch", gh-pages / root)
       - uses: peaceiris/actions-gh-pages@v4
