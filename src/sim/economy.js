@@ -3,7 +3,7 @@
 // Daily visitor formula lives in the pure module ./demand.js.
 import * as balance from '../config/balance.js';
 import { t } from '../core/i18n.js';
-import { computeDemand, fairTicketPrice as fairPrice, computeOffer } from './demand.js';
+import { computeDemand, fairTicketPrice as fairPrice, computeOffer, linkedSectors } from './demand.js';
 import { pisteAreaEstimate } from './weather.js';
 import { tempAt } from './snow.js';
 import { Investors } from './investors.js';
@@ -307,8 +307,10 @@ export class EconomySystem {
     if (!services) services = this._servicesFromState();
 
     const w = g.weather;
+    const linked = g.map.sectorBonus && g.graph?.sectorStats ? linkedSectors(g.graph.sectorStats(), g.map.displayScale, balance) : 0;
     return {
       connected,
+      linkedSectors: linked,
       reputation: s.reputation,
       stars: s.stars,
       services,

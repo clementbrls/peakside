@@ -231,6 +231,7 @@ export default {
   'panel.lift.upgradeLocked': 'requises', 'panel.lift.move': 'Déplacer les gares',
 
   // Modèle de remontées : rôle, importance, KPI, conseils
+  'panel.lift.rideShare': 'Part des passages',
   'panel.lift.role': 'Rôle',
   'panel.lift.role.access': 'Artère',
   'panel.lift.role.link': 'Liaison → {sector}',

@@ -463,6 +463,7 @@ export class StationPanel {
       it.bar.set(f.ratio, col);
       const v = f.id === 'renown' && !f.on
         ? t('insight.f.renownTodo', { km: fmtKm(b.total / 1000), ref: fmtKm(DEMAND.SIZE_REF_M / 1000) })
+        : f.id === 'sectors' ? (f.n > 1 ? t('insight.f.sectorsVal', { n: f.n, pct: f.pct }) : t('insight.f.sectorsOne'))
         : fmtMult(f.v);
       if (it.val.textContent !== v) it.val.textContent = v;
       it.row.classList.toggle('ext', ext);

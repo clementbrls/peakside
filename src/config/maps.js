@@ -263,6 +263,7 @@ export const MAPS = [
     id: 'procedural',
     nameKey: 'map.procedural.name', descKey: 'map.procedural.desc',
     difficulty: 2,
+    sectorBonus: true,             // real terrain: linked sectors draw more skiers (DEMAND.SECTOR_*)
     procedural: true,              // the seed (state.mapSeed) picks the zone + orientation: resolveMap(map, {seed})
     dem: 'zones',                  // real terrain: one of DEM_ZONES
     size: 6400, cell: 16,          // cell = DEM sample spacing (24 m real, 2/3 scale): the whole placement runs on this grid
@@ -322,6 +323,7 @@ export const MAPS = [
     id: 'stations',
     nameKey: 'map.stations.name', descKey: 'map.stations.desc',
     difficulty: 2,
+    sectorBonus: true,             // real terrain: linked sectors draw more skiers (DEMAND.SECTOR_*)
     dem: 'resorts',                // real terrain: one of DEM_RESORTS, picked by state.mapSite
     site: 'tignes',                // default resort (dev tools); every game stores its own in state.mapSite
     size: 6400, cell: 16,          // 9.6 km of real terrain at 2/3 scale (see procedural)

@@ -429,6 +429,10 @@ export const DEMAND = {
   // big maps get there) a big domain is worth a dearer pass (fair price x (1 + SIZE_PRICE_K * ln(len / SIZE_REF_M))) and
   // draws skiers from further (market x (1 + SIZE_K * ln(...))); each capped at SIZE_MAX. The price side adds no queues.
   SIZE_REF_M: 20000, SIZE_K: 0.2, SIZE_PRICE_K: 0.8, SIZE_MAX: 2,
+  // linked domain (maps with `sectorBonus`, the real-terrain ones): each linked sector beyond the start village's
+  // (>= SECTOR_MIN_KM real km of served pistes and >= SECTOR_MIN_LIFTS lifts, reached from the village) draws +SECTOR_BONUS
+  // of market, up to +SECTOR_BONUS_MAX (src/sim/demand.js linkedSectors / sectorBonus)
+  SECTOR_BONUS: 0.06, SECTOR_BONUS_MAX: 0.30, SECTOR_MIN_KM: 3, SECTOR_MIN_LIFTS: 2,
   // reference ("fair") ticket price
   PREF_BASE: 8, PREF_OFFER: 16, PREF_STAR: 2.2, // balance: was 12 / 30 / 6
   PRICE_ELASTICITY: 1.3, PRICE_FACTOR_MAX: 1.6,

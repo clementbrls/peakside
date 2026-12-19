@@ -399,7 +399,7 @@ function liftView(g, id) {
   const kQueue = kv(t('panel.lift.queue')), kWait = kv(t('panel.lift.wait'));
   const kDown = kv(t('panel.lift.ridesDown')); // rides DOWN (LIFTS[type].download): a "valley lift" when a low piste lacks snow
   kDown.root.hidden = true;
-  const kRides = kv(t('panel.lift.rides')), kAvg = kv(t('panel.lift.avgWait')), kUp = kv(t('panel.lift.upkeep'));
+  const kShare = kv(t('panel.lift.rideShare')), kRides = kv(t('panel.lift.rides')), kAvg = kv(t('panel.lift.avgWait')), kUp = kv(t('panel.lift.upkeep'));
   const sOpen = switchRow(t('panel.lift.open'), () => l.open !== false, (v) => { g.lifts?.update?.(id, { open: v }); if ((l.open !== false) !== v) l.open = v; });
   const del = deleteButton(t('panel.delete'), t('panel.lift.refund'), () => removeEntity(g, g.lifts, id));
   const setStatus = cached(statusBadge);
@@ -563,7 +563,7 @@ function liftView(g, id) {
       roleBox,
       lconn,
       kvs([kAlt, kLen, kRise, kThr]),
-      kvs([kQueue, kWait, kRides, kDown, kAvg, kBalks, kUp]),
+      kvs([kQueue, kWait, kRides, kShare, kDown, kAvg, kBalks, kUp]),
       hist, lvlBar,
       el('div', { class: 'sw-list' }, sOpen.root),
       el('div', { class: 'btn-col' }, [upBtn, upBox, moveBtn, del]),
@@ -584,6 +584,9 @@ function liftView(g, id) {
       kQueue.set(`${q}`);
       kWait.set(fmtWait(g.lifts?.estimatedWait?.(id) ?? 0));
       kRides.set(fmtNumber(rt?.ridesToday ?? 0));
+      let allRides = 0;
+      for (const o of g.state.lifts) allRides += g.lifts?.getRuntime?.(o.id)?.ridesToday ?? 0;
+      kShare.set(allRides > 0 ? fmtPct((rt?.ridesToday ?? 0) / allRides) : '—');
       kDown.root.hidden = !(rt?.ridesDown > 0);
       if (rt?.ridesDown > 0) kDown.set(fmtNumber(rt.ridesDown));
       kAvg.set(rt?.waitCount > 0 ? fmtWait(rt.waitSum / rt.waitCount) : '—');
