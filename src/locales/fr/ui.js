@@ -114,6 +114,8 @@ export default {
   'ui.legend.close': 'Fermer la légende',
   'ui.report.fix': 'À améliorer',
   'ui.report.fixNone': 'Rien à signaler, belle semaine !',
+  'ui.report.fixNoVisitors': 'Aucun skieur cette semaine : vérifiez qu’il y a de la neige, que des remontées sont ouvertes et que des pistes y sont reliées.',
+  'ui.report.fixLoss': 'Semaine déficitaire : surveillez vos charges (entretien, remboursements) et vos tarifs.',
   'ui.report.details': 'Détails',
   'ui.report.hideDetails': 'Masquer les détails',
   'ui.report.missionsDone': 'Missions accomplies : {n}',
