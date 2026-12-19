@@ -1,4 +1,5 @@
 // Small DOM helpers shared by all UI modules.
+import { numStr, withCurrency, moneyShort } from '../core/numfmt.js';
 
 /**
  * Create an element. attrs: class/className, style (object|string), dataset, on* handlers, html, text, any attribute.
@@ -60,32 +61,18 @@ export function panel(title, opts = {}) {
   return api;
 }
 
-const THIN = '\u202f'; // narrow no-break space
-/** 12345 -> "12 345 €" with thin spaces. */
-export function fmtNumber(n, decimals = 0) {
-  const neg = n < 0;
-  const s = Math.abs(n).toFixed(decimals);
-  const [i, d] = s.split('.');
-  const grouped = i.replace(/\B(?=(\d{3})+(?!\d))/g, THIN);
-  return (neg ? '\u2212' : '') + grouped + (d ? ',' + d : '');
-}
+/** 12345 -> "12 345" (FR, thin spaces) / "12,345" (EN) */
+export function fmtNumber(n, decimals = 0) { return numStr(n, decimals); }
 
+/** FR "12 345 €", EN "€12,345" */
 export function fmtMoney(n, { sign = false, decimals = 0 } = {}) {
   const r = Math.round(n * Math.pow(10, decimals)) / Math.pow(10, decimals);
-  const body = fmtNumber(r, decimals);
-  const prefix = sign && r > 0 ? '+' : '';
-  return `${prefix}${body}${THIN}\u20ac`;
+  const body = numStr(Math.abs(r), decimals);
+  return withCurrency(body, r < 0 ? '\u2212' : sign && r > 0 ? '+' : '');
 }
 
-/** compact: 1 250 000 -> "1,25 M€", 45 000 -> "45 k€" */
-export function fmtMoneyShort(n) {
-  const a = Math.abs(n);
-  const s = n < 0 ? '\u2212' : '';
-  if (a >= 1e6) return `${s}${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace('.', ',')}${THIN}M\u20ac`;
-  if (a >= 1e4) return `${s}${Math.round(a / 1e3)}${THIN}k\u20ac`;
-  if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1).replace('.', ',')}${THIN}k\u20ac`;
-  return `${s}${Math.round(a)}${THIN}\u20ac`;
-}
+/** compact: FR "1,25 M€" / "45 k€", EN "€1.25M" / "€45k" */
+export const fmtMoneyShort = moneyShort;
 
 /** true when the event target is a text field (don't hijack hotkeys) */
 export function isTyping(ev) {

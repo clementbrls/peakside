@@ -786,11 +786,17 @@ export class PisteTool {
     this.tipRev.style.display = links && links.rev ? '' : 'none';
     this.tipWarn.textContent = warn;
     this.tipWarn.style.display = warn ? '' : 'none';
-    const flip = ev.clientX > window.innerWidth - 260 * uiZoom();
-    this.tip.style.left = `${uiPx(ev.clientX + (flip ? -18 : 18))}px`;   // #ui px (GUI scale)
-    this.tip.style.top = `${uiPx(ev.clientY + 18)}px`;
-    this.tip.style.transform = flip ? 'translateX(-100%)' : 'none';
+    // beside the pointer, kept inside the screen (it was clipped at the right edge): measured once shown
+    this.tip.style.transform = 'none';
     this.tip.style.display = 'block';
+    const z = uiZoom(), w = this.tip.offsetWidth * z, h = this.tip.offsetHeight * z;   // screen px (GUI scale)
+    let x = ev.clientX + 18, y = ev.clientY + 18;
+    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 18;
+    if (y + h > window.innerHeight - 8) y = ev.clientY - h - 18;
+    x = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8));
+    y = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8));
+    this.tip.style.left = `${uiPx(x)}px`;   // #ui px (GUI scale)
+    this.tip.style.top = `${uiPx(y)}px`;
   }
 
   // ------------------------------------------------------------------ 3D helpers

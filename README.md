@@ -62,7 +62,13 @@ npm run build    # production build in dist/
 npm run preview  # serve the production build
 ```
 
-Every push to `main` builds the game and publishes `dist/` to the `gh-pages` branch, served by GitHub Pages (see `.github/workflows/deploy.yml`). The game is an installable web app that plays offline: after one visit the browser keeps every file (service worker, see `src/pwa/`); only multiplayer needs the internet.
+Every push to `main` builds the game and publishes `dist/` to the `gh-pages` branch, served by GitHub Pages (see `.github/workflows/deploy.yml`). The game is an installable web app that plays offline: after one visit the browser keeps every file (service worker, see `src/pwa/`); only multiplayer needs the internet. That first visit downloads about 9 MB (code, real-terrain data, font) so the game can then run offline.
+
+**Developer mode**: add `?dev` to the URL (e.g. `http://localhost:5173/?dev`) to get the test panel (time, weather, snow, money, visitors…; F9 or Ctrl+Shift+D shows / hides it). It is a cheat panel, so it is not in the settings and lasts only for that page load; `?dev=0` turns it off.
+
+## Multiplayer
+
+Co-op games are peer-to-peer (WebRTC): the players' browsers talk to each other directly, and the public [PeerJS](https://peerjs.com/) server (a third-party service, not run by this project) is only used to find each other with the 6-letter code. There is no TURN relay, so some networks cannot connect (corporate or school networks, some mobile / 4G connections, symmetric NAT). As with any peer-to-peer connection, the players of a game can see each other's IP address.
 
 ## Project structure
 
@@ -83,8 +89,10 @@ Real relief of "Vallée inconnue" and "Stations réelles": produced using Copern
 
 Roads of "Stations réelles" (`src/config/resortRoads.js`): derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL), https://www.openstreetmap.org/copyright.
 
-Built with [three.js](https://threejs.org/), [Vite](https://vite.dev/), [PeerJS](https://peerjs.com/) and [Nunito](https://fontsource.org/fonts/nunito).
+Built with [three.js](https://threejs.org/) (MIT), [Vite](https://vite.dev/) (MIT), [PeerJS](https://peerjs.com/) (MIT) and the [Nunito](https://fontsource.org/fonts/nunito) font (SIL Open Font License 1.1). The full licence texts of everything the game ships are in [`public/THIRD_PARTY_LICENSES.txt`](public/THIRD_PARTY_LICENSES.txt) (also linked from Settings → Credits).
+
+Peakside is not affiliated with any ski resort; the names of real resorts are used descriptively.
 
 ## Licence
 
-Licence : à définir.
+Code: [MIT](LICENSE) — anyone can use, modify and redistribute it, including commercially. The OpenStreetMap-derived road data stays under the ODbL and the Copernicus relief data under its own terms (see the exceptions at the end of [LICENSE](LICENSE)); bundled libraries and fonts keep their licences.

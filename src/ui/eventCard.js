@@ -70,7 +70,7 @@ export class EventCard {
       (this._autoMin ||= new Set()).add(seenKey);
       this._min.add(evKey);
     }
-    const key = `${evKey}|${v.when}|${v.status || ''}|${v.choices.map((c) => c.id + c.label).join(',')}|${v.text}|${this._min.has(evKey)}`;
+    const key = `${evKey}|${v.when}|${v.status || ''}|${v.choices.map((c) => c.id + c.label).join(',')}|${v.text}|${this._min.has(evKey)}|${this._toolMin === evKey}`;
     if (force || key !== this._key) { this._key = key; this._build(v, evKey); }
     else { this._updateGoal(v); this._sync(); }
   }
@@ -81,13 +81,15 @@ export class EventCard {
   }
 
   _build(v, evKey) {
-    const min = this._min.has(evKey) && !v.choices.length;
+    // a pending choice keeps the card open, except while a build tool is in use on a phone (toolFold)
+    const min = (this._min.has(evKey) && !v.choices.length) || this._toolMin === evKey;
     const r = this.root;
     r.hidden = false;
     r.className = `ev-card ev-${v.when}${min ? ' ev-min' : ''}`;
     r.style.setProperty('--ev-color', COLORS[v.id] || 'var(--accent)');
     const toggle = () => {
-      if (this._min.has(evKey)) this._min.delete(evKey); else this._min.add(evKey);
+      if (this._toolMin === evKey) { this._toolMin = null; this._min.delete(evKey); } // opened by the player: stays open
+      else if (this._min.has(evKey)) this._min.delete(evKey); else this._min.add(evKey);
       this.game.events.emit('sfx', { name: 'click' });
       this.refresh(true);
     };
@@ -97,7 +99,7 @@ export class EventCard {
         el('span', { class: 'ev-tag', text: t(v.when === 'today' ? 'event.tag.today' : 'event.tag.tomorrow') }),
         el('b', { class: 'ev-title', text: v.title }),
       ]),
-      v.choices.length ? null : el('button', {
+      v.choices.length && !min ? null : el('button', {
         class: 'icon-btn ev-toggle', 'aria-label': t(min ? 'event.expand' : 'event.minimize'), title: t(min ? 'event.expand' : 'event.minimize'),
         html: min ? '&#9662;' : '&minus;', onclick: (e) => { e.stopPropagation(); toggle(); },
       }),
@@ -159,6 +161,20 @@ export class EventCard {
     this._min.add(k);
     this.refresh(true);
     return true;
+  }
+
+  /** phones, a build tool in use (ui.js): `on` folds the open card into its pill, off opens it again (unless the player
+   *  opened or folded it meanwhile) */
+  toolFold(on) {
+    const k = this._evKey;
+    if (on) {
+      if (!k || this.root.hidden || this._toolMin === k || this.root.classList.contains('ev-min')) return;
+      this._toolMin = k;
+    } else {
+      if (!this._toolMin) return;
+      this._toolMin = null;
+    }
+    this.refresh(true);
   }
 
   /** the left column (.left-stack) stacks the cards; this only flags that an event card is showing */

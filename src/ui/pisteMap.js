@@ -12,6 +12,7 @@
 // of a multi-valley domain (Tignes, Les Trois Hameaux) behind their ridges.
 //
 // World axes: x east, z south (north = -z). Everything is local: no server, works offline.
+import { numStr } from '../core/numfmt.js';
 import { t } from '../core/i18n.js';
 import { resortName } from '../core/resort.js';
 import { getHomes } from '../config/maps.js';
@@ -714,7 +715,7 @@ export function fmtKmPoster(m) {
   const km = dispLen(m) / 1000;
   return `${km.toFixed(km >= 100 ? 0 : 1).replace('.', t('pmap.decimal'))} km`;
 }
-function fmtInt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); }
+function fmtInt(n) { return numStr(Math.round(n)); }
 
 export function drawFooter(ctx, F, data) {
   const y0 = F.my + F.mh + 8 * U;

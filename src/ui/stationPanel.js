@@ -5,6 +5,7 @@
 //   what skiers say (complaints / compliments);
 // - Ski area: OpenSkiMap-like statistics (domainStats.js).
 // Only the visible tab is refreshed (once a second).
+import { localDec } from '../core/numfmt.js';
 import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
@@ -287,7 +288,7 @@ export class StationPanel {
       this.pRep.lab.textContent = t('panel.station.req.rep');
       this.pRep.set(t('mission.stars.reputation', { value: Math.round(gRep.value), target: gRep.target }), gRep.ratio, gRep.ok ? OK_COL : TODO_COL);
       this.pKm.lab.textContent = t('panel.station.req.km');
-      this.pKm.set(t('mission.stars.km', { value: dispLen(gKm.value).toFixed(1).replace('.', ','), target: String(Math.round(dispLen(gKm.target) * 10) / 10).replace('.', ',') }), gKm.ratio, gKm.ok ? OK_COL : TODO_COL);
+      this.pKm.set(t('mission.stars.km', { value: localDec(dispLen(gKm.value).toFixed(1)), target: localDec(Math.round(dispLen(gKm.target) * 10) / 10) }), gKm.ratio, gKm.ok ? OK_COL : TODO_COL);
       this.pVis.lab.textContent = t('panel.station.req.visitors');
       this.pVis.set(t('mission.stars.visitors', { value: fmtNumber(gVis.value), target: fmtNumber(gVis.target) }), gVis.ratio, gVis.ok ? OK_COL : TODO_COL);
     }

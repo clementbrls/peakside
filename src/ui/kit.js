@@ -1,5 +1,6 @@
 // Small shared UI building blocks for the panels (modals, bars, key/value rows, segmented controls...).
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
+import { localDec } from '../core/numfmt.js';
 import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
 import * as balance from '../config/balance.js';
@@ -219,7 +220,7 @@ export function slider({ min, max, step, value, onInput, className = '' }) {
 // ------------------------------------------------------------------ formatting
 export function fmtPct(v, decimals = 0) {
   const n = Math.round(v * 100 * Math.pow(10, decimals)) / Math.pow(10, decimals);
-  return `${String(n).replace('.', ',')} %`;
+  return `${localDec(n)} %`;
 }
 export function fmtSigned(n, suffix = '') {
   const r = Math.round(n);
@@ -245,11 +246,11 @@ export function fmtAltRange(from, to) {
 /** a game length (m) as displayed: real metres on the real-terrain maps (src/world/altitude.js), "850 m" / "1,25 km" */
 export function fmtMeters(m) {
   const r = dispLen(m);
-  if (r >= 1000) return `${(r / 1000).toFixed(2).replace('.', ',')} km`;
+  if (r >= 1000) return `${localDec((r / 1000).toFixed(2))} km`;
   return `${Math.round(r)} m`;
 }
 /** a game length in km as displayed (real km on the real-terrain maps) */
-export function fmtKm(km) { const r = km * dispScale(); return `${(Math.round(r * 100) / 100).toFixed(2).replace('.', ',')} km`; }
+export function fmtKm(km) { const r = km * dispScale(); return `${localDec((Math.round(r * 100) / 100).toFixed(2))} km`; }
 export function clamp01(v) { return Math.max(0, Math.min(1, v || 0)); }
 
 // ------------------------------------------------------------------ mood faces (SVG, no emoji)

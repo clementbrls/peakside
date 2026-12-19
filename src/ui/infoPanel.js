@@ -267,7 +267,7 @@ function pisteView(g, id) {
         for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
         kAlt.set(`${fmtAltRange(hi, lo)} (−${dispM(hi - lo)} m)`);
       } else kAlt.set('—');
-      kWidth.set(`${Math.round(p.width || 0)} m`);
+      kWidth.set(`${dispM(p.width || 0)} m`);
       if (!wDrag && document.activeElement !== wSlider) { wSlider.value = String(Math.round(p.width || PISTE.WIDTH_DEFAULT)); wPreview(); }
       kArea.set(`${fmtNumber(Math.round(area))} m²`);
       const q = clamp01(p.quality ?? 1);

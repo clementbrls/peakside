@@ -28,6 +28,7 @@ Première version « officielle » de Peakside, le gestionnaire de station de sk
 - Souris, trackpad (pincer pour zoomer), clavier (flèches / ZQSD, raccourcis) et tactile ; interface adaptée aux téléphones.
 - **Coopération en ligne (bêta)** : 2 à 4 joueurs sur la même station, avec un code de 6 lettres.
 - Installable (PWA) et jouable hors ligne ; sauvegardes locales, export / import de fichier ; économie de batterie ; français et anglais ; musique et sons 100 % générés.
+- **Des sauvegardes fiables** : une sauvegarde auto par partie (les 3 dernières parties sont gardées), aussi quand on quitte, change d'onglet ou ferme la page ; « Continuer » reprend la dernière ; en cas d'imprévu, un écran calme permet d'exporter sa partie. Les parties de la 1.0 resteront chargeables dans toutes les versions 1.x.
 
 ### English (short)
 
@@ -39,3 +40,4 @@ First official release of Peakside, a chill low-poly ski-resort builder that run
 - Economy: passes, food, rentals, lessons, upkeep, a bank with loans, investors, stars and reputation, weekly and season reports.
 - Shareable illustrated piste map poster (PNG / share).
 - Mouse, trackpad, keyboard and touch; co-op multiplayer beta (2-4 players); installable and offline; French and English.
+- Trustworthy saves: one autosave per game (last 3 games kept), also when you quit, switch tabs or close the page; a calm error screen lets you export your game; 1.0 saves keep loading in every 1.x release.

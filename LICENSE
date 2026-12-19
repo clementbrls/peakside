@@ -1,0 +1,44 @@
+MIT License
+
+Copyright (c) 2026 Clément Brls and the Peakside contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+Exceptions: data and third-party components keep their own licences
+-------------------------------------------------------------------------------
+
+The MIT licence above covers the Peakside source code and the original assets of
+this repository, except for the following, which are NOT covered by it:
+
+- src/config/resortRoads.js: a database derived from OpenStreetMap data,
+  © OpenStreetMap contributors, available under the Open Database License
+  (ODbL 1.0), https://www.openstreetmap.org/copyright. Any adapted version of
+  this database must also be offered under the ODbL.
+
+- public/terrain/*.bin and src/config/demZones.js: real relief produced using
+  Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space
+  GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all
+  rights reserved. Use is subject to the Copernicus DEM licence terms.
+
+- Bundled third-party libraries and fonts (three.js, PeerJS, the Nunito font and
+  others) remain under their own licences; see public/THIRD_PARTY_LICENSES.txt.
+
+Real ski-resort names are used descriptively; Peakside is not affiliated with
+any ski resort.

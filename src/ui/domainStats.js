@@ -1,6 +1,7 @@
 // "Domaine skiable" statistics (OpenSkiMap-like): km of pistes by difficulty, an exposure rose (km of piste facing
 // each compass direction, stacked by difficulty), altitude range, lifts by type. Shown as a tab of the station panel.
 // Compass: north = -z, east = +x (the sun crosses east -> south (+z) -> west, see src/world/scenery.js).
+import { localDec, numStr } from '../core/numfmt.js';
 import { el } from './dom.js';
 import { section, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t } from '../core/i18n.js';
@@ -60,7 +61,7 @@ export function computeDomainStats(game) {
   return { total, byDiff, rose, altMin, altMax, longest, pistes, lifts, liftCount: s.lifts.length, liftLen, thr };
 }
 
-const km = (m0) => { const m = dispLen(m0); return `${(m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',')} km`; };
+const km = (m0) => { const m = dispLen(m0); return `${localDec((m / 1000).toFixed(m >= 10000 ? 0 : 1))} km`; };
 const alt = (y) => `${Math.round(realAlt(y) / 10) * 10} m`;
 
 /** the exposure rose: 8 wedges, each stacked from the centre by difficulty (green -> black) */
@@ -150,7 +151,7 @@ export class DomainView {
     ];
     if (st.longest) rows.push([t('dom.longest'), `${st.longest.name || '—'} · ${km(st.longest.len)}`]);
     rows.push([t('dom.lifts'), t('dom.liftsVal', { n: st.liftCount, km: km(st.liftLen) })]);
-    rows.push([t('dom.capacity'), t('dom.perHour', { n: st.thr.toLocaleString('fr-FR') })]);
+    rows.push([t('dom.capacity'), t('dom.perHour', { n: numStr(st.thr) })]);
     const kvs = el('div', { class: 'kvs' }, rows.map(([k, v]) => el('div', { class: 'kv' }, [el('span', { class: 'kv-lab', text: k }), el('b', { class: 'kv-val', text: v })])));
     const lifts = el('div', { class: 'dom-lifts' }, st.lifts.map((e) => el('div', { class: 'dom-lift' }, [
       el('b', { text: `${e.count}×` }), el('span', { text: t(`lift.type.${e.type}`) }), el('em', { text: km(e.len) }),

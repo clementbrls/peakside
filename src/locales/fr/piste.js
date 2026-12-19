@@ -163,6 +163,7 @@ export default {
   'piste.width.10': 'Étroite', 'piste.width.16': 'Normale', 'piste.width.24': 'Large', 'piste.width.34': 'Boulevard',
   'piste.undoHint': 'Retire le dernier point posé (Ctrl+Z)',
   'piste.tip.autoFinish': 'Clic : terminer ici',
+  'piste.tip.autoFinish@touch': 'Touchez : terminer ici',
   'piste.invalid.station': 'Trop près d’une gare de remontée (10 m)',
   'piste.invalid.groundLift': 'Une piste ne peut pas traverser un tapis ou un téléski',
   'piste.reason.rock': 'Barre rocheuse : contournez-la ou passez par un couloir',

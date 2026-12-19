@@ -15,6 +15,7 @@
 // as `event:result`. No browser-only import: the translator is injected (`opts.t`), the module runs in Node.
 //
 // Debug (browser console): __peakside.dailyEvents.force('slalom')  (alias __peakside.events_), .list(), .state()
+import { numStr, withCurrency } from '../core/numfmt.js';
 import { EVENTS, TIME, LIFTS } from '../config/balance.js';
 import { mulberry32 } from '../core/rng.js';
 
@@ -26,7 +27,7 @@ const THIN = ' ';
 /** "12 345 €" (narrow no-break spaces), no DOM / i18n dependency */
 export function euro(n) {
   const v = Math.round(n);
-  return (v < 0 ? '−' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, THIN) + THIN + '€';
+  return withCurrency(numStr(Math.abs(v)), v < 0 ? '−' : '');
 }
 function roundMoney(x) { const r = EVENTS.ROUND || 50; return Math.max(r, Math.round(x / r) * r); }
 function sumRevenue(rev) { let s = 0; if (rev) for (const k in rev) if (k !== 'grant') s += rev[k] || 0; return s; }

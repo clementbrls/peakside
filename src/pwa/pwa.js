@@ -28,6 +28,32 @@ export function iosInstallHint() {
   return ios && 'serviceWorker' in navigator;
 }
 
+/**
+ * iPhone / iPad outside the installed app: Safari erases a site's storage (saves included) after 7 days without a
+ * visit. The game shows a one-time hint (ui/storageHint.js): install it, or export the game.
+ */
+export function iosStorageAtRisk() {
+  if (typeof navigator === 'undefined' || isStandalone()) return false;
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+let persistAsked = false;
+/**
+ * Asks the browser to keep our storage (saves + cached game) instead of evicting it under pressure. Called at the
+ * first autosave of the page (main.js) and when the installed app starts; once per page. Chromium and Safari answer
+ * silently, Firefox may ask the player.
+ */
+export function requestPersistence() {
+  if (persistAsked) return;
+  persistAsked = true;
+  const s = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!s || typeof s.persist !== 'function') return;
+  Promise.resolve(typeof s.persisted === 'function' ? s.persisted() : false)
+    .then((already) => (already ? true : s.persist()))
+    .catch(() => {});
+}
+
 export async function promptInstall() {
   if (!installEvt) return false;
   const e = installEvt;
@@ -74,7 +100,7 @@ export function initPwa() {
     watchWaiting(r);
     if (r.active) { st.offlineReady = true; emit(); }
     // installed app: ask the browser to keep our storage (saves + cached game) instead of evicting it
-    if (isStandalone()) navigator.storage?.persist?.().catch(() => {});
+    if (isStandalone()) requestPersistence();
     // long sessions: look for a new version every hour
     setInterval(() => r.update().catch(() => {}), 3600e3);
   }).catch((e) => console.warn('service worker', e));

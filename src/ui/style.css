@@ -356,12 +356,23 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .map-card.locked { filter: grayscale(.85); opacity: .6; cursor: not-allowed; }
 .map-card.locked:hover { transform: none; }
 .map-name { font-weight: 900; font-size: 20px; }
-.map-desc { flex: 1 0 auto; font-size: 15px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; min-height: 52px; }   /* the meta lines line up at the bottom of a row */
+.map-desc { flex: 1 0 auto; font-size: 15px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; min-height: 40px; }   /* the meta lines line up at the bottom of a row */
 .map-meta { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 800; color: var(--muted); }
 .map-diff { display: flex; gap: 3px; }
 .map-diff i { width: 9px; height: 9px; border-radius: 50%; background: #d4dbee; display: block; }
 .map-diff i.on { background: var(--accent); }
 .map-lock { display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 800; color: #6b7392; margin-bottom: 6px; }
+.map-card:focus-visible { outline: 3px solid rgba(108, 140, 255, .55); outline-offset: 2px; }
+/* map choice: short pitch, "More details" unfolds the full description; a badge on the beginner map */
+.map-reco { align-self: flex-start; margin-bottom: 6px; padding: 2px 9px; border-radius: 999px; background: rgba(79, 174, 123, .16); color: var(--good); font-size: 13px; font-weight: 800; }
+.map-desc-more { display: block; margin-top: 6px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.map-more { align-self: flex-start; appearance: none; border: 0; background: none; padding: 0 0 8px; margin-top: -4px; font: inherit; font-size: 14px; font-weight: 800; color: var(--accent); cursor: pointer; }
+.map-more:hover { text-decoration: underline; }
+.map-card.locked .map-more { cursor: pointer; }
+/* the start button stays on screen at the bottom of the map choice (sticky in the scrolling menu) */
+.menu-sticky { position: sticky; bottom: 0; z-index: 3; margin: 14px -28px -24px; padding: 12px 28px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .97) 40%); border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: 0 -6px 14px -10px rgba(60, 80, 140, .35); }
 .menu-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; margin-top: 18px; }
 .menu-actions .btn { font-size: 17px; padding: 12px 26px; }
 .menu-opts { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: center; margin-top: 14px; font-size: 15px; font-weight: 700; color: var(--muted); }
@@ -589,6 +600,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .pm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pm-small, .pm-quit { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14.5px; padding: 8px 10px; color: var(--muted); }
 .pm-small:hover, .pm-quit:hover { color: var(--text); }
+.pm-bug { grid-column: 1 / -1; text-decoration: none; font-size: 13.5px; padding: 5px 10px; }   /* "Report a bug": a link, on its own line */
 .pm-sep { height: 1px; background: rgba(120, 135, 180, .2); margin: 2px 8px; }
 .pm-quit:hover { color: var(--bad); }
 /* save / load windows: the file action at the bottom left */
@@ -604,6 +616,8 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .credits p { margin: 0 0 10px; font-weight: 600; line-height: 1.5; }
 .credits p.credits-small { font-size: 12px; line-height: 1.4; }
 .credits p.credits-version { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.credits-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.credits-link { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
 .menu-version { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 2; font-size: 12px; font-weight: 700; color: var(--muted); opacity: .75; pointer-events: none; font-variant-numeric: tabular-nums; }
 .menu-root:not(:has(.menu-home)) .menu-version { display: none; }   /* title screen only (not over the long map list) */
 .menu-seed .site-select { width: auto; min-width: 150px; }
@@ -677,6 +691,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   .map-grid { grid-template-columns: 1fr; }
   .map-desc { min-height: 0; }
   .menu-card { padding: 18px 14px; }
+  .menu-sticky { margin: 12px -14px -18px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
   .panel { border-radius: 14px; }
   .modal { width: calc(94vw / var(--ui-zoom, 1)); }
 }
@@ -1225,7 +1240,7 @@ html { -webkit-tap-highlight-color: transparent; }
     display: flex; flex-direction: column; gap: 10px; position: fixed; z-index: 37;
     left: calc(6px + env(safe-area-inset-left)); right: calc(6px + env(safe-area-inset-right)); bottom: calc(68px + env(safe-area-inset-bottom));
     max-height: calc(100% - var(--hud-h, 44px) - 84px - env(safe-area-inset-bottom)); overflow-y: auto;
-    padding: 10px 10px 12px; border-radius: 20px; background: rgba(255, 255, 255, .97);
+    padding: 10px 10px 12px; border-radius: 20px; background: var(--bg-solid); /* opaque: no card text showing through */
     border: 1px solid var(--border); box-shadow: var(--shadow); animation: tbDrawerIn .16s ease-out;
   }
   .tb-sec { display: flex; flex-direction: column; gap: 5px; }
@@ -1252,6 +1267,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .tb-menu { padding: 8px 8px 6px; gap: 2px; }
   .tb-card { width: 144px; }
   .tb-menu { position: fixed; left: calc(6px + env(safe-area-inset-left)) !important; right: calc(6px + env(safe-area-inset-right)); bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; max-width: none; }
+  /* sheets and drawers over the game are opaque on phones (the cards under them showed through the glass) */
+  .tb-menu, .info-panel, .dock { background: var(--bg-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
   /* objective card (left) and the skier feed (right) under the HUD (top / edges: HUD layout tokens); toasts under them */
   .game-ui:has(.th-feed:not(.th-collapsed)) .left-stack { display: none; } /* phones: the open feed and the cards never share the screen */

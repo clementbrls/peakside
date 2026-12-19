@@ -71,7 +71,8 @@ export class Clock {
     const t = this.time;
     if (t.phase === 'night') return 0;
     if (t.phase === 'offseason') return 1;
-    const h = t.minutes / 60;
+    // the time of day the scenery shows (the first morning of a game looks like ~10:00: world/scenery.js lookMinutes)
+    const h = (this.game.scenery?.lookMinutes ?? t.minutes) / 60;
     const sm = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
     // 07:30 sunrise (0.15) -> 09:00 full; fades from 15:30 to 18:00
     return 0.15 + 0.85 * sm(7.5, 9, h) - 0.9 * sm(15.5, 18, h);

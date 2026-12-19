@@ -44,6 +44,7 @@ export default {
   'net.feed.spend': '{name} a dépensé {amount}',
   'net.ping': '{name} : regarde ici !',
   'net.chip.title': '{n} joueur(s) — cliquer pour le code et la liste',
+  'net.chip.title@touch': '{n} joueur(s) — touchez pour le code et la liste',
   'net.panel.title': 'Multijoueur',
   'net.panel.soloHint': 'Ouvre cette partie à tes amis : ils la rejoignent avec un code et gèrent la station avec toi.',
   'net.panel.open': 'Ouvrir la partie',
@@ -55,6 +56,8 @@ export default {
   'net.panel.host': 'hôte',
   'net.panel.you': 'toi',
   'net.panel.tipsHost': 'Tu règles la vitesse du temps et tu passes aux semaines suivantes pour tout le monde. Alt + clic : ping sur la carte.',
+  'net.panel.tipsHost@touch': 'Tu règles la vitesse du temps et tu passes aux semaines suivantes pour tout le monde.',
   'net.panel.tipsGuest': 'L’hôte règle la vitesse du temps. Alt + clic : ping sur la carte. Ctrl+Z annule tes propres actions.',
+  'net.panel.tipsGuest@touch': 'L’hôte règle la vitesse du temps. Le bouton Défaire annule tes propres actions.',
   'net.panel.leave': 'Quitter la salle',
 };

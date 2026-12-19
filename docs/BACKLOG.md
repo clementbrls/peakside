@@ -1,19 +1,42 @@
-# Peakside — polish backlog (after first playtest + genre research)
+# Peakside — backlog
 
-Lessons from public player feedback on similar ski-resort builders: piste tracing feel is the #1 delight; the #1 frustration is not being able to edit/move/upgrade lifts and runs; lift placement by trial and error; shallow late game; lag with many lifts; no autosave; stuck skiers; tiny UI text; building-placement rules too strict.
+Updated for V1 (1.0.0). The first backlog (after the first playtest and a look at player feedback on similar
+ski-resort builders) is done; what is left is the 1.1 list below. Design notes: `docs/FUN.md`, `docs/REVIEW.md`.
 
-## Must have (next pass)
-1. **Lift upgrade in place**: info panel "Améliorer" → pick a higher lift type, same stations, pay the difference (new cost − 50% of old cost), connections preserved, queue kept.
-2. **Lift station move**: lift tool edit mode (like piste edit) — click a station handle, click new spot, live preview, pay only extra cost.
-3. **Undo** (Ctrl+Z + button in tool options bar): undo the last construction within 30 s real time, full refund.
-4. **Queue visibility**: small floating label above each lift bottom station with queue length, colored green/orange/red by estimated wait; toast + complaint when a lift is overloaded; optional "Files d'attente" overlay toggle in the toolbar.
-5. **Stuck/lost skiers**: a visible "?" bubble over lost skiers, auto-recovery (walk to nearest node), and a station-panel line "X skieurs perdus aujourd'hui — vérifiez les liaisons".
-6. **Pistes may cross under cable lifts** (only ground lifts/stations block). Buildings may sit right next to pistes and at lift tops (only overlap is forbidden).
-7. **Readable UI**: base font ≥ 15 px, HUD numbers larger, tooltips ≥ 14 px.
-8. **Camera**: start angled (pitch ~0.6) framing the village + lower mountain; smooth zoom-to-cursor.
-9. **Visual polish**: snow facets visible at midday (stronger directional light contrast / slight vertex color variation per face), thinner piste borders, softer pastel dawn/dusk.
-10. **Problem heatmap / hints**: station panel "Conseils" list generated from today's complaints (e.g. "Les débutants manquent de pistes vertes près du village", "Le Téléski du Col sature : ajoutez une remontée ou améliorez-la").
+## Done for V1 (was "must have")
+- **Lift upgrade in place** (info panel: pick a higher lift type, same stations, pay the difference, queue kept).
+- **Lift station move** (lift tool edit mode, live preview, extra cost only) and piste editing (move / remove points).
+- **Undo** (Ctrl+Z and the "Undo" button, full refund; multiplayer: each player undoes their own actions).
+- **Queue visibility**: queue labels at the lift bottoms (people · wait), "Queues" view, complaints and toasts when a
+  lift is overloaded.
+- **Stuck / lost skiers**: skiers with no piste left walk back, "lost skiers" line in the station panel, unconnected
+  pistes / lifts flagged on the map, problem icons (long queues, closed pistes, injured skiers, full buildings).
+- **Looser build rules**: cable lifts only block at their stations (ground lifts along their line), buildings may sit
+  next to pistes.
+- **Readable UI** (larger text, GUI scale setting) and a **phone layout** (bottom sheets, "More" sheet, cards that
+  fold to pills while a build tool is in use, "Tap" wording on touch screens).
+- **Camera**: starts angled over the village and the lower mountain, zoom to the cursor, Google-Earth style keys.
+- **Visual polish**: faceted snow, pastel dawn / dusk, night lights; the first morning of a game is shown in
+  late-morning light (the opening screen was a dull dawn).
+- **Hints**: "Show me" objectives as a tutorial, "Why N visitors?", mood view, insight toasts, the news journal.
+- **Autosave**, save slots, file export / import, offline play (PWA), battery saver, co-op multiplayer (beta).
+- **Performance**: fixed pool of simulated skiers (the quality only sets how many are drawn), `tools/perfprobe.js`,
+  `tools/quality-check.js`.
+
+## Next (1.1 ideas)
+1. **Map size per resort**: the real-terrain maps all use the same 9.6 km square; size it to each resort (small
+   family resorts vs. big linked domains), with the land prices and the start money to match.
+2. **Deferred features**: what was left out of V1 on purpose, e.g. a star bonus (prime) when a star is won, season
+   projects with a reward (see `docs/REVIEW.md`).
+3. **Next-star card**: always show what the next star needs (and how far the resort is), not only in the Objectives
+   tab.
+4. **Mood breakdown**: why skiers are happy or not, by cause (queues, crowding, snow, food, prices…), with the
+   places to fix.
+5. **Visible investors**: the lodgings investors build appear on the map with their guests and what they bring,
+   offers easier to compare.
+6. **Highlights ("moments forts")**: replay-like moments of the week (first full lift, record day, a rescue, a
+   celebrity), in the weekly report and the journal.
 
 ## Nice to have
-- Performance test with 50 lifts / 80 pistes / 1200 skiers on the largest map.
-- Mobile: tool option bars & tooltips readable on touch.
+- Performance test with 50 lifts / 80 pistes / 1200 skiers on the largest map, on a mid-range phone.
+- A TURN relay (or a fallback) for multiplayer on networks where peer-to-peer fails.
