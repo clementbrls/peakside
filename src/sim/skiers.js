@@ -524,7 +524,7 @@ export class SkierSystem {
       if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); }
       for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
     } else if (simDt > 0) this.simClock += simDt;
-    this._updateMeshes();
+    if (!this.game.headless) this._updateMeshes();
   }
 
   // ------------------------------------------------------------------ agent step
