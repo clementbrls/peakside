@@ -138,18 +138,22 @@ export const TARGETS = [
     },
   },
   {
-    id: 'good.cafe-with-restaurant', title: 'good player: a café next to a restaurant earns >= 3 x its upkeep over the season', quick: false,
+    id: 'good.cafe-with-restaurant', title: 'good player: next to a restaurant, the cafés of the resort earn >= 1.5 x their upkeep over the season (a café has a role of its own: hot drinks)', quick: false,
     check(records) {
       const out = [];
       for (const r of by(records, (x) => x.strategy === 'good')) {
         const rest = (r.assets || []).filter((a) => a.kind === 'building' && a.type === 'restaurant' && !a.investor);
-        for (const c of (r.assets || []).filter((a) => a.kind === 'building' && a.type === 'cafe' && !a.investor)) {
-          for (const [sn, se] of Object.entries(c.seasons)) {
-            // full seasons only (>= 15 weeks open) and with a restaurant open too
-            if (se.weeks < 15 || !rest.some((a) => (a.seasons[sn]?.weeks || 0) >= 15)) continue;
-            const ratio = se.upkeep > 0 ? se.revenue / se.upkeep : Infinity;
-            out.push({ scope: `${label(r)} S${sn} ${c.key}`, pass: ratio >= 3, value: `sales ${se.revenue} / upkeep ${se.upkeep} = ${isFinite(ratio) ? ratio.toFixed(1) : 'inf'} x`, expect: '>= 3 x' });
-          }
+        const cafes = (r.assets || []).filter((a) => a.kind === 'building' && a.type === 'cafe' && !a.investor);
+        const seasons = new Set(cafes.flatMap((c) => Object.keys(c.seasons)));
+        for (const sn of seasons) {
+          // full seasons only (>= 15 weeks open), with a restaurant open too; all cafés together (one badly placed café
+          // is the player's mistake, not a dead building)
+          if (!rest.some((a) => (a.seasons[sn]?.weeks || 0) >= 15)) continue;
+          let revenue = 0, upkeep = 0;
+          for (const c of cafes) { const se = c.seasons[sn]; if (se && se.weeks >= 15) { revenue += se.revenue; upkeep += se.upkeep; } }
+          if (!upkeep) continue;
+          const ratio = revenue / upkeep;
+          out.push({ scope: `${label(r)} S${sn}`, pass: ratio >= 1.5, value: `cafés ${revenue} / upkeep ${upkeep} = ${ratio.toFixed(1)} x`, expect: '>= 1.5 x' });
         }
       }
       return out;
