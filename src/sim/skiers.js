@@ -345,7 +345,7 @@ export class SkierSystem {
       if (hb && hb.upgrades) a.mood += upgradeSum(hb, 'mood');
     }
     a.hunger = SKIER.HUNGER_START[0] + rng() * (SKIER.HUNGER_START[1] - SKIER.HUNGER_START[0]);
-    a.cold = 0.02 + rng() * 0.15;
+    a.cold = SKIER.COLD_START[0] + rng() * (SKIER.COLD_START[1] - SKIER.COLD_START[0]);
     a.fatigue = 0;
     const sigma = SKIER.BUDGET_SPREAD;
     a.budget = SKIER.BUDGET_MEAN * (1 + 0.1 * (g.state.stars || 0)) * Math.exp(sigma * rng.gaussian(0, 1) - sigma * sigma / 2);
@@ -1067,7 +1067,7 @@ export class SkierSystem {
           a.budget -= price; g.economy.earn(price * a.w, 'food'); g.buildings.recordSale(a.bid, price * a.w);
           this.stats.meals++;
           if (b.type === 'cafe') { a.cold = 0; a.hunger = Math.max(0, a.hunger - 0.35); }
-          else { a.hunger = 0; a.cold = 0; }
+          else { a.hunger = 0; a.cold = Math.max(0, a.cold - 0.3); }
           a.mood += def.mood + M.foodPriceFactor * (fm - 1) + this._upgradeMood(b);
           if (def.mood >= 5 || g.rng() < 0.4) { this._think(a, b.type === 'cafe' ? 'goodCafe' : 'goodFood', true); }
           if (def.mood >= 5 && g.rng() < 0.5) this._note(a, 'compliments', 'goodFood');
@@ -1199,7 +1199,7 @@ export class SkierSystem {
         const food = gr.routeTo('food'), cafe = gr.routeTo('cafe');
         const df = food.dist[a.node], dc = cafe.dist[a.node];
         if (dc < INF_HALF || df < INF_HALF) {
-          this._startGoal(a, dc <= df ? G_CAFE : G_FOOD);
+          this._startGoal(a, dc < INF_HALF ? G_CAFE : G_FOOD);
           return;
         }
         if (!a.chilled && a.cold >= 0.9) {
