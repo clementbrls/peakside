@@ -156,7 +156,7 @@ export const MAPS = [
     startMoney: 230000,
     market: 550,
     refLen: 2600,
-    rewardScale: 1.6,
+    rewardScale: 1.5,
     missionVisitors: [160, 480],
     stars: [
       { rep: 35, km: 1.7, visitors: 110 },
@@ -196,11 +196,11 @@ export const MAPS = [
     startMoney: 420000,
     market: 1300,
     refLen: 4400,
-    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
-    rewardScale: 2.8,
+    pace: 1.4,                     // big map: travel and lifts boarding x1.4 against Le Petit Bois (balance.js "Map pace")
+    rewardScale: 2.2,
     missionVisitors: [280, 900],
     stars: [
-      { rep: 35, km: 3, visitors: 200 },
+      { rep: 35, km: 2, visitors: 150 },
       { rep: 48, km: 8.3, visitors: 650 },
       { rep: 62, km: 17, visitors: 1350 },
       { rep: 74, km: 28, visitors: 2100 },
@@ -240,10 +240,10 @@ export const MAPS = [
     market: 1500,
     refLen: 4600,
     pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
-    rewardScale: 2.8,
+    rewardScale: 2.2,
     missionVisitors: [330, 1050],
     stars: [
-      { rep: 35, km: 3.5, visitors: 220 },
+      { rep: 35, km: 2.2, visitors: 160 },
       { rep: 48, km: 9.4, visitors: 750 },
       { rep: 62, km: 19, visitors: 1500 },
       { rep: 74, km: 32, visitors: 2400 },
@@ -300,8 +300,8 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
-    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
-    rewardScale: 1.8,
+    pace: 1.4,                     // big map: travel and lifts boarding x1.4 against Le Petit Bois (balance.js "Map pace")
+    rewardScale: 1.6,
     missionVisitors: [120, 600],
     stars: [
       { rep: 35, km: 1.2, visitors: 90 },
@@ -339,8 +339,8 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
-    pace: 1.6,                     // big map: travel and lifts boarding x1.6 against Le Petit Bois (balance.js "Map pace")
-    rewardScale: 1.8,
+    pace: 1.4,                     // big map: travel and lifts boarding x1.4 against Le Petit Bois (balance.js "Map pace")
+    rewardScale: 1.6,
     missionVisitors: [120, 600],
     stars: [
       { rep: 35, km: 1.2, visitors: 90 },
