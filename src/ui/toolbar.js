@@ -20,7 +20,7 @@ let _maxH = 0; // terrain top of the current game (summit restaurant: minimum al
 
 const perH = (L) => Math.round((L.seats / L.interval) * TRAVEL.PACE * 3600); // x the map's pace (balance.js)
 const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
-const perDay = (n) => `${fmtMoneyShort(n)}${t('building.tip.perDay')}`;
+const perDay = (n) => `${fmtMoneyShort(n)}${t('ui.card.perWeek')}`;   // short: the cards are narrow ("Entretien" was cut)
 /** card model builders: rows = compact stats on the card, more = extra stats shown in the hover detail */
 const liftItem = (id, fleet = 1) => {
   const L = LIFTS[id];

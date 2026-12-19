@@ -119,6 +119,7 @@ export default {
   'ui.report.missionsDone': 'Missions accomplies : {n}',
   // toolbar asset drawer (item cards)
   'ui.card.flow': 'Débit', 'ui.card.maxLen': 'Longueur max', 'ui.card.maxRise': 'Dénivelé max', 'ui.card.comfort': 'Confort',
+  'ui.card.perWeek': '/sem.',
   'ui.card.upkeep': 'Entretien', 'ui.card.perMeter': 'Au mètre', 'ui.card.wind': 'Fermée par grand vent',
   'ui.card.upkeepAt': 'Entretien ({len} m)',
   'ui.card.spaces': 'Places', 'ui.card.arrivals': 'Arrivées', 'ui.card.arrivalsVal': '{pct} % d’un village', 'ui.card.road': 'Route', 'ui.card.roadVal': 'à moins de {m} m',
