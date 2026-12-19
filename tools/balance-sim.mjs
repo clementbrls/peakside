@@ -97,7 +97,7 @@ const paceOf = (map) => (map.pace > 0 ? map.pace : 1);
 // line (the mood of that wait, -ABANDON_MOOD, and no ride). The old model charged the whole theoretical wait (up to
 // 400 s per ride): a saturated big map read mood 30 where the real game measures 60-67 (tools/autoplay.js, Les Trois
 // Hameaux, about 1 abandon per skier and a mean wait of 28 s-sim).
-const PATIENCE = +(process.env.PAT || B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT), ABANDON_MOOD = 3;
+const PATIENCE = B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT, ABANDON_MOOD = 3;
 const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.CLEAR_COST_PER_M2 * WIDTH * len * 0.5 * map.treeDensity; // forest share of the piste
 const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.CLEAR_COST_PER_M2 * 16 * len * map.treeDensity * 2 / 3; // 16 m corridor
 
@@ -404,11 +404,33 @@ function buyPhase(S, plan) {
     else if (it.k === 'land') S.land = (S.land || 0) + it.n;
     else S.snowLen += it.len;
   }
-  if (!S.starter && S.rhoAvg > 0.9 && S.day > 3) { if (extraLift(S)) S.rhoAvg = 0.7; }
+  if (!S.starter && S.rhoAvg > 0.9 && S.day > 3) { if (extraLift(S) || upgradeLift(S)) S.rhoAvg = 0.7; }
 }
 
 // Reactive purchase: when lifts are saturated, a sensible player adds capacity (best affordable type).
-const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 18, km: 26 }, troishameaux: { lifts: 18, km: 27 }, procedural: { lifts: 16, km: 24 } }; // what the terrain can host
+const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 26, km: 42 }, troishameaux: { lifts: 26, km: 47 }, procedural: { lifts: 22, km: 28 } }; // what the terrain can host (big maps: past the km of their 5th star; the old 26-27 km stopped under the 4th)
+// No room for one more lift (or not the cash): the player upgrades in place the smallest real lift to the best unlocked
+// type (src/entities/lifts.js upgrade(): the new lift's price minus half of what the old one cost). The pistes stay.
+function upgradeLift(S) {
+  const map = S.map, order = B.LIFT_ORDER;
+  let best = null;
+  for (const l of S.lifts) {
+    if (l.type === 'carpet') continue;
+    if (!best || liftRides(l.type) < liftRides(best.type)) best = l;
+  }
+  if (!best) return false;
+  for (let i = order.length - 1; i > order.indexOf(best.type); i--) {
+    const type = order[i], def = B.LIFTS[type];
+    if (def.stars > S.stars || best.len > def.maxLen || best.len < def.minLen) continue;
+    const cost = Math.max(0, liftCost(map, type, best.len) - 0.5 * liftCost(map, best.type, best.len));
+    const reserve = Math.max(0.2 * S.money, 7 * dailyFixed(S));
+    if (S.money - cost < reserve) continue;
+    S.money -= cost; S.buildSpend = (S.buildSpend || 0) + cost; S.built.push(`^${best.type}>${type}`);
+    best.type = type;
+    return true;
+  }
+  return false;
+}
 function extraLift(S) {
   const map = S.map;
   if (S.lifts.length >= CAPS[map.id].lifts || connected(S).reduce((a, b) => a + b, 0) / 1000 >= CAPS[map.id].km) return false;
@@ -924,6 +946,23 @@ function targetsCheck(allRuns) {
     console.log(`${ok(vis >= 600 && vis <= 900)} Val Meleze S3-4 visitors/week ~750: ${vis.toFixed(0)}`);
     console.log(`${ok(rev >= 40e3 && rev <= 62e3)} Val Meleze S3-4 revenue/week ~50k: ${fmt(rev)}`);
     console.log(`${ok(cost >= 10.5e3 && cost <= 19.5e3)} Val Meleze S3-4 costs/week ~15k: ${fmt(cost)}`);
+  }
+  // big maps (Dec. 2026, map pace): the scripted player climbs the stars at the pace of Val Meleze (which has ★2 in
+  // season 1-2 and ★3 by season 4) and keeps something to buy: no season without an investment up to season 5.
+  // Before: Les Trois Hameaux ★1.0 for 6 seasons and nothing bought from season 4 on, 5.9 M in the bank.
+  for (const id of ['aiguille', 'troishameaux']) {
+    const rs = allRuns[id];
+    if (!rs || SEASONS < 5) continue;
+    const share = (si, n) => rs.filter((r) => r.seasons[si].stars >= n).length / rs.length;
+    console.log(`${ok(share(1, 2) >= 0.75)} ${id}: ★2 reached by end of season 2 in ${(share(1, 2) * 100).toFixed(0)}% of runs`);
+    console.log(`${ok(share(3, 3) >= 0.75)} ${id}: ★3 reached by end of season 4 in ${(share(3, 3) * 100).toFixed(0)}% of runs`);
+    const dead = Math.max(...[0, 1, 2, 3, 4].map((si) => rs.filter((r) => !(r.seasons[si].invest > 0)).length / rs.length));
+    console.log(`${ok(dead <= 0.2)} ${id}: something bought every season up to season 5 (worst season: ${(dead * 100).toFixed(0)}% of runs bought nothing)`);
+    const vm = allRuns.valmeleze;
+    if (vm) {
+      const m3 = avg(rs.map((r) => r.seasons[2].stars)), v3 = avg(vm.map((r) => r.seasons[2].stars));
+      console.log(`${ok(m3 <= v3 + 0.5)} ${id}: not faster than Val Meleze (★ after season 3: ${m3.toFixed(1)} vs ${v3.toFixed(1)})`);
+    }
   }
   for (const id in allRuns) {
     const rs = allRuns[id];

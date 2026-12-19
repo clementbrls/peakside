@@ -195,6 +195,7 @@ export const MAPS = [
     startMoney: 420000,
     market: 1300,
     refLen: 4400,
+    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
     rewardScale: 2.8,
     missionVisitors: [280, 900],
     stars: [
@@ -237,6 +238,7 @@ export const MAPS = [
     startMoney: 480000,
     market: 1500,
     refLen: 4600,
+    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
     rewardScale: 2.8,
     missionVisitors: [330, 1050],
     stars: [
@@ -297,6 +299,7 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
+    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
     rewardScale: 1.8,
     missionVisitors: [120, 600],
     stars: [
@@ -335,6 +338,7 @@ export const MAPS = [
     startMoney: 170000,
     market: 1100,
     refLen: 3800,
+    pace: 2,                       // big map: travel x2 and lifts boarding x2 (balance.js "Map pace")
     rewardScale: 1.8,
     missionVisitors: [120, 600],
     stars: [

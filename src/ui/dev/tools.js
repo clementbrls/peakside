@@ -52,7 +52,7 @@ export class DevTools {
   }
 
   get s() { return this.game.state; }
-  /** travel time scale (balance.js TRAVEL, via game.setTravelScale; runtime only, kept across new games until reload) */
+  /** travel time scale (balance.js TRAVEL, via game.setTravelScale; runtime only: every new or loaded game resets it to the map's pace, balance.js setMapPace) */
   get liftSpeedMult() { return this.game.travelScale().lift; }
   get skiMult() { return this.game.travelScale().ski; }
   get walkMult() { return this.game.travelScale().walk; }
