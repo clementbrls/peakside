@@ -162,7 +162,7 @@ export class StationPanel {
     // ski patrol (hidden until it is unlocked); the helicopter is in Finances (weekly costs)
     this.patrolSec.hidden = g.skiers?.patrolUnlocked?.() === false;
     const ps = td.patrol || {}, sum = g.patrol?.summary?.();
-    this.kPatrol.set(sum ? t('patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
+    this.kPatrol.set(sum ? t(sum.posts === 1 ? 'patrol.station.patrollersVal1' : 'patrol.station.patrollersVal', { n: sum.patrollers, busy: sum.busy, posts: sum.posts }) : '—');
     this.kInj.set(t('patrol.station.injuriesVal', { n: fmtNumber(ps.injuries || 0), now: sum ? sum.injured : 0 }));
     this.kResp.set(ps.rescued > 0 ? fmtWait(ps.respSum / ps.rescued) : '—');
     this.kLimped.set(fmtNumber(ps.limped || 0));

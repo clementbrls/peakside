@@ -86,6 +86,12 @@ export default {
   'ui.pwa.iosText': 'Dans Safari, touche le bouton Partager puis « Sur l’écran d’accueil ». Peakside s’ouvrira en plein écran, comme une appli, et marchera sans connexion.',
   'ui.loading': 'Chargement…',
   'ui.terrainError': 'Impossible de charger le relief de cette carte',
+  // short line under each Vues menu row (the .tip stays the tooltip)
+  'ui.overlay.slope.sub': 'Vert, bleu, rouge, noir',
+  'ui.overlay.snow.sub': 'Épaisseur de neige',
+  'ui.overlay.alt.sub': 'Courbes de niveau, altitude',
+  'ui.overlay.patrol.sub': 'Temps d’arrivée des secours',
+  'ui.overlay.mood.sub': 'Les skieurs selon leur humeur',
   'ui.overlay.slope.tip': 'Afficher la pente du terrain (vert, bleu, rouge, noir) : utile pour tracer des pistes',
   'ui.overlay.snow.tip': 'Afficher l’épaisseur de neige sur la montagne : rouge = trop peu, bleu = excellent',
   'ui.legend.snow.title': 'Épaisseur de neige',

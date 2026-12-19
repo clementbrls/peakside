@@ -353,13 +353,16 @@ export class Toolbar {
       // phones: six equal columns, "Sélection" is shortened
       b.querySelector('.tb-label').textContent = compact && hasKey(`ui.tool.${def.id}.short`) ? t(`ui.tool.${def.id}.short`) : label;
     });
-    const row = (b, name, tip) => {
+    const row = (b, name, tip, sub) => {
       b.querySelector('.tb-label').textContent = name;
-      b.querySelector('.tb-ov-sub').textContent = tip ? firstClause(tip) : '';
+      b.querySelector('.tb-ov-sub').textContent = sub || (tip ? firstClause(tip) : '');
       b.title = tip || name;
     };
     row(this.buttons['ov:none'], t('ui.overlay.none'), '');
-    for (const def of OVERLAYS) row(this.buttons[`ov:${def.id}`], t(`ui.overlay.${def.id}`), t(`ui.overlay.${def.id}.tip`));
+    for (const def of OVERLAYS) {
+      const k = `ui.overlay.${def.id}`;
+      row(this.buttons[`ov:${def.id}`], t(k), t(`${k}.tip`), hasKey(`${k}.sub`) ? t(`${k}.sub`) : '');
+    }
     row(this.buttons.queues, t('ui.overlay.queues'), t('lift.queues.hint'));
     this._numberRows();
     this._syncViewsBtn();

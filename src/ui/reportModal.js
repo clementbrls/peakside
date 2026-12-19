@@ -13,6 +13,9 @@ import { pisteMapButton } from './pisteMapModal.js';
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
 const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', marketing: '#b8a6f0', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
 
+/** mood colour; no skier this week (mood 0): neutral, not "bad" */
+const moodCol = (mood) => (mood ? moodColor(mood) : 'var(--muted)');
+
 export class ReportModal {
   constructor(game, parent) {
     this.game = game;
@@ -78,7 +81,7 @@ export class ReportModal {
       el('div', { class: 'nc-net', text: fmtMoney(net, { sign: true }) }),
       el('div', { class: 'nc-stats' }, [
         el('span', { class: 'nc-st' }, [el('span', { html: icon('users', 18) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('fx.night.visitors') })]),
-        el('span', { class: 'nc-st', style: { color: moodColor(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
+        el('span', { class: 'nc-st', style: { color: moodCol(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
       ]),
       ...this._cardFeedback(r, () => card),
       ...this._cardSummary(r),
@@ -246,7 +249,7 @@ export class ReportModal {
       const mood = r.mood || 0;
       const stats = el('div', { class: 'rp-stats' }, [
         el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', html: icon('users', 26) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('panel.report.visitors') })]),
-        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodColor(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodColor(mood) } }), el('small', { text: t('panel.report.mood') })]),
+        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodCol(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodCol(mood) } }), el('small', { text: t('panel.report.mood') })]),
       ]);
       // ---- lift waits: average wait (vs yesterday) and missed returns; the data comes from the day-history entry
       // (optional `wait` in s-sim, `queueShare` 0..1) or the report itself; nothing is shown when it is missing
@@ -408,7 +411,7 @@ export class ReportModal {
       const chips = el('div', { class: 'chips' }, [
         chip(icon('users', 20), fmtNumber(visitors), t('panel.season.visitors')),
         chip(icon('station', 20), best ? `${fmtNumber(best.visitors)}` : '—', best ? t('panel.season.bestDay', { day: best.day }) : t('panel.season.bestDay', { day: '-' })),
-        chip(faceSvg(mood, 22), mood ? `${Math.round(mood)}%` : '—', t('panel.report.mood'), moodColor(mood)),
+        chip(faceSvg(mood, 22), mood ? `${Math.round(mood)}%` : '—', t('panel.report.mood'), moodCol(mood)),
         chip(icon('money', 20), fmtMoney(s.money), t('panel.season.cash')),
       ]);
       const chartBox = el('div', { class: 'sec' }, [el('div', { class: 'sec-title', text: t('panel.season.chart') })]);

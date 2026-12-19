@@ -84,6 +84,12 @@ export default {
   'ui.pwa.iosText': 'In Safari, tap the Share button, then "Add to Home Screen". Peakside then opens full screen, like an app, and works without a connection.',
   'ui.loading': 'Loading…',
   'ui.terrainError': 'Could not load the terrain of this map',
+  // short line under each Vues menu row (the .tip stays the tooltip)
+  'ui.overlay.slope.sub': 'Green, blue, red, black',
+  'ui.overlay.snow.sub': 'Snow depth on the mountain',
+  'ui.overlay.alt.sub': 'Contour lines, altitude',
+  'ui.overlay.patrol.sub': 'Ski patrol response time',
+  'ui.overlay.mood.sub': 'Skiers coloured by mood',
   'ui.overlay.slope.tip': 'Show the terrain slope (green, blue, red, black): handy for laying out pistes',
   'ui.overlay.snow.tip': 'Show snow depth over the mountain: red = too little, blue = excellent',
   'ui.legend.snow.title': 'Snow depth',
