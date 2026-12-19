@@ -11,7 +11,7 @@ import { adviceText } from '../sim/advice.js';
 import { pisteMapButton } from './pisteMapModal.js';
 
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
-const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
+const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', marketing: '#b8a6f0', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
 
 export class ReportModal {
   constructor(game, parent) {
@@ -125,6 +125,7 @@ export class ReportModal {
     const out = [];
     const e = (r.events || [])[0];
     if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(' : ') })]));
+    for (const x of marketingLines(r)) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: x })]));
     const n = (r.missionsDone || []).length;
     if (n) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: t('ui.report.missionsDone', { n }) })]));
     return out;
@@ -292,6 +293,9 @@ export class ReportModal {
       ]);
       const nodes = [hero, stats];
       if (waitBox) nodes.push(waitBox);
+      // marketing: visitors the campaigns brought this week, campaigns that ended (src/sim/marketing.js)
+      const mkLines = marketingLines(r);
+      if (mkLines.length) nodes.push(el('div', { class: 'rp-wait rp-mkt' }, mkLines.map((x) => el('div', { text: x }))));
       nodes.push(fixBox);
       if (positive && fixes.length) nodes.push(el('div', { class: 'advice-item good rp-pos' }, [el('span', { class: 'ad-ico', text: '\u2713' }), el('span', { text: positive })]));
       if (done.length) {
@@ -482,6 +486,16 @@ function splitMoney(rev, exp) {
   for (const k in exp || {}) { if (CAPITAL_EXP.includes(k)) { if (Math.abs(exp[k]) >= 1) cap.push({ key: `econ.exp.${k}`, v: -exp[k] }); } else opExp[k] = exp[k]; }
   return { opRev, opExp, cap };
 }
+/** night report lines of the marketing campaigns: this week's extra visitors, then each campaign that ended */
+function marketingLines(r) {
+  const m = r && r.marketing;
+  if (!m) return [];
+  const out = [];
+  if (m.extra > 0) out.push(t('mkt.report.week', { n: fmtNumber(Math.round(m.extra)), base: fmtNumber(Math.round(m.baseline)) }));
+  for (const d of m.done || []) out.push(t('mkt.report.done', { name: t(`mkt.kind.${d.kind}`), n: fmtNumber(d.extra), rev: fmtMoney(d.revenue), cost: fmtMoney(d.cost) }));
+  return out;
+}
+
 function operatingLedgers(rev, exp) {
   const { opRev, opExp, cap } = splitMoney(rev, exp);
   const maxV = Math.max(1, ...Object.values(opRev), ...Object.values(opExp).map(Math.abs));

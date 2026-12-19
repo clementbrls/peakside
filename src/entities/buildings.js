@@ -2,7 +2,7 @@
 // services summary for demand, per-day stats. Contract: docs/ARCHITECTURE.md "Buildings".
 // Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` is the data edit API.
 import * as THREE from 'three';
-import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL, TIME } from '../config/balance.js';
+import { BUILDINGS, BUILDING_MAX_HEIGHT_DELTA, LIFTS, PATROL, TIME, BUILDING_UPGRADES, buildingUpgrades, buildingCapacity, upgradeSum } from '../config/balance.js';
 import { realAlt } from '../world/altitude.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
@@ -163,7 +163,7 @@ export class BuildingSystem {
     if (!r) return null;
     return {
       visitsToday: r.visitsToday, revenueToday: r.revenueToday, occupancy: r.occupancy,
-      capacity: r.def.capacity || 0, beds: r.def.beds || 0, connected: this._connected(id), open: r.b.open !== false,
+      capacity: buildingCapacity(r.b), beds: r.def.beds || 0, connected: this._connected(id), open: r.b.open !== false,
     };
   }
 
@@ -188,7 +188,7 @@ export class BuildingSystem {
   tryEnter(id) {
     const r = this._recs.get(id);
     if (!r || r.b.open === false) return false;
-    const cap = r.def.capacity;
+    const cap = buildingCapacity(r.b);   // + upgrades (terrace, instructors...)
     if (cap && r.occupancy >= cap) return false;
     r.occupancy++;
     r.visitsToday++;
@@ -420,11 +420,52 @@ export class BuildingSystem {
     return true;
   }
 
-  /** demolish: refunds 50 % of the price, the terrain stays flat. The home cannot be removed. (opts.refund:false = undo) */
+  // ------------------------------------------------------------------ upgrades (BUILDING_UPGRADES, saved in b.upgrades)
+  /**
+   * Upgrades of a building for the info panel.
+   * @returns {{id:string, cost:number, owned:boolean, affordable:boolean, def:object}[]}
+   */
+  upgradeOptions(id) {
+    const b = this.get(id);
+    const defs = b && b.owner !== 'investor' ? BUILDING_UPGRADES[b.type] : null;
+    if (!defs) return [];
+    const have = buildingUpgrades(b), eco = this.game.economy;
+    return Object.keys(defs).map((k) => ({ id: k, def: defs[k], cost: defs[k].cost, owned: have.includes(k), affordable: !eco || eco.canAfford(defs[k].cost) }));
+  }
+
+  /**
+   * Buys an upgrade of a building (category 'build'; refunded by undo, half of it by demolition).
+   * @param {number} id building id @param {string} upId key of BUILDING_UPGRADES[type]
+   * @returns {boolean}
+   */
+  upgrade(id, upId) {
+    const g = this.game, r = this._recs.get(id);
+    const def = r && r.b.owner !== 'investor' && BUILDING_UPGRADES[r.b.type] ? BUILDING_UPGRADES[r.b.type][upId] : null;
+    if (!def || buildingUpgrades(r.b).includes(upId)) return false;
+    if (!g.economy.spend(def.cost, 'build')) return false;
+    r.b.upgrades = buildingUpgrades(r.b).concat(upId);
+    g.events.emit('buildings:changed', { id });
+    g.events.emit('sfx', { name: 'build' });
+    g.events.emit('toast', { text: 'upg.toast.done', params: { name: t(`upg.${r.b.type}.${upId}`) }, kind: 'good' });
+    g.undo?.push({
+      kind: 'buildingUpgrade', amount: def.cost,
+      valid: () => this._recs.has(id) && buildingUpgrades(this._recs.get(id).b).includes(upId),
+      undo: () => {
+        const bb = this._recs.get(id).b;
+        bb.upgrades = buildingUpgrades(bb).filter((k) => k !== upId);
+        if (!bb.upgrades.length) delete bb.upgrades;
+        this.game.events.emit('buildings:changed', { id });
+        return true;
+      },
+    });
+    return true;
+  }
+
+  /** demolish: refunds 50 % of the price (+ its upgrades), the terrain stays flat. The home cannot be removed. (opts.refund:false = undo) */
   remove(id, opts = null) {
     const g = this.game, r = this._recs.get(id);
     if (!r || r.b.type === 'home' || r.b.owner === 'investor') return false;
-    const refund = Math.round(r.def.cost * REFUND);
+    const refund = Math.round((r.def.cost + upgradeSum(r.b, 'cost')) * REFUND);
     if (refund > 0 && (!opts || opts.refund !== false)) g.economy.earn(refund, 'refund');
     this._disposeRec(r);
     this._recs.delete(id);

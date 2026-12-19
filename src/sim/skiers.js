@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import {
   SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, TRAVEL, PATROL, waitMinutes,
+  upgradeSum, UPGRADE_COLD_TEMP,
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
 import { dayLiftStats, dayPatrolStats } from '../core/state.js';
@@ -315,6 +316,11 @@ export class SkierSystem {
     a.color = (rng() * PALETTE.length) | 0;
     a.sz = 0.94 + rng() * 0.14;
     a.mood = SKIER.START_MOOD + (opts.moodBonus || 0);
+    // parking with a shuttle (BUILDING_UPGRADES.parking): a better start for the skiers arriving there
+    if (!opts.lodgeId && node !== gr.homeNode) {
+      const hb = gr.nodes[node] && gr.nodes[node].ref ? g.state.buildings.find((x) => x.id === gr.nodes[node].ref) : null;
+      if (hb && hb.upgrades) a.mood += upgradeSum(hb, 'mood');
+    }
     a.hunger = SKIER.HUNGER_START[0] + rng() * (SKIER.HUNGER_START[1] - SKIER.HUNGER_START[0]);
     a.cold = 0.02 + rng() * 0.15;
     a.fatigue = 0;
@@ -1007,10 +1013,13 @@ export class SkierSystem {
     a.goal = G_NONE;
     if (def) {
       if (goal === G_RENTAL) {
-        const price = def.price;
+        // premium skis (BUILDING_UPGRADES.rental): dearer and nicer, for the renters who can afford them
+        const extra = upgradeSum(b, 'price');
+        const price = extra > 0 && a.budget >= def.price + extra ? def.price + extra : def.price;
         if (a.budget >= price) {
           a.budget -= price; g.economy.earn(price, 'rental'); g.buildings.recordSale(a.bid, price);
           a.hasGear = true;
+          if (price > def.price) a.mood += upgradeSum(b, 'mood');
         } else { a.hasGear = true; a.mood += M.noRental; this._think(a, 'noRental', false); this._note(a, 'complaints', 'noRental'); }
       } else if (goal === G_SCHOOL) {
         const price = def.price;
@@ -1029,7 +1038,7 @@ export class SkierSystem {
           this.stats.meals++;
           if (b.type === 'cafe') { a.cold = 0; a.hunger = Math.max(0, a.hunger - 0.35); }
           else { a.hunger = 0; a.cold = 0; }
-          a.mood += def.mood + M.foodPriceFactor * (fm - 1);
+          a.mood += def.mood + M.foodPriceFactor * (fm - 1) + this._upgradeMood(b);
           if (def.mood >= 5 || g.rng() < 0.4) { this._think(a, b.type === 'cafe' ? 'goodCafe' : 'goodFood', true); }
           if (def.mood >= 5 && g.rng() < 0.5) this._note(a, 'compliments', 'goodFood');
           if (fm > 1.25) { this._think(a, 'expensiveFood', false); this._note(a, 'complaints', 'expensiveFood'); }
@@ -2107,9 +2116,21 @@ export class SkierSystem {
   }
 
   _rollLevel() {
+    // targeted marketing campaigns tilt the mix of the arrivals (src/sim/marketing.js levelMix)
+    const mix = this.game.economy?.marketing?.levelMix?.() || LEVEL_MIX;
     let r = this.game.rng();
-    for (let i = 0; i < LEVEL_MIX.length; i++) { r -= LEVEL_MIX[i]; if (r <= 0) return i; }
-    return LEVEL_MIX.length - 1;
+    for (let i = 0; i < mix.length; i++) { r -= mix[i]; if (r <= 0) return i; }
+    return mix.length - 1;
+  }
+
+  /** mood bonus of a meal from the building's upgrades: terrace in the sun, heated terrace in the cold */
+  _upgradeMood(b) {
+    if (!b || !b.upgrades) return 0;
+    const w = this.game.state.weather || {};
+    let m = 0;
+    if (w.today === 'sunny') m += upgradeSum(b, 'sunMood');
+    if (w.today === 'snow' || w.today === 'storm' || (w.tempBase != null && w.tempBase <= UPGRADE_COLD_TEMP)) m += upgradeSum(b, 'coldMood');
+    return m;
   }
 
   _activityKey(a) {

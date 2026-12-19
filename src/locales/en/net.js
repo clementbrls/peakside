@@ -2,6 +2,8 @@
 export default {
   'net.slot': 'Multiplayer (auto)',
   'net.menu.title': 'Multiplayer',
+  'net.beta': 'Beta',
+  'net.betaNote': 'Beta: players connect through a public matchmaking server, and it works best when everybody runs the same version of the game.',
   'net.menu.name': 'Nickname',
   'net.menu.namePh': 'Your nickname',
   'net.menu.color': 'Colour',
@@ -21,7 +23,7 @@ export default {
   'net.err.version': 'The host runs another version of the game: both of you, update it (the menu\'s "Update" button, or reload the page).',
   'net.err.offline': 'Offline: multiplayer needs an internet connection. Solo play works without one.',
   'net.err.bad-state': 'The game received could not be read.',
-  'net.err.network': 'Could not connect. Check your internet connection and try again.',
+  'net.err.network': 'Could not reach the matchmaking server. Check your internet connection or try again in a moment.',
   'net.err.hostFailed': 'Could not open the game online (matchmaking server unreachable).',
   'net.toast.hosting': 'Game open: code {code}',
   'net.toast.joined': '{name} joined the game',

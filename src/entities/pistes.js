@@ -1,7 +1,7 @@
 // Pistes: centerline spline, difficulty analysis, validation/cost, ribbon rendering, poles, start signs.
 // Contract: docs/ARCHITECTURE.md "Pistes". Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` edits data.
 import * as THREE from 'three';
-import { PISTE, BUILDINGS, PATROL, WALK_LINK_RADIUS, HOME_WALK_RADIUS, waitMinutes } from '../config/balance.js';
+import { PISTE, BUILDINGS, PATROL, PISTE_EXTRAS, WALK_LINK_RADIUS, HOME_WALK_RADIUS, waitMinutes } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
@@ -665,6 +665,18 @@ export class PisteSystem {
       }
       p.safetyNets = want;
       this._polesDirty = true;
+    }
+    if (patch.snowFences !== undefined) {
+      // snow fences (PISTE_EXTRAS): paid once per metre, weekly upkeep with grooming (economy), effect at night (weather)
+      const want = !!patch.snowFences;
+      if (want && !p.snowFencesPaid) {
+        const rt = this.getRuntime(id);
+        const cost = Math.round((rt ? rt.length : 0) * PISTE_EXTRAS.FENCE_COST_PER_M);
+        if (!g.economy.spend(cost, 'build')) return false;
+        p.snowFencesPaid = true;
+        p.cost = (p.cost || 0) + cost;
+      }
+      p.snowFences = want;
     }
     if (patch.groom !== undefined) p.groom = !!patch.groom;
     if (patch.open !== undefined) { p.open = !!patch.open; p.autoClosed = false; }

@@ -19,7 +19,7 @@ export function emptyDayStats() {
   return {
     visitors: 0,
     revenue: { ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, grant: 0 },
-    expenses: { build: 0, liftUpkeep: 0, buildingUpkeep: 0, grooming: 0, snowmaking: 0, loan: 0, interest: 0 },
+    expenses: { build: 0, liftUpkeep: 0, buildingUpkeep: 0, grooming: 0, snowmaking: 0, marketing: 0, loan: 0, interest: 0 },
     moodSum: 0,
     moodCount: 0,
     complaints: {},

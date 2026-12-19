@@ -127,25 +127,46 @@ export class Toasts {
     return node;
   }
 
-  /** phones: the toasts sit under the left column / the feed instead of over them */
+  /**
+   * The toast slot. Wide screens: centred under the top bar, between the left cards and the feed (style.css). When
+   * that gap is too narrow: under the feed, beside the cards (.toasts-right), else under both columns (phones), the
+   * big cards folding first when they reach down the screen (ui:needRoom). Never over the cards or the feed.
+   */
   _place() {
-    if (!isCompact()) { this.root.style.removeProperty('--toast-top'); return; }
-    const par = this.root.parentElement;
+    const r = this.root, par = r.parentElement;
     if (!par) return;
+    r.classList.remove('toasts-right', 'toasts-wide');
+    r.style.removeProperty('--toast-top');
+    r.style.removeProperty('--toast-w');
+    if (parseFloat(getComputedStyle(r).maxWidth) >= 280) return;   // the centre slot is wide enough
+    const cs = getComputedStyle(par);
+    const edge = parseFloat(cs.getPropertyValue('--hud-edge')) || 8, gap = parseFloat(cs.getPropertyValue('--hud-gap')) || 6;
     const rect = par.getBoundingClientRect();
-    const measure = () => {
-      let b = 0;
-      for (const sel of ['.left-stack', '.th-feed']) {
-        const n = par.querySelector(sel);
-        if (n && n.offsetParent !== null) b = Math.max(b, n.getBoundingClientRect().bottom);
-      }
-      return b;
+    const box = (sel) => {
+      const n = par.querySelector(sel);
+      if (!n || n.offsetParent === null) return null;
+      const b = n.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 ? b : null;
     };
+    const hud = box('.hud');
+    const hudB = hud ? hud.bottom : rect.top;
+    const L = [box('.left-stack'), box('.dock')].filter(Boolean).sort((a, b) => b.right - a.right)[0] || null;
+    const F = box('.th-feed') || box('.info-panel');
+    // beside the cards, under the feed
+    const besideW = uiPx(rect.right - (L ? L.right : rect.left)) - edge - gap;
+    if (besideW >= 240) {
+      r.classList.add('toasts-right');
+      r.style.setProperty('--toast-w', `${Math.floor(Math.min(360, besideW))}px`);
+      r.style.setProperty('--toast-top', `${uiPx((F ? F.bottom : hudB) - rect.top) + gap}px`);
+      return;
+    }
+    // under both columns
+    const measure = () => Math.max(hudB, ...['.left-stack', '.th-feed'].map((sel) => box(sel)?.bottom || 0));
     const max = rect.top + rect.height * 0.45;
     let b = measure();
     if (b > max) { this.game.events.emit('ui:needRoom'); b = measure(); } // the big cards fold: the toast must not sit on them
-    if (!b) { this.root.style.removeProperty('--toast-top'); return; }
-    this.root.style.setProperty('--toast-top', `${uiPx(Math.min(b, max + rect.height * 0.2) - rect.top) + 6}px`);
+    r.classList.add('toasts-wide');
+    r.style.setProperty('--toast-top', `${uiPx(Math.min(b, max + rect.height * 0.2) - rect.top) + gap}px`);
   }
 
   _bump(node) {
