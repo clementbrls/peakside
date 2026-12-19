@@ -1,0 +1,213 @@
+{
+ "v": 1,
+ "savedAt": 1797692707102,
+ "meta": {
+  "mapId": "stations",
+  "terrainVersion": 5,
+  "season": 1,
+  "day": 1,
+  "money": 170000,
+  "stars": 0,
+  "sandbox": false,
+  "reputation": 40,
+  "thumb": null,
+  "gameId": "mxujtk9qk5zz2",
+  "mapSite": "tignes"
+ },
+ "state": {
+  "version": 1,
+  "gameId": "mxujtk9qk5zz2",
+  "mapId": "stations",
+  "terrainVersion": 5,
+  "sandbox": false,
+  "money": 170000,
+  "time": {
+   "season": 1,
+   "day": 1,
+   "minutes": 450,
+   "speed": 0,
+   "phase": "day",
+   "weeks": true
+  },
+  "prices": {
+   "ticket": 12,
+   "foodMult": 1,
+   "lodgingMult": 1,
+   "followAdvised": true
+  },
+  "reputation": 40,
+  "stars": 0,
+  "weather": {
+   "today": "sunny",
+   "forecast": [
+    "sunny",
+    "sunny",
+    "sunny"
+   ],
+   "tempBase": 1,
+   "freshSnowCm": 0,
+   "villageDepthCm": 96.90354829931974,
+   "snowBands": [
+    58.7,
+    61.8,
+    65,
+    68.1,
+    71.3,
+    74.4,
+    77.6,
+    80.7,
+    83.9,
+    87,
+    90.2,
+    93.3,
+    96.5,
+    99.6,
+    102.8,
+    105.9,
+    109.1,
+    112.2,
+    115.4,
+    118.5,
+    121.7,
+    124.8,
+    128,
+    131.1,
+    134.3,
+    137.4,
+    140.6,
+    143.7,
+    146.9,
+    150,
+    153.2,
+    156.3,
+    159.5,
+    162.6,
+    165.8,
+    168.9,
+    172.1,
+    175.2,
+    178.4,
+    181.5,
+    184.7,
+    187.8,
+    191,
+    194.1,
+    197.3,
+    200.4,
+    203.6,
+    206.7,
+    209.9,
+    213,
+    216.2,
+    219.3,
+    222.5,
+    225.6
+   ]
+  },
+  "pistes": [],
+  "lifts": [],
+  "buildings": [
+   {
+    "id": 1,
+    "type": "home",
+    "x": 2224,
+    "z": 2192,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.stations.site.tignes"
+   },
+   {
+    "id": 2,
+    "type": "home",
+    "x": 2832,
+    "z": 752,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.procedural.village.2"
+   },
+   {
+    "id": 3,
+    "type": "home",
+    "x": 3600,
+    "z": 4144,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.procedural.village.3"
+   }
+  ],
+  "decorations": [],
+  "terrainEdits": [],
+  "removedTrees": [],
+  "loans": [],
+  "goal": null,
+  "missions": {},
+  "stats": {
+   "today": {
+    "visitors": 0,
+    "revenue": {
+     "ticket": 0,
+     "food": 0,
+     "rental": 0,
+     "school": 0,
+     "lodging": 0,
+     "grant": 0
+    },
+    "expenses": {
+     "build": 0,
+     "liftUpkeep": 0,
+     "buildingUpkeep": 0,
+     "grooming": 0,
+     "snowmaking": 0,
+     "marketing": 0,
+     "loan": 0,
+     "interest": 0
+    },
+    "moodSum": 0,
+    "moodCount": 0,
+    "complaints": {},
+    "compliments": {}
+   },
+   "history": [],
+   "seasonNet": 0,
+   "bestDayVisitors": 0
+  },
+  "nextId": 4,
+  "options": {
+   "nightReport": true
+  },
+  "mapSite": "tignes",
+  "zones": {
+   "grid": 20,
+   "owned": [
+    85,
+    86,
+    87,
+    105,
+    106,
+    107,
+    125,
+    126,
+    127,
+    145,
+    146,
+    147
+   ]
+  },
+  "treeGen": 7,
+  "pisteGrade": 2,
+  "events": {
+   "seed": 1678158761,
+   "next": null,
+   "active": null,
+   "recent": []
+  },
+  "investors": {
+   "lastDay": -999,
+   "offer": null,
+   "cooldownUntil": -999
+  },
+  "tutorial": {
+   "seen": true
+  }
+ }
+}

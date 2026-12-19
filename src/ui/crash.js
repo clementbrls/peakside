@@ -4,7 +4,7 @@
 // does not bring the card back. Every caught error is kept in window.__peaksideErrors (dev / tests).
 import { el } from './dom.js';
 import { t } from '../core/i18n.js';
-import { APP_VERSION } from '../config/version.js';
+import { APP_VERSION, ISSUES_URL } from '../config/version.js';
 import './crash.css';
 
 let card = null;      // {root, more, n}
@@ -14,7 +14,11 @@ if (typeof window !== 'undefined') window.__peaksideErrors = caught;
 
 /** message + stack of anything thrown */
 export function errorText(e) {
-  if (e instanceof Error) return `${e.name}: ${e.message}${e.stack ? `\n${e.stack}` : ''}`;
+  if (e instanceof Error) {
+    const head = `${e.name}: ${e.message}`;
+    const stack = e.stack || '';
+    return stack.startsWith(head) ? stack : `${head}${stack ? `\n${stack}` : ''}`; // V8 stacks start with the message
+  }
   try { return typeof e === 'string' ? e : JSON.stringify(e); } catch (x) { return String(e); }
 }
 const keyOf = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, 300);
@@ -83,7 +87,13 @@ export function showCrash(o) {
     el('div', { class: 'crash-actions' }, btns),
     note,
     more,
-    details ? el('details', { class: 'crash-details' }, [el('summary', { text: t('saves.crash.details') }), pre, copy]) : null,
+    details ? el('details', { class: 'crash-details' }, [
+      el('summary', { text: t('saves.crash.details') }), pre,
+      el('div', { class: 'crash-report' }, [
+        copy,
+        el('a', { class: 'btn btn-small', href: ISSUES_URL, target: '_blank', rel: 'noopener noreferrer', text: t('saves.crash.report') }),
+      ]),
+    ]) : null,
   ]);
   const root = el('div', { class: 'crash-backdrop' }, box);
   // the game's keys (tools, camera) must not act under the card

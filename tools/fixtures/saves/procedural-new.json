@@ -1,0 +1,200 @@
+{
+ "v": 1,
+ "savedAt": 1797692703937,
+ "meta": {
+  "mapId": "procedural",
+  "terrainVersion": 9,
+  "season": 1,
+  "day": 1,
+  "money": 170000,
+  "stars": 0,
+  "sandbox": false,
+  "reputation": 40,
+  "thumb": null,
+  "gameId": "mxujthtkqoqrh",
+  "mapSeed": 123456
+ },
+ "state": {
+  "version": 1,
+  "gameId": "mxujthtkqoqrh",
+  "mapId": "procedural",
+  "terrainVersion": 9,
+  "sandbox": false,
+  "money": 170000,
+  "time": {
+   "season": 1,
+   "day": 1,
+   "minutes": 450,
+   "speed": 0,
+   "phase": "day",
+   "weeks": true
+  },
+  "prices": {
+   "ticket": 12,
+   "foodMult": 1,
+   "lodgingMult": 1,
+   "followAdvised": true
+  },
+  "reputation": 40,
+  "stars": 0,
+  "weather": {
+   "today": "sunny",
+   "forecast": [
+    "sunny",
+    "sunny",
+    "sunny"
+   ],
+   "tempBase": 1,
+   "freshSnowCm": 0,
+   "villageDepthCm": 102.99799727891155,
+   "snowBands": [
+    66.8,
+    69.9,
+    73.1,
+    76.2,
+    79.4,
+    82.5,
+    85.7,
+    88.8,
+    92,
+    95.1,
+    98.3,
+    101.4,
+    104.6,
+    107.7,
+    110.9,
+    114,
+    117.2,
+    120.3,
+    123.5,
+    126.6,
+    129.8,
+    132.9,
+    136.1,
+    139.2,
+    142.4,
+    145.5,
+    148.7,
+    151.8,
+    155,
+    158.1,
+    161.3,
+    164.4,
+    167.6,
+    170.7,
+    173.9,
+    177,
+    180.2,
+    183.3,
+    186.5,
+    189.6,
+    192.8
+   ]
+  },
+  "pistes": [],
+  "lifts": [],
+  "buildings": [
+   {
+    "id": 1,
+    "type": "home",
+    "x": 3888,
+    "z": 2320,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.procedural.village.1"
+   },
+   {
+    "id": 2,
+    "type": "home",
+    "x": 3152,
+    "z": 5584,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.procedural.village.2"
+   },
+   {
+    "id": 3,
+    "type": "home",
+    "x": 1008,
+    "z": 5296,
+    "rot": 0,
+    "open": true,
+    "nameKey": "map.procedural.village.3"
+   }
+  ],
+  "decorations": [],
+  "terrainEdits": [],
+  "removedTrees": [],
+  "loans": [],
+  "goal": null,
+  "missions": {},
+  "stats": {
+   "today": {
+    "visitors": 0,
+    "revenue": {
+     "ticket": 0,
+     "food": 0,
+     "rental": 0,
+     "school": 0,
+     "lodging": 0,
+     "grant": 0
+    },
+    "expenses": {
+     "build": 0,
+     "liftUpkeep": 0,
+     "buildingUpkeep": 0,
+     "grooming": 0,
+     "snowmaking": 0,
+     "marketing": 0,
+     "loan": 0,
+     "interest": 0
+    },
+    "moodSum": 0,
+    "moodCount": 0,
+    "complaints": {},
+    "compliments": {}
+   },
+   "history": [],
+   "seasonNet": 0,
+   "bestDayVisitors": 0
+  },
+  "nextId": 4,
+  "options": {
+   "nightReport": true
+  },
+  "mapSeed": 123456,
+  "zones": {
+   "grid": 20,
+   "owned": [
+    131,
+    132,
+    133,
+    151,
+    152,
+    153,
+    171,
+    172,
+    173,
+    191,
+    192,
+    193
+   ]
+  },
+  "treeGen": 7,
+  "pisteGrade": 2,
+  "events": {
+   "seed": 3629362500,
+   "next": null,
+   "active": null,
+   "recent": []
+  },
+  "investors": {
+   "lastDay": -999,
+   "offer": null,
+   "cooldownUntil": -999
+  },
+  "tutorial": {
+   "seen": true
+  }
+ }
+}

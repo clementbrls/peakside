@@ -19,6 +19,7 @@ export default {
   'saves.crash.continue': 'Carry on anyway',
   'saves.crash.details': 'Details to report the problem',
   'saves.crash.copy': 'Copy',
+  'saves.crash.report': 'Report the bug',
   'saves.crash.copied': 'Copied',
   'saves.crash.more': 'Then {n} more error(s).',
 
