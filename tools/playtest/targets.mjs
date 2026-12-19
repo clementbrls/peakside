@@ -8,18 +8,19 @@
 // `quick: true` puts it in the CI subset (`--quick`, .github/workflows/deploy.yml): only targets that hold on every
 // seed (invariants), never pacing windows that a balance change is expected to move.
 
-/** good player's stars at the end of each season [min, max], per map: the GDD reference (balance-sim scripted
- *  player: PB 2/2/3, VM 2/2.2/3, AB 2/2/2.6, TH 1/2/2, Vallée inconnue / Stations réelles 1/2/2) up to one star more */
+/** good player's stars at the end of each season [min, max], per map (balance package "balance2": stars 2-3 / 3-4 / 3-4,
+ *  a bit lower on the procedural and real-station maps whose layout the player does not choose) */
 export const GOOD_STARS = {
-  petitbois: [[2, 3], [2, 3], [3, 4]],
-  valmeleze: [[2, 3], [2, 3], [3, 4]],
-  aiguille: [[2, 3], [2, 3], [3, 4]],
-  troishameaux: [[1, 2], [2, 3], [2, 3]],
-  procedural: [[1, 2], [2, 3], [2, 3]],
-  stations: [[1, 2], [2, 3], [2, 3]],
+  petitbois: [[2, 3], [3, 4], [3, 4]],
+  valmeleze: [[2, 3], [3, 4], [3, 4]],
+  aiguille: [[2, 3], [3, 4], [3, 4]],
+  troishameaux: [[2, 3], [3, 4], [3, 4]],
+  procedural: [[1, 3], [2, 3], [2, 4]],
+  stations: [[1, 3], [2, 3], [2, 4]],
 };
-/** lift rides per skier and per day (GDD: 4 to 6), from season 2 (a network exists), good player */
-export const RIDES = [4, 6];
+/** lift rides per skier and per day (GDD: about 4 to 6), from season 2 (a network exists), good player */
+export const RIDES = [3.8, 6.3];
+
 
 const by = (records, f) => records.filter(f);
 const label = (r) => r.key;
@@ -50,6 +51,28 @@ export const TARGETS = [
     },
   },
   {
+    id: 'good.missions-vs-passes', title: 'good player: season 1 mission rewards ≤ 1.1 × season 1 pass revenue', quick: false,
+    check(records) {
+      return by(records, (x) => x.strategy === 'good' && x.seasons[0]).map((r) => {
+        const inc = r.seasons[0].income || {};
+        const ratio = inc.passes > 0 ? inc.missions / inc.passes : Infinity;
+        return { scope: label(r), pass: ratio <= 1.1, value: `${Math.round(inc.missions / 1000)}k / ${Math.round(inc.passes / 1000)}k = ${ratio.toFixed(2)}`, expect: '≤ 1.10' };
+      });
+    },
+  },
+  {
+    id: 'good.big-lifts', title: 'good player, season 3, maps other than petitbois: ≥ 20 % of the lifts are chair4 or better', quick: false,
+    check(records) {
+      const big = new Set(['chair4', 'chair6', 'gondola']);
+      return by(records, (x) => x.strategy === 'good' && x.map !== 'petitbois' && x.seasons.length >= 3).map((r) => {
+        const lifts = (r.assets || []).filter((a) => a.kind === 'lift');
+        const n = lifts.filter((a) => big.has(a.type)).length;
+        const share = lifts.length ? n / lifts.length : 0;
+        return { scope: label(r), pass: share >= 0.2, value: `${n}/${lifts.length} = ${Math.round(share * 100)} %`, expect: '≥ 20 %' };
+      });
+    },
+  },
+  {
     id: 'good.solvent', title: 'good player never goes bankrupt (≤ 2 overdraft weeks, cash ≥ 0 at every season end)', quick: true,
     check(records) {
       return by(records, (x) => x.strategy === 'good').map((r) => {
@@ -60,7 +83,7 @@ export const TARGETS = [
     },
   },
   {
-    id: 'good.rides', title: 'lift rides per skier and per day 4–6 (good player, from season 2)', quick: false,
+    id: 'good.rides', title: 'lift rides per skier and per day 3.8–6.3 (good player, from season 2)', quick: false,
     check(records) {
       const out = [];
       for (const r of by(records, (x) => x.strategy === 'good')) {

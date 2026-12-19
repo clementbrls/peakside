@@ -562,6 +562,10 @@ export class EconomySystem {
     const obj = g.objectives;
     if (obj && typeof obj.check === 'function') {
       obj.check();
+      // rewards paid by the check land in today's ledger after report/history were built: add them to the report
+      // (the history entry shares report.revenue). 'grant' is not part of net, so net is unchanged.
+      const late = (today.revenue.grant || 0) - (report.revenue.grant || 0);
+      if (late > 0) { report.revenue.grant = (report.revenue.grant || 0) + late; report.cash += late; }
       if (typeof obj.drainDone === 'function') report.missionsDone = obj.drainDone();
       report.stars = s.stars;
     }

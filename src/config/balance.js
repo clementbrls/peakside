@@ -141,10 +141,10 @@ export function liftFlow(type) {
 export const LIFTS = {
   carpet:   { cost: 2500,   costPerM: 30,  upkeep: 60,   interval: 0.4, seats: 1, speed: 2.5, minLen: 15, maxLen: 120, maxRise: 20,  maxSlope: 0.25, stars: 0, comfort: 0, windClosed: false, beginnerFriendly: true,  ground: true,  clearance: 0, download: false },
   tbar:     { cost: 12000,  costPerM: 55,  upkeep: 300,  interval: 0.96, seats: 2, speed: 6.5, minLen: 60, maxLen: 700, maxRise: 220, maxSlope: 0.8,  stars: 0, comfort: 0, windClosed: false, beginnerFriendly: false, ground: true,  clearance: 0, download: false },
-  chair2:   { cost: 32000,  costPerM: 95,  upkeep: 675,  interval: 0.8, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
-  chair4:   { cost: 105000, costPerM: 185, upkeep: 1650, interval: 1.04, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  chair6:   { cost: 200000, costPerM: 270, upkeep: 2850, interval: 1.04, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
-  gondola:  { cost: 270000, costPerM: 320, upkeep: 3600, interval: 1.2, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
+  chair2:   { cost: 32000,  costPerM: 95,  upkeep: 675,  interval: 0.7, seats: 2, speed: 6.0, minLen: 80, maxLen: 1000, maxRise: 330, maxSlope: 1.2,  stars: 1, comfort: 1, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 6, download: true },
+  chair4:   { cost: 105000, costPerM: 185, upkeep: 1650, interval: 0.8, seats: 4, speed: 10.0, minLen: 120, maxLen: 1400, maxRise: 450, maxSlope: 1.2, stars: 2, comfort: 2, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  chair6:   { cost: 200000, costPerM: 270, upkeep: 2850, interval: 0.9, seats: 6, speed: 10.0, minLen: 150, maxLen: 1700, maxRise: 550, maxSlope: 1.2, stars: 3, comfort: 3, windClosed: true,  beginnerFriendly: true,  ground: false, clearance: 7, download: true },
+  gondola:  { cost: 270000, costPerM: 320, upkeep: 3600, interval: 1.0, seats: 8, speed: 12.0, minLen: 200, maxLen: 2600, maxRise: 900, maxSlope: 2.0, stars: 4, comfort: 4, windClosed: false, beginnerFriendly: true,  ground: false, clearance: 10, download: true },
 };
 // Chair / gondola prices (-30 % in Dec. 2026): the first chairlift took 10-15 weeks of saving (10-15 min at x4) and a
 // TSD 4 a whole season at Petit Bois; `node tools/balance-sim.mjs --pace` measures the weeks without a purchase.
@@ -559,24 +559,24 @@ export const MISSIONS = [
   { id: 'firstSkiers', reward: 2000 },  // first visitors (run the clock)
   { id: 'firstFood', reward: 5000 },
   { id: 'rental', reward: 5000 },
-  { id: 'bluePiste', reward: 8000 },    // a connected blue piste
-  { id: 'visitors1', reward: 15000 },   // map.missionVisitors[0]
-  { id: 'threeColors', reward: 10000 },
-  { id: 'school', reward: 10000 },
-  { id: 'chairlift', reward: 20000 },
-  { id: 'profitableSeason', reward: 25000 },
-  { id: 'happyDay', reward: 20000 },    // avg satisfaction >= 75
-  { id: 'snowmaking', reward: 10000 },
-  { id: 'firstInvestor', reward: 25000 },
-  { id: 'visitors2', reward: 40000 },   // map.missionVisitors[1]
-  { id: 'repayLoan', reward: 10000 },
-  { id: 'stars2', reward: 30000 },
+  { id: 'bluePiste', reward: 5000 },    // a connected blue piste
+  { id: 'visitors1', reward: 8000 },   // map.missionVisitors[0]
+  { id: 'threeColors', reward: 8000 },
+  { id: 'school', reward: 8000 },
+  { id: 'chairlift', reward: 15000 },
+  { id: 'profitableSeason', reward: 15000 },
+  { id: 'happyDay', reward: 10000 },    // avg satisfaction >= 75
+  { id: 'snowmaking', reward: 8000 },
+  { id: 'firstInvestor', reward: 10000 },
+  { id: 'visitors2', reward: 20000 },   // map.missionVisitors[1]
+  { id: 'repayLoan', reward: 5000 },
+  { id: 'stars2', reward: 15000 },
   // ski patrol (unlocked at PATROL.UNLOCK_STARS = 2 stars)
   { id: 'patrolPost', reward: 8000 },   // a patrol post linked to the network
-  { id: 'healed20', reward: 15000 },    // 20 injured skiers healed (all-time)
-  { id: 'noLimp5', reward: 20000 },     // 5 days in a row with injuries but nobody limping down alone
-  { id: 'stars3', reward: 60000 },
-  { id: 'stars4', reward: 120000 },
+  { id: 'healed20', reward: 10000 },    // 20 injured skiers healed (all-time)
+  { id: 'noLimp5', reward: 10000 },     // 5 days in a row with injuries but nobody limping down alone
+  { id: 'stars3', reward: 30000 },
+  { id: 'stars4', reward: 60000 },
   { id: 'stars5', reward: 0 },
 ];
 
