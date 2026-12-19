@@ -100,7 +100,30 @@ export const TRAVEL = {
   LIFT_SPEED_SCALE: 2,
   SKI_SPEED_SCALE: 2,
   WALK_SPEED_SCALE: 2,
+  PACE: 1,                 // the map's pace (maps.js `pace`, set by setMapPace when a game is created): see below
 };
+// ---- Map pace (Dec. 2026). A lift boards the same skiers per second on every map and the day is the same 240 s, but a
+// big map draws 4-6 x the visitors of Le Petit Bois over lifts and runs twice as long: measured with tools/autoplay.js,
+// a skier of Les Trois Hameaux did ~0.5 lap a day (1.7 on Le Petit Bois), every village lift turned people away all
+// day (about one abandon per skier) and the satisfaction stayed near 62-65, under the 74 of the 4th star whatever was
+// built. `pace` k (maps.js, 1 on the small and medium maps) gives the skiers of a big map k x the skiing time in the
+// same day: cable, ski and walk speeds x k AND every lift boards k x the skiers (interval / k, so the carriers keep the
+// same spacing on the line: the lift simply turns faster). Costs, prices and demand do not change.
+export const TRAVEL_DEFAULT = Object.freeze({ LIFT_SPEED_SCALE: 2, SKI_SPEED_SCALE: 2, WALK_SPEED_SCALE: 2 });
+/** apply a map's pace (createGame): resets the three travel scales to their default x k, and the lift flow x k */
+export function setMapPace(k) {
+  const p = k > 0 ? k : 1;
+  TRAVEL.LIFT_SPEED_SCALE = TRAVEL_DEFAULT.LIFT_SPEED_SCALE * p;
+  TRAVEL.SKI_SPEED_SCALE = TRAVEL_DEFAULT.SKI_SPEED_SCALE * p;
+  TRAVEL.WALK_SPEED_SCALE = TRAVEL_DEFAULT.WALK_SPEED_SCALE * p;
+  TRAVEL.PACE = p;
+  return p;
+}
+/** skiers a lift type boards per sim second on the current map (seats / interval x the map's pace) */
+export function liftFlow(type) {
+  const d = LIFTS[type];
+  return d && d.interval > 0 ? (d.seats / d.interval) * TRAVEL.PACE : 0;
+}
 
 // Lift types. interval = seconds between carriers, seats per carrier. upkeep = per week at LIFT_UPKEEP.REF_LEN (liftUpkeep()).
 // throughput (skiers/s) = seats / interval. Open window ≈ 183 s/day at x1.

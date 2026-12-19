@@ -5,7 +5,7 @@
 // Touch: first tap = station, second tap = candidate (shows a "Build" button), tap the candidate again or press Build.
 // Keyboard: Enter builds to the candidate / the point under the mouse (edit mode: applies the move); Esc cancels.
 import * as THREE from 'three';
-import { LIFTS, PISTE, BUILDINGS, TRAVEL, LIFT_TREE_CORRIDOR, liftUpkeep, liftFleetFactor } from '../../config/balance.js';
+import { LIFTS, PISTE, BUILDINGS, TRAVEL, LIFT_TREE_CORRIDOR, liftUpkeep, liftFleetFactor, liftFlow } from '../../config/balance.js';
 import { el, fmtMoney, fmtNumber } from '../../ui/dom.js';
 import { fmtAlt, fmtAltRange } from '../../ui/kit.js';
 
@@ -168,7 +168,7 @@ export class LiftTool {
     const def = LIFTS[this.type];
     const g = this.game;
     const rows = [el('div', { style: { fontWeight: '800', marginBottom: '3px' }, text: t(`lift.type.${this.type}`) })];
-    const thr = Math.round((def.seats / def.interval) * 60);
+    const thr = Math.round(liftFlow(this.type) * 60);
     const capacity = this._row(t('lift.tip.capacity'), t('lift.tip.throughput', { n: thr }));
     const r = this.prev?.res;
     if ((!this.a && this.editId == null) || !r) {

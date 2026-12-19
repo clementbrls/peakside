@@ -2,7 +2,7 @@
 // order, calls init() / rebuildFromState(), and exposes the main-loop update.
 import * as THREE from 'three';
 import { getMap } from '../config/maps.js';
-import { QUALITY_PRESETS, TRAVEL } from '../config/balance.js';
+import { QUALITY_PRESETS, TRAVEL, setMapPace } from '../config/balance.js';
 import { EventBus } from './events.js';
 import { createRng } from './rng.js';
 import { createState } from './state.js';
@@ -56,6 +56,7 @@ export function createGame(mapIdOrState, opts = {}) {
   if (!base) throw new Error(`Unknown map "${state.mapId}"`);
   // real-terrain maps are resolved with the game's seed / resort (state.mapSeed / state.mapSite): zone, villages, road
   const map = resolveMap(base, { seed: state.mapSeed, site: state.mapSite });
+  setMapPace(map.pace); // big maps: faster travel and lifts that board more (balance.js "Map pace"); resets the dev travel knob
   setSnowClimate(map);  // climate on the real altitude (real-terrain maps: map.climate); relative to the village elsewhere
   setDisplay(map);      // displayed units: real altitudes and real metres (x map.displayScale on the real-terrain maps)
   const qid = QUALITY_PRESETS[opts.quality] ? opts.quality : 'high';

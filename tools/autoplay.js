@@ -12,7 +12,8 @@
 //
 // The player follows the objective card with the "Montre-moi" suggestions (src/entities/hints.js), then grows the
 // resort: a return piste for every lift, the services (cafe, rental, restaurant, school), more lifts of the best
-// unlocked type it can afford (from a village), blue / red pistes. It never edits the terrain, prices or decor.
+// unlocked type it can afford (from a village), blue / red pistes; a lift that turns skiers away is upgraded in place
+// (saving for it when needed). It never edits the terrain, prices or decor.
 // Each week runs through game.dev.startTurbo(1) (the real simulation at the fastest stable step).
 import { DevTools } from '/src/ui/dev/tools.js';
 import { HintSystem, hintSpec } from '/src/entities/hints.js';
@@ -43,12 +44,36 @@ async function runWeek(g) {
 export async function autoplay(opts = {}) {
   const g = window.__peakside;
   if (!g) throw new Error('start a game first');
-  const o = { weeks: 20, reserveWeeks: 2, loans: false, price: 'keep', verbose: true, ...opts };
+  const o = { weeks: 20, reserveWeeks: 2, loans: false, price: 'keep', verbose: true, saturated: 40, ...opts };
   if (!g.dev) g.dev = new DevTools(g);
   if (!g.hints) g.hints = new HintSystem(g);
   const H = g.hints, s = g.state;
   const log = [];
   let sinceBuild = 0;
+  // flow telemetry of the week that just ended (skiers.flow is reset when the next one starts): laps per real skier,
+  // share who saw >= 2 sectors, abandons, and how the rides spread over the lifts (share of the lifts carrying 80 %)
+  let flow = null;
+  let turned = [];   // lifts that turned skiers away last week: [{id, n}] (abandons + balks), worst first
+  const offFlow = g.events.on('day:end', () => {
+    try {
+      const f = g.skiers.flow, rides = [];
+      turned = [];
+      for (const rec of s.lifts || []) {
+        const rt = g.lifts.getRuntime(rec.id);
+        if (!rt) continue;
+        rides.push(rt.ridesToday || 0);
+        const n = (rt.abandons || 0) + (rt.balks || 0);
+        if (n >= o.saturated) turned.push({ id: rec.id, n });
+      }
+      turned.sort((x, y) => y.n - x.n);
+      rides.sort((x, y) => y - x);
+      const tot = rides.reduce((x, y) => x + y, 0);
+      let acc = 0, n80 = 0;
+      for (const r of rides) { if (acc >= 0.8 * tot) break; acc += r; n80++; }
+      flow = { agents: f.gone, laps: f.gone ? Math.round(100 * f.rides / f.gone) / 100 : 0, seen2: f.gone ? Math.round(100 * f.seen2 / f.gone) : 0,
+        abandons: f.abandons, balks: f.balks, liftRides: tot, lifts80: rides.length ? Math.round(100 * n80 / rides.length) : 0, idleLifts: rides.filter((r) => r < 5).length };
+    } catch (e) { flow = null; }
+  });
 
   const money = () => s.money;
   const weekCosts = () => {
@@ -116,6 +141,22 @@ export async function autoplay(opts = {}) {
         wanting = wanting || `${type} ${Math.round(BUILDINGS[type].cost / 1000)}k`;
       }
       if (acted) continue;
+      // 3b. a lift that turned skiers away last week (>= o.saturated abandons + balks; the game shows its "saturated"
+      // icon): upgrade it in place to the best unlocked type, the worst line first. When the upgrade exists but the cash
+      // does not, the player SAVES for it (no new lift meanwhile) rather than adding lifts elsewhere.
+      let saving = false;
+      for (const tn of turned) {
+        if (tried.has('up' + tn.id)) continue;
+        tried.add('up' + tn.id);
+        const ups = (g.lifts.upgradeOptions(tn.id) || []).filter((u) => !u.locked && u.valid);
+        if (!ups.length) continue;
+        const up = ups.filter((u) => u.cost <= money() - reserve()).pop();
+        if (up && g.lifts.upgrade(tn.id, up.type)) { done.push(`upgrade ${up.type} ${Math.round(up.cost / 1000)}k`); acted = true; break; }
+        saving = true;
+        wanting = wanting || `upgrade ${ups[0].type} ${Math.round(ups[0].cost / 1000)}k`;
+        break;
+      }
+      if (acted) continue;
       // 4. colours: a blue, then a red piste
       const conn = g.graph?.connectedPisteLength?.() || [0, 0, 0, 0];
       for (const d of [1, 2]) {
@@ -135,7 +176,7 @@ export async function autoplay(opts = {}) {
       // 5. a new lift of the best unlocked type the cash allows (plus a piste next loop)
       const hist = s.stats.history[s.stats.history.length - 1];
       // an eager player grows whenever the cash allows (lines or not)
-      const busy = true;
+      const busy = !saving;
       if (busy) {
         let best = null;
         // the best unlocked type it can afford; a t-bar / carpet only while the network is small (a player saves
@@ -179,12 +220,15 @@ export async function autoplay(opts = {}) {
       wait: Math.round((h.wait || 0) * 10) / 10, stars: s.stars || 0, rep: Math.round(s.reputation || 0),
       lifts: (s.lifts || []).length, km: Math.round((g.graph?.connectedPisteLength?.() || []).reduce((a, b) => a + b, 0) / 100) / 10,
       missions: Object.keys(s.missions).filter((k) => !k.startsWith('flag_') && s.missions[k]).length,
+      flow,
     };
+    flow = null;
     row.t = log.length + 1;   // weeks played
     log.push(row);
     if (o.verbose) console.log(`[autoplay] S${row.season} w${String(row.week).padStart(2)}  ${String(row.money).padStart(8)}€  net ${String(row.net).padStart(7)}  vis ${String(row.visitors).padStart(4)}  mood ${row.mood}  wait ${row.wait}  ★${row.stars} rep ${row.rep}  lifts ${row.lifts} km ${row.km}  ${done.length ? 'BUILT ' + done.join(', ') : '… ' + (wanting || 'nothing to do')}`);
     if (s.time.phase === 'offseason') { closeModals(); await sleep(300); g.dev.nextSeason(); await sleep(500); }
   }
+  if (typeof offFlow === 'function') offFlow();
   return log;
 }
 

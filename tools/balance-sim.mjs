@@ -87,6 +87,17 @@ const EAT_RESTAURANT = 0.55, EAT_CAFE_ALONE = 0.4, EAT_CAFE_WITH_RESTO = 0.2;
 const FRICTION = -8;               // unmodelled mood friction (walking, crowds, bad turns...)
 
 const liftRides = (type) => (B.LIFTS[type].seats / B.LIFTS[type].interval) * OPEN_SECONDS * USABLE;
+// Map pace (balance.js "Map pace", maps.js `pace`): on a big map every lift boards pace x the skiers and travel is
+// pace x faster, so the skiers want more laps: measured with tools/autoplay.js on Les Trois Hameaux while the lifts
+// were not saturated, 1.17 lap per skier at pace 1 and 1.70 at pace 2 (x 1.45 = 2^PACE_LAPS_EXP).
+const PACE_LAPS_EXP = 0.55;
+const paceOf = (map) => (map.pace > 0 ? map.pace : 1);
+// Lines (same rule as the game, src/sim/skiers.js): nobody waits longer than his patience (PATIENCE s-sim: the base
+// patience of a skier with no other lift to go to; QUEUE.PATIENCE_MAX is the far end); past it the skier gives up the
+// line (the mood of that wait, -ABANDON_MOOD, and no ride). The old model charged the whole theoretical wait (up to
+// 400 s per ride): a saturated big map read mood 30 where the real game measures 60-67 (tools/autoplay.js, Les Trois
+// Hameaux, about 1 abandon per skier and a mean wait of 28 s-sim).
+const PATIENCE = B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT, ABANDON_MOOD = 3;
 const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.CLEAR_COST_PER_M2 * WIDTH * len * 0.5 * map.treeDensity; // forest share of the piste
 const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.CLEAR_COST_PER_M2 * 16 * len * map.treeDensity * 2 / 3; // 16 m corridor
 
@@ -393,11 +404,33 @@ function buyPhase(S, plan) {
     else if (it.k === 'land') S.land = (S.land || 0) + it.n;
     else S.snowLen += it.len;
   }
-  if (!S.starter && S.rhoAvg > 0.9 && S.day > 3) { if (extraLift(S)) S.rhoAvg = 0.7; }
+  if (!S.starter && S.rhoAvg > 0.9 && S.day > 3) { if (extraLift(S) || upgradeLift(S)) S.rhoAvg = 0.7; }
 }
 
 // Reactive purchase: when lifts are saturated, a sensible player adds capacity (best affordable type).
-const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 18, km: 26 }, troishameaux: { lifts: 18, km: 27 }, procedural: { lifts: 16, km: 24 } }; // what the terrain can host
+const CAPS = { petitbois: { lifts: 8, km: 7 }, valmeleze: { lifts: 13, km: 15 }, aiguille: { lifts: 26, km: 42 }, troishameaux: { lifts: 26, km: 47 }, procedural: { lifts: 22, km: 28 } }; // what the terrain can host (big maps: past the km of their 5th star; the old 26-27 km stopped under the 4th)
+// No room for one more lift (or not the cash): the player upgrades in place the smallest real lift to the best unlocked
+// type (src/entities/lifts.js upgrade(): the new lift's price minus half of what the old one cost). The pistes stay.
+function upgradeLift(S) {
+  const map = S.map, order = B.LIFT_ORDER;
+  let best = null;
+  for (const l of S.lifts) {
+    if (l.type === 'carpet') continue;
+    if (!best || liftRides(l.type) < liftRides(best.type)) best = l;
+  }
+  if (!best) return false;
+  for (let i = order.length - 1; i > order.indexOf(best.type); i--) {
+    const type = order[i], def = B.LIFTS[type];
+    if (def.stars > S.stars || best.len > def.maxLen || best.len < def.minLen) continue;
+    const cost = Math.max(0, liftCost(map, type, best.len) - 0.5 * liftCost(map, best.type, best.len));
+    const reserve = Math.max(0.2 * S.money, 7 * dailyFixed(S));
+    if (S.money - cost < reserve) continue;
+    S.money -= cost; S.buildSpend = (S.buildSpend || 0) + cost; S.built.push(`^${best.type}>${type}`);
+    best.type = type;
+    return true;
+  }
+  return false;
+}
 function extraLift(S) {
   const map = S.map;
   if (S.lifts.length >= CAPS[map.id].lifts || connected(S).reduce((a, b) => a + b, 0) / 1000 >= CAPS[map.id].km) return false;
@@ -450,7 +483,11 @@ function moodModel(S, ctx) {
   let rideSum = 0;
   for (const l of S.lifts) rideSum += l.len / B.LIFTS[l.type].speed;
   const free = B.QUEUE.FREE_BASE + B.QUEUE.FREE_RIDE * (S.lifts.length ? rideSum / S.lifts.length : 60);
-  mood += M.queuePerSecond * Math.max(0, ctx.wait - free) * rides;
+  const waited = Math.min(ctx.wait, PATIENCE);
+  mood += M.queuePerSecond * Math.max(0, waited - free) * rides;
+  // rides wanted but not served = lines given up after the patience
+  const gaveUp = Math.min(B.QUEUE.FEDUP_ABANDONS, Math.max(0, ctx.ridesWanted - rides));
+  if (ctx.wait > PATIENCE) mood += (M.queuePerSecond * Math.max(0, PATIENCE - free) - ABANDON_MOOD) * gaveUp;
   // services
   const hasRestaurant = (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0) > 0;
   const hasCafe = (S.blds.cafe || 0) > 0;
@@ -646,8 +683,8 @@ function simDay(S, plan, st) {
 
   // --- lift capacity
   let cap = 0;
-  for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type); }
-  const rides0 = RIDES * travelGain(S.lifts);   // rides per visitor wanted (lifts not saturated)
+  for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type) * paceOf(map); }
+  const rides0 = RIDES * travelGain(S.lifts) * Math.pow(paceOf(map), PACE_LAPS_EXP);   // rides per visitor wanted (lifts not saturated)
   const need = visitors * rides0;
   const rho = cap > 0 ? need / cap : (need > 0 ? 9 : 0);
   const waitOf = (x) => (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
@@ -659,7 +696,7 @@ function simDay(S, plan, st) {
   for (let li = 0; li < S.lifts.length; li++) {
     const l = S.lifts[li];
     if (!l.access || (E && E.closeLift === li) || (S.wx === 'storm' && B.LIFTS[l.type].windClosed)) continue;
-    capAccess += B.LIFTS[l.type].seats / B.LIFTS[l.type].interval * 40;
+    capAccess += B.LIFTS[l.type].seats / B.LIFTS[l.type].interval * 40 * paceOf(map);
   }
   const rhoPeak = capAccess > 0 ? 0.35 * visitors / capAccess : 0;
   const waitPeak = waitOf(rhoPeak);
@@ -708,7 +745,7 @@ function simDay(S, plan, st) {
   const upMood = (S.wx === 'sunny' ? EAT_RESTAURANT * foodServed * ((upgOf('restaurant').sunMood * (S.upg.restaurant || 0) + upgOf('summitRestaurant').sunMood * (S.upg.summitRestaurant || 0)) / Math.max(1, services.food)) : 0)
     + (cold && hasCafe ? (hasRestaurant ? EAT_CAFE_WITH_RESTO : EAT_CAFE_ALONE) * upgOf('cafe').coldMood * upgShare(S, 'cafe') : 0)
     + SHARE_GEAR * 0.8 * upgOf('rental').mood * upgShare(S, 'rental');
-  const mood = visitors > 0 ? Math.min(100, moodModel(S, { ridesPerVisitor, wait, quality, pref, foodServed }) + upMood) : null;
+  const mood = visitors > 0 ? Math.min(100, moodModel(S, { ridesPerVisitor, ridesWanted: rides0, wait, quality, pref, foodServed }) + upMood) : null;
   let schoolBonus = S.blds.school > 0 ? B.BUILDINGS.school.reputationBonus : 0;
   if (E) eventResolve(S, E, mood);
   if (mood != null) S.rep += (Math.min(100, mood + schoolBonus) - S.rep) * B.REPUTATION.LERP;
@@ -864,7 +901,7 @@ function paybackTable(map, runs) {
     const len = Math.max(B.LIFTS[t].minLen, Math.min(B.LIFTS[t].maxLen, typicalLen[t]));
     const cost = liftCost(map, t, len);
     // marginal: carries 70 % of its capacity worth of visitors, bottleneck assumed
-    const carried = (liftRides(t) * 0.7) / (RIDES * planGain);
+    const carried = (liftRides(t) * paceOf(map) * 0.7) / (RIDES * planGain * Math.pow(paceOf(map), PACE_LAPS_EXP));
     row(`${t} ${len.toFixed(0)}m`, cost, carried * revPerVisitor - liftUp({ type: t, len }));
   }
   const N = visDay;
@@ -909,6 +946,23 @@ function targetsCheck(allRuns) {
     console.log(`${ok(vis >= 600 && vis <= 900)} Val Meleze S3-4 visitors/week ~750: ${vis.toFixed(0)}`);
     console.log(`${ok(rev >= 40e3 && rev <= 62e3)} Val Meleze S3-4 revenue/week ~50k: ${fmt(rev)}`);
     console.log(`${ok(cost >= 10.5e3 && cost <= 19.5e3)} Val Meleze S3-4 costs/week ~15k: ${fmt(cost)}`);
+  }
+  // big maps (Dec. 2026, map pace): the scripted player climbs the stars at the pace of Val Meleze (which has ★2 in
+  // season 1-2 and ★3 by season 4) and keeps something to buy: no season without an investment up to season 5.
+  // Before: Les Trois Hameaux ★1.0 for 6 seasons and nothing bought from season 4 on, 5.9 M in the bank.
+  for (const id of ['aiguille', 'troishameaux']) {
+    const rs = allRuns[id];
+    if (!rs || SEASONS < 5) continue;
+    const share = (si, n) => rs.filter((r) => r.seasons[si].stars >= n).length / rs.length;
+    console.log(`${ok(share(1, 2) >= 0.75)} ${id}: ★2 reached by end of season 2 in ${(share(1, 2) * 100).toFixed(0)}% of runs`);
+    console.log(`${ok(share(3, 3) >= 0.75)} ${id}: ★3 reached by end of season 4 in ${(share(3, 3) * 100).toFixed(0)}% of runs`);
+    const dead = Math.max(...[0, 1, 2, 3, 4].map((si) => rs.filter((r) => !(r.seasons[si].invest > 0)).length / rs.length));
+    console.log(`${ok(dead <= 0.2)} ${id}: something bought every season up to season 5 (worst season: ${(dead * 100).toFixed(0)}% of runs bought nothing)`);
+    const vm = allRuns.valmeleze;
+    if (vm) {
+      const m3 = avg(rs.map((r) => r.seasons[2].stars)), v3 = avg(vm.map((r) => r.seasons[2].stars));
+      console.log(`${ok(m3 <= v3 + 0.5)} ${id}: not faster than Val Meleze (★ after season 3: ${m3.toFixed(1)} vs ${v3.toFixed(1)})`);
+    }
   }
   for (const id in allRuns) {
     const rs = allRuns[id];

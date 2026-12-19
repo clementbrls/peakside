@@ -4,7 +4,7 @@
 import { el } from './dom.js';
 import { section, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t } from '../core/i18n.js';
-import { LIFTS, LIFT_ORDER } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, liftFlow } from '../config/balance.js';
 import { realAlt, dispLen, dispM } from '../world/altitude.js';
 
 const DIRS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
@@ -48,7 +48,7 @@ export function computeDomainStats(game) {
     if (!def) continue;
     const rt = game.lifts?.getRuntime?.(l.id);
     const len = rt?.length || (l.a && l.b ? Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z) : 0);
-    const h = Math.round((rt?.throughput || def.seats / def.interval) * 3600);
+    const h = Math.round((rt?.throughput || liftFlow(l.type)) * 3600);
     const e = by.get(l.type) || { type: l.type, count: 0, len: 0, thr: 0 };
     e.count++; e.len += len; e.thr += h;
     by.set(l.type, e);
