@@ -5,7 +5,7 @@ import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates, whenNoModal } from './kit.js';
 import { createChart } from './chart.js';
-import { t, onLangChange } from '../core/i18n.js';
+import { t, onLangChange, getLang } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
 import { adviceText } from '../sim/advice.js';
 import { pisteMapButton } from './pisteMapModal.js';
@@ -29,6 +29,7 @@ export class ReportModal {
       game.events.on('night:report', (r) => this._onNight(r)),
       game.events.on('season:end', (r) => this._onSeason(r)),
       game.events.on('day:start', () => this._dismissCard()),
+      onLangChange(() => this._relangCard()),   // the language changed (settings) while the night card is up
     ];
     this.card = null;
   }
@@ -90,7 +91,7 @@ export class ReportModal {
         el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
       ]),
     ]);
-    const card = { root, left: T, hover: false, timer: 0 };
+    const card = { root, r, left: T, hover: false, timer: 0 };
     root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') card.hover = true; });
     root.addEventListener('pointerleave', () => { card.hover = false; });
     card.timer = setInterval(() => {
@@ -103,6 +104,21 @@ export class ReportModal {
     }, 100);
     this.card = card;
     this.parent.append(root);
+  }
+
+  /** rebuilds the night card in the new language, keeping its countdown and its "held" state */
+  _relangCard() {
+    const c = this.card;
+    if (!c) return;
+    clearInterval(c.timer);
+    c.root.remove();
+    this.card = null;
+    this._showNightCard(c.r);
+    const n = this.card;
+    if (!n) return;
+    n.left = c.left;
+    n.root.style.animation = 'none';
+    if (c.stay) this._holdCard(n);
   }
 
   /** the short report's two feedback lines: top complaint (with "Montre-moi" when it has a place) and top compliment */
@@ -127,7 +143,7 @@ export class ReportModal {
   _cardSummary(r) {
     const out = [];
     const e = (r.events || [])[0];
-    if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(' : ') })]));
+    if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(getLang() === 'fr' ? ' : ' : ': ') })]));
     for (const x of marketingLines(r)) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: x })]));
     const n = (r.missionsDone || []).length;
     if (n) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: t('ui.report.missionsDone', { n }) })]));
