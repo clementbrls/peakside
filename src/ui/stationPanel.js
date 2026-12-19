@@ -11,7 +11,7 @@ import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg
 import { DomainView } from './domainStats.js';
 import { levelGauge, demandBreakdown, fmtMult, renownState } from './demandView.js';
 import { t } from '../core/i18n.js';
-import { LIFTS, BUILDINGS, DEMAND, REPUTATION } from '../config/balance.js';
+import { LIFTS, BUILDINGS, DEMAND, REPUTATION, liftFlow } from '../config/balance.js';
 import { computeAdvice, adviceText } from '../sim/advice.js';
 import { dispLen } from '../world/altitude.js';
 import { pisteMapButton } from './pisteMapModal.js';
@@ -144,7 +144,7 @@ export class StationPanel {
     }
     this.kPistes.set(String(s.pistes.length));
     let thr = 0;
-    for (const l of s.lifts) { const d = LIFTS[l.type]; if (d && l.open !== false) thr += (d.seats / d.interval) * 3600; }
+    for (const l of s.lifts) { const d = LIFTS[l.type]; if (d && l.open !== false) thr += liftFlow(l.type) * 3600; }
     this.kLifts.set(String(s.lifts.length));
     this.kThr.set(t('panel.station.perHour', { n: fmtNumber(Math.round(thr)) }));
     this.kBld.set(String(s.buildings.filter((b) => b.type !== 'home' && BUILDINGS[b.type]).length));

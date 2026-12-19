@@ -4,7 +4,7 @@ import { el, fmtMoneyShort, isTyping } from './dom.js';
 import { icon, itemArt } from './icons.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
-import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, LIFT_UPKEEP, liftFleetFactor } from '../config/balance.js';
+import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, LIFT_UPKEEP, TRAVEL, liftFleetFactor } from '../config/balance.js';
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange, modalCount, topFeedback, feedbackPlace, showPlace } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
@@ -18,7 +18,7 @@ const KB = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)')
 
 let _maxH = 0; // terrain top of the current game (summit restaurant: minimum altitude shown in real metres)
 
-const perH = (L) => Math.round((L.seats / L.interval) * 3600);
+const perH = (L) => Math.round((L.seats / L.interval) * TRAVEL.PACE * 3600); // x the map's pace (balance.js)
 const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
 const perDay = (n) => `${fmtMoneyShort(n)}${t('building.tip.perDay')}`;
 /** card model builders: rows = compact stats on the card, more = extra stats shown in the hover detail */

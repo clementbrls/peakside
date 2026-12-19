@@ -84,6 +84,17 @@ const EAT_RESTAURANT = 0.55, EAT_CAFE_ALONE = 0.4, EAT_CAFE_WITH_RESTO = 0.2;
 const FRICTION = -8;               // unmodelled mood friction (walking, crowds, bad turns...)
 
 const liftRides = (type) => (B.LIFTS[type].seats / B.LIFTS[type].interval) * OPEN_SECONDS * USABLE;
+// Map pace (balance.js "Map pace", maps.js `pace`): on a big map every lift boards pace x the skiers and travel is
+// pace x faster, so the skiers want more laps: measured with tools/autoplay.js on Les Trois Hameaux while the lifts
+// were not saturated, 1.17 lap per skier at pace 1 and 1.70 at pace 2 (x 1.45 = 2^PACE_LAPS_EXP).
+const PACE_LAPS_EXP = 0.55;
+const paceOf = (map) => (map.pace > 0 ? map.pace : 1);
+// Lines (same rule as the game, src/sim/skiers.js): nobody waits longer than his patience (PATIENCE s-sim: the base
+// patience of a skier with no other lift to go to; QUEUE.PATIENCE_MAX is the far end); past it the skier gives up the
+// line (the mood of that wait, -ABANDON_MOOD, and no ride). The old model charged the whole theoretical wait (up to
+// 400 s per ride): a saturated big map read mood 30 where the real game measures 60-67 (tools/autoplay.js, Les Trois
+// Hameaux, about 1 abandon per skier and a mean wait of 28 s-sim).
+const PATIENCE = +(process.env.PAT || B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT), ABANDON_MOOD = 3;
 const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.CLEAR_COST_PER_M2 * WIDTH * len * 0.5 * map.treeDensity; // forest share of the piste
 const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.CLEAR_COST_PER_M2 * 16 * len * map.treeDensity * 2 / 3; // 16 m corridor
 
@@ -340,7 +351,11 @@ function moodModel(S, ctx) {
   let rideSum = 0;
   for (const l of S.lifts) rideSum += l.len / B.LIFTS[l.type].speed;
   const free = B.QUEUE.FREE_BASE + B.QUEUE.FREE_RIDE * (S.lifts.length ? rideSum / S.lifts.length : 60);
-  mood += M.queuePerSecond * Math.max(0, ctx.wait - free) * rides;
+  const waited = Math.min(ctx.wait, PATIENCE);
+  mood += M.queuePerSecond * Math.max(0, waited - free) * rides;
+  // rides wanted but not served = lines given up after the patience
+  const gaveUp = Math.min(B.QUEUE.FEDUP_ABANDONS, Math.max(0, ctx.ridesWanted - rides));
+  if (ctx.wait > PATIENCE) mood += (M.queuePerSecond * Math.max(0, PATIENCE - free) - ABANDON_MOOD) * gaveUp;
   // services
   const hasRestaurant = (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0) > 0;
   const hasCafe = (S.blds.cafe || 0) > 0;
@@ -530,8 +545,8 @@ function simDay(S, plan, st) {
 
   // --- lift capacity
   let cap = 0;
-  for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type); }
-  const rides0 = RIDES * travelGain(S.lifts);   // rides per visitor wanted (lifts not saturated)
+  for (let li = 0; li < S.lifts.length; li++) { const l = S.lifts[li]; if (E && E.closeLift === li) continue; if (S.wx === 'storm' && B.LIFTS[l.type].windClosed) continue; cap += liftRides(l.type) * paceOf(map); }
+  const rides0 = RIDES * travelGain(S.lifts) * Math.pow(paceOf(map), PACE_LAPS_EXP);   // rides per visitor wanted (lifts not saturated)
   const need = visitors * rides0;
   const rho = cap > 0 ? need / cap : (need > 0 ? 9 : 0);
   const waitOf = (x) => (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
@@ -543,7 +558,7 @@ function simDay(S, plan, st) {
   for (let li = 0; li < S.lifts.length; li++) {
     const l = S.lifts[li];
     if (!l.access || (E && E.closeLift === li) || (S.wx === 'storm' && B.LIFTS[l.type].windClosed)) continue;
-    capAccess += B.LIFTS[l.type].seats / B.LIFTS[l.type].interval * 40;
+    capAccess += B.LIFTS[l.type].seats / B.LIFTS[l.type].interval * 40 * paceOf(map);
   }
   const rhoPeak = capAccess > 0 ? 0.35 * visitors / capAccess : 0;
   const waitPeak = waitOf(rhoPeak);
@@ -585,7 +600,7 @@ function simDay(S, plan, st) {
   S.lastOcc = d.occupancy; S.lastAttract = d.attract; S.lastMarket = d.marketVisitors / Math.max(0.3, d.calendar || 1);
 
   // --- mood & reputation
-  const mood = visitors > 0 ? moodModel(S, { ridesPerVisitor, wait, quality, pref, foodServed }) : null;
+  const mood = visitors > 0 ? moodModel(S, { ridesPerVisitor, ridesWanted: rides0, wait, quality, pref, foodServed }) : null;
   let schoolBonus = S.blds.school > 0 ? B.BUILDINGS.school.reputationBonus : 0;
   if (E) eventResolve(S, E, mood);
   if (mood != null) S.rep += (Math.min(100, mood + schoolBonus) - S.rep) * B.REPUTATION.LERP;
@@ -734,7 +749,7 @@ function paybackTable(map, runs) {
     const len = Math.max(B.LIFTS[t].minLen, Math.min(B.LIFTS[t].maxLen, typicalLen[t]));
     const cost = liftCost(map, t, len);
     // marginal: carries 70 % of its capacity worth of visitors, bottleneck assumed
-    const carried = (liftRides(t) * 0.7) / (RIDES * planGain);
+    const carried = (liftRides(t) * paceOf(map) * 0.7) / (RIDES * planGain * Math.pow(paceOf(map), PACE_LAPS_EXP));
     row(`${t} ${len.toFixed(0)}m`, cost, carried * revPerVisitor - liftUp({ type: t, len }));
   }
   const N = visDay;

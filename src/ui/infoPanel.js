@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor, liftFlow } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { pisteExposure } from './compass.js';
@@ -397,7 +397,7 @@ function liftView(g, id) {
   const sOpen = switchRow(t('panel.lift.open'), () => l.open !== false, (v) => { g.lifts?.update?.(id, { open: v }); if ((l.open !== false) !== v) l.open = v; });
   const del = deleteButton(t('panel.delete'), t('panel.lift.refund'), () => removeEntity(g, g.lifts, id));
   const setStatus = cached(statusBadge);
-  const throughput = def.interval ? Math.round((def.seats / def.interval) * 60) : 0;
+  const throughput = Math.round(liftFlow(l.type) * 60);
   // connections of both stations (same rule as pistes)
   const lcBottom = el('div', { class: 'pc-line' }), lcTop = el('div', { class: 'pc-line' }), lcFix = el('div', { class: 'pc-line pc-warn' });
   const lconn = el('div', { class: 'pc-links' }, [lcBottom, lcTop, lcFix]);
@@ -412,7 +412,7 @@ function liftView(g, id) {
     for (const o of opts) {
       const d = LIFTS[o.type];
       const disabled = o.locked || !o.valid || !o.affordable;
-      const sub = o.locked ? `${o.stars}\u2605 ${t('panel.lift.upgradeLocked')}` : !o.valid ? o.reason : !o.affordable ? t('lift.reason.cantAfford') : `${Math.round((d.seats / d.interval) * 60)} / min`;
+      const sub = o.locked ? `${o.stars}\u2605 ${t('panel.lift.upgradeLocked')}` : !o.valid ? o.reason : !o.affordable ? t('lift.reason.cantAfford') : `${Math.round(liftFlow(o.type) * 60)} / min`;
       const b = el('button', { class: 'btn wide', type: 'button', style: { justifyContent: 'space-between', opacity: disabled ? '0.5' : '1', display: 'flex', gap: '8px', textAlign: 'left' } }, [
         el('span', { style: { display: 'flex', flexDirection: 'column' } }, [
           el('span', { style: { fontWeight: '800' }, text: t(`ui.item.${o.type}`) }),

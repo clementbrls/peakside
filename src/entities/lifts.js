@@ -892,7 +892,7 @@ export class LiftSystem {
 
   /**
    * Cable speed, ride time and carrier layout from the lift type and TRAVEL.LIFT_SPEED_SCALE. The boarding interval
-   * stays ~LIFTS[type].interval (same hourly capacity): a faster cable spreads the carriers further apart.
+   * stays ~LIFTS[type].interval / TRAVEL.PACE (same hourly capacity): a faster cable spreads the carriers further apart.
    * rideBase = unscaled ride (patience in the line, QUEUE.FREE_RIDE).
    */
   _setupTiming(rt) {
@@ -901,7 +901,7 @@ export class LiftSystem {
     rt.rideTime = rt.length / rt.speed;
     rt.rideBase = rt.length / def.speed;
     const loop = rt.oneWay ? rt.length : 2 * rt.length;
-    const nCar = Math.max(2, Math.round(loop / (rt.speed * def.interval)));
+    const nCar = Math.max(2, Math.round(loop / (rt.speed * def.interval / TRAVEL.PACE))); // map pace: boards PACE x the skiers
     rt.loop = loop; rt.nCar = nCar; rt.spacing = loop / nCar;
     rt.interval = rt.spacing / rt.speed; // effective boarding interval (keeps carriers aligned with boarding)
     rt.throughput = def.seats / rt.interval; // skiers per sim second
