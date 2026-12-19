@@ -171,6 +171,7 @@ export default {
   'panel.credits.text3': 'Merci d’avoir joué !',
   'panel.credits.dem': 'Relief réel (Vallée inconnue, Stations réelles) : produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Les organismes chargés du programme Copernicus, par la loi ou par délégation, n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.',
   'panel.credits.osm': 'Routes des Stations réelles : © les contributeurs d’OpenStreetMap, données sous licence ODbL (openstreetmap.org/copyright).',
+  'panel.credits.version': 'Version {v}',
 
   // réglages
   'panel.settings.title': 'Paramètres',

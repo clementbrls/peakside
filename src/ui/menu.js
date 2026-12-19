@@ -12,6 +12,7 @@ import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/object
 import { mapDisplayScale } from '../world/altitude.js';
 import { loadProfile, saveProfile, PLAYER_COLORS, cleanCode } from '../net/index.js';
 import { pwaState, onPwaChange, applyUpdate, promptInstall, iosInstallHint } from '../pwa/pwa.js';
+import { APP_VERSION } from '../config/version.js';
 
 export { QUALITY_KEY };
 
@@ -144,6 +145,8 @@ export function showMainMenu(root, h) {
   wrap.append(snow);
   const card = el('div', { class: 'panel menu-card' });
   wrap.append(card);
+  // the game version, discreet, at the bottom of the screen (also in Settings > Credits)
+  wrap.append(el('div', { class: 'menu-version', text: `Peakside v${APP_VERSION}` }));
   root.append(wrap);
 
   function start(mapId) {
