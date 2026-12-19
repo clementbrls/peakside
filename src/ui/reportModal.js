@@ -219,7 +219,7 @@ export class ReportModal {
 
   _startNextDay() {
     const g = this.game;
-    if (g.net?.isGuest) { g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' }); return; } // the host continues for everybody
+    if (g.net?.isGuest) return; // the host continues for everybody (meanwhile: "Waiting for the host" under the clock, hud.js)
     if (g.state.time.phase === 'night') g.simulation?.startNextDay?.();
   }
 
@@ -419,8 +419,7 @@ export class ReportModal {
           btn.disabled = true;
           g.events.emit('sfx', { name: 'click' });
           m.close();
-          if (g.net?.isGuest) g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' });
-          else g.simulation?.startNextSeason?.();
+          if (!g.net?.isGuest) g.simulation?.startNextSeason?.(); // guest: "Waiting for the host" under the clock
         },
       });
       const mapBtn = pisteMapButton(g, { className: 'btn' }); // the season's piste map, to keep or share

@@ -145,6 +145,14 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .chip-date { cursor: pointer; }
 .season-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 45; pointer-events: none; max-width: min(340px, calc(100vw / var(--ui-zoom, 1) - 16px)); padding: 7px 11px; border-radius: 12px; background: rgba(255, 255, 255, .94); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 13px; font-weight: 700; line-height: 1.35; color: var(--text); }
 .season-pop[hidden] { display: none; }
+/* multiplayer guest: why time stands still (hud.js _refreshNet), under the clock */
+.hud .net-pill { position: absolute; height: 30px; padding: 0 12px 0 9px; gap: 6px; border-radius: 15px; font-size: 13px; font-weight: 800; color: var(--muted); pointer-events: none; animation: netPillIn .25s ease-out; }
+.hud .net-pill[hidden] { display: none; }
+.net-pill .net-pill-ico { display: flex; color: var(--accent); }
+.net-pill.net-away .net-pill-ico { color: #8c7ad6; }
+.net-pill.net-wait .net-pill-ico { animation: netPillPulse 1.8s ease-in-out infinite; }
+@keyframes netPillIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes netPillPulse { 50% { opacity: .45; } }
 .clock-day { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(127, 140, 180, .15); }
 .clock-day > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f2c94c, #f08a4b); border-radius: 0 2px 2px 0; transition: width .4s linear; }
 .speed-inline { display: flex; align-items: center; gap: 2px; padding: 3px; margin-left: 2px; background: rgba(127, 140, 180, .12); border-radius: 11px; }

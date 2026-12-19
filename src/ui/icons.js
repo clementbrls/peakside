@@ -31,6 +31,8 @@ const P = {
   play2: '<path d="M4 5l7 7-7 7zM12 5l7 7-7 7z"/>',
   play3: '<path d="M2.5 5l5.5 7-5.5 7zM9.5 5l5.5 7-5.5 7zM16.5 5l5 7-5 7z"/>',
   toEnd: '<path d="M4.5 5l10 7-10 7z"/><path d="M19 5v14"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  moon: '<path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M6 15l6-6 6 6"/>',
