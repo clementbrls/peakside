@@ -28,6 +28,14 @@ function closeModals() {
   }
 }
 
+/** where the skiers' day went, in % of their time on the resort: ski / ride / queue / walk / in buildings / other, and the mean time on the resort (s-sim) */
+export function dayShare(f) {
+  const tot = f.tSki + f.tRide + f.tQueue + f.tWalk + f.tIn + f.tOther;
+  if (!(tot > 0)) return null;
+  const p = (v) => Math.round(100 * v / tot);
+  return { ski: p(f.tSki), ride: p(f.tRide), queue: p(f.tQueue), walk: p(f.tWalk), inside: p(f.tIn), other: p(f.tOther), present: f.gone ? Math.round(tot / f.gone) : 0 };
+}
+
 async function runWeek(g) {
   const dev = g.dev;
   if (!dev.startTurbo(1)) return false;
@@ -71,6 +79,7 @@ export async function autoplay(opts = {}) {
       let acc = 0, n80 = 0;
       for (const r of rides) { if (acc >= 0.8 * tot) break; acc += r; n80++; }
       flow = { agents: f.gone, laps: f.gone ? Math.round(100 * f.rides / f.gone) / 100 : 0, seen2: f.gone ? Math.round(100 * f.seen2 / f.gone) : 0,
+        runs: f.gone ? Math.round(100 * f.runs / f.gone) / 100 : 0, share: dayShare(f), tired: f.gone ? Math.round(100 * f.tired / f.gone) : 0, left: { fedUp: f.lvFedUp, blocked: f.lvBlocked, nothing: f.lvNothing, noExit: f.lvNoExit, sad: f.lvSad, rush: f.lvRush, tired: f.tired, homeRush: f.homeRush, missed: f.missed },
         abandons: f.abandons, balks: f.balks, liftRides: tot, lifts80: rides.length ? Math.round(100 * n80 / rides.length) : 0, idleLifts: rides.filter((r) => r < 5).length };
     } catch (e) { flow = null; }
   });

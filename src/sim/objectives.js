@@ -5,7 +5,7 @@ import { t } from '../core/i18n.js';
 
 const STORAGE_KEY = 'peakside.progress';
 const CHECK_INTERVAL = 0.5;       // seconds (real) between dirty-triggered checks
-const HAPPY_MOOD = 75;            // 'happyDay' mission: average satisfaction of a day
+const HAPPY_MOOD = 70;            // 'happyDay' mission: average satisfaction of a day
 const FOOD = { cafe: 1, restaurant: 1, summitRestaurant: 1 };
 const CHAIRS = { chair2: 1, chair4: 1, chair6: 1, gondola: 1 };
 const WATCHED_EVENTS = ['pistes:changed', 'lifts:changed', 'buildings:changed', 'network:rebuilt', 'game:loaded'];

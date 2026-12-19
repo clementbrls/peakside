@@ -26,7 +26,7 @@ const SKI_AVG = PISTE.SKI_SPEED[1] * 0.9;
 // real time of a run / its graph cost (len / SKI_AVG, the same for every level) by skier level, measured on Le Petit
 // Bois (Dec. 2026): beginners ~2.4x, level 1 ~1.2x, levels 2-3 a bit faster (kept at 1: the deadline stays safe).
 // Only the way-back deadline uses it (homeRoute().board, skiers.js _planFactor), not the routing.
-export const BOARD_SKI_K = [2.4, 1.2, 1, 1];
+export const BOARD_SKI_K = [2, 1.2, 1, 1];   // (2.4 before the levels' speeds were brought closer, PISTE.SKI_SPEED)
 const BASE_WALK = 160;         // lift bottoms / villages linked on foot within this (m, summed walk links) form one base area
 const ALT_DIST = 150;          // a lift whose bottom is this close (same base area) may be a "parallel" alternative
 const MAX_HOMES = 16;          // village bitmasks (returnFor) are 16-bit
@@ -200,11 +200,17 @@ export class Graph {
 
   /** meters of pistes reachable from home AND served by lifts, per difficulty [green, blue, red, black] */
   /** home nodes (villages + arrival bases) with arrival weights (served piste meters reachable from each; equal when none) */
-  homeWeights() {
+  homeWeights(level = -1) {
     this._flush();
-    const tot = this._homeReach.reduce((a, b) => a + b, 0);
+    // a skier of a known level goes where there are pistes for him (all villages when there are none anywhere)
+    let reachOf = this._homeReach;
+    if (level >= 0 && this._homeReachL && this._homeReachL.length === this.homeNodes.length) {
+      const rl = this._homeReachL.map((r) => r[level]);
+      if (rl.some((m) => m > 0)) reachOf = rl;
+    }
+    const tot = reachOf.reduce((a, b) => a + b, 0);
     // x BUILDINGS[type].arrivals for arrival bases that define it (parking...), villages 1
-    return this.homeNodes.map((n, i) => ({ node: n, w: (tot > 0 ? this._homeReach[i] : 1) * (this._homeArr ? this._homeArr[i] ?? 1 : 1) }));
+    return this.homeNodes.map((n, i) => ({ node: n, w: (tot > 0 ? reachOf[i] : 1) * (this._homeArr ? this._homeArr[i] ?? 1 : 1) }));
   }
 
   /** nearest home node to a point */
@@ -654,6 +660,24 @@ export class Graph {
       for (const e of edges) if (e.kind === 'piste' && e.served && sn[e.from]) m += e.len;
       return m;
     });
+    // the same per skier level: only over pistes the level skis (FIT >= 0), counting those it enjoys. A beginner does
+    // not arrive at a village whose lifts only lead to reds (he would leave at once: "nothing for me")
+    this._homeReachL = this.homeNodes.map((h) => [0, 1, 2, 3].map((L) => {
+      const seen = new Uint8Array(nodes.length), stack = [h];
+      let m = 0;
+      if (h < 0) return 0;
+      seen[h] = 1;
+      while (stack.length) {
+        const u = stack.pop();
+        for (const ei of this.out[u]) {
+          const e = edges[ei];
+          if (!e.served) continue;
+          if (e.kind === 'piste') { const f = FIT[L][Math.max(0, Math.min(3, e.difficulty))]; if (f < 0) continue; if (f > 0) m += e.len; }
+          if (!seen[e.to]) { seen[e.to] = 1; stack.push(e.to); }
+        }
+      }
+      return m;
+    }));
     const cl = [0, 0, 0, 0];
     for (const e of edges) {
       if (e.kind === 'piste' && e.served && this._reachServed[e.from]) cl[Math.max(0, Math.min(3, e.difficulty))] += e.len;

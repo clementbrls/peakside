@@ -69,7 +69,7 @@ const RIDES = B.DEMAND.ESTIMATED_RIDES_PER_VISITOR;   // at the configured TRAVE
 // lifts. Lap = ride (len / cable speed) + the run down (~1.3 x len at the mix-weighted ski speed, slope factor ~0.8) +
 // a short walk + a fixed line / boarding overhead that does not scale. travelGain = lap at the configured scales
 // (balance.js as written) / lap at the scales of this run: exactly 1 without --travel.
-const LAP_WALK_M = 40, LAP_OVERHEAD_S = 15;
+const LAP_WALK_M = 100, LAP_OVERHEAD_S = 6;
 const SKI_MIX = B.LEVEL_MIX.reduce((s, p, i) => s + p * B.PISTE.SKI_SPEED[i] * 0.8, 0);
 function lapTime(lifts, kl, ks, kw) {
   let s = 0;
@@ -84,20 +84,31 @@ function travelGain(lifts) {
 const WIDTH = 20;
 const SHARE_GEAR = B.LEVEL_MIX.reduce((s, p, i) => s + p * B.SKIER.NEEDS_GEAR[i], 0);   // ~0.325
 const EAT_RESTAURANT = 0.55, EAT_CAFE_ALONE = 0.4, EAT_CAFE_WITH_RESTO = 0.2;
-const FRICTION = -8;               // unmodelled mood friction (walking, crowds, bad turns...)
+const FRICTION = 8;                // unmodelled mood friction (START_MOOD is neutral since the "ski day" time model)
+const PISTES_PER_DAY = 5;          // whole pistes a skier skis in a day (the snow quality mood is per piste, src/sim/skiers.js _finishRun)
+// Lines, in the time scale of balance.js QUEUE (every line time is the first model's x QK = 0.4, and / the map's pace)
+const QK = B.QUEUE.GREEN / 20;
 
 const liftRides = (type) => (B.LIFTS[type].seats / B.LIFTS[type].interval) * OPEN_SECONDS * USABLE;
-// Map pace (balance.js "Map pace", maps.js `pace`): on a big map every lift boards pace x the skiers and travel is
-// pace x faster, so the skiers want more laps: measured with tools/autoplay.js on Les Trois Hameaux while the lifts
-// were not saturated, 1.17 lap per skier at pace 1 and 1.70 at pace 2 (x 1.45 = 2^PACE_LAPS_EXP).
-const PACE_LAPS_EXP = 0.55;
+// Map pace (balance.js "Map pace", maps.js `pace`): every lift boards pace x the skiers and travel is pace x faster,
+// to make up for lifts and runs that are about pace x longer than on Le Petit Bois. In this model the laps wanted
+// follow the pace (exponent 1): the seats a visitor needs and the seats a lift gives grow together, so the capacity per
+// visitor is the same on every map. Measured in the real game (tools/laps-check.js, lift rides per skier and per day):
+// Le Petit Bois 4.2-4.6 (pace 1), Val Meleze 4.9-5.2 (1.3), Aiguille Blanche 4.7-5.8 (1.6), Vallee inconnue 4.3-5.3 and
+// Stations reelles 3.9-6.0 (measured at pace 2). RIDES_SEEN is what the target check compares to 4-6.
+const PACE_LAPS_EXP = 1;
+const RIDES_SEEN = { petitbois: 4.4, valmeleze: 5.0, aiguille: 5.2, procedural: 4.8, stations: 5.0 };
 const paceOf = (map) => (map.pace > 0 ? map.pace : 1);
 // Lines (same rule as the game, src/sim/skiers.js): nobody waits longer than his patience (PATIENCE s-sim: the base
 // patience of a skier with no other lift to go to; QUEUE.PATIENCE_MAX is the far end); past it the skier gives up the
 // line (the mood of that wait, -ABANDON_MOOD, and no ride). The old model charged the whole theoretical wait (up to
 // 400 s per ride): a saturated big map read mood 30 where the real game measures 60-67 (tools/autoplay.js, Les Trois
 // Hameaux, about 1 abandon per skier and a mean wait of 28 s-sim).
-const PATIENCE = B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT, ABANDON_MOOD = 3;
+const PATIENCE = B.QUEUE.PATIENCE_BASE * B.QUEUE.PATIENCE_NO_ALT, ABANDON_MOOD = -B.SKIER.MOOD.abandon;
+// In a saturated line the skiers who do board waited about WAIT_SEEN x their patience (the others turned away before:
+// measured ~9 s-sim against a patience of 16-24, tools/laps-check.js), and up to TURNED_MAX lines per ride are not even
+// joined (SKIER.MOOD.balk each).
+const WAIT_SEEN = 0.45, TURNED_MAX = 0.6;
 const pisteCost = (map, len) => B.PISTE.COST_BASE + B.PISTE.COST_PER_M2 * WIDTH * len + B.PISTE.CLEAR_COST_PER_M2 * WIDTH * len * 0.5 * map.treeDensity; // forest share of the piste
 const liftCost = (map, type, len) => B.LIFTS[type].cost + B.LIFTS[type].costPerM * len + B.PISTE.CLEAR_COST_PER_M2 * 16 * len * map.treeDensity * 2 / 3; // 16 m corridor
 
@@ -474,7 +485,7 @@ function moodModel(S, ctx) {
   mood += runMood * rides;
   mood += WEATHER_MOOD(S.wx);
   mood += Math.max(M.ticketMin, Math.min(M.ticketMax, ((ctx.pref - S.price) / ctx.pref) * 20));
-  mood += M.qualityFactor * (ctx.quality - 0.5);
+  mood += M.qualityFactor * PISTES_PER_DAY * (ctx.quality - 0.5);
   // lift comfort (weighted by capacity) and tbar penalty for beginners
   let capSum = 0, comfort = 0, tbar = 0;
   for (const l of S.lifts) { const r = liftRides(l.type); capSum += r; comfort += r * B.LIFTS[l.type].comfort; if (l.type === 'tbar') tbar += r; }
@@ -482,12 +493,18 @@ function moodModel(S, ctx) {
   // queue: the tolerated wait grows with the ride (LIFT_MODEL §3.4): free = FREE_BASE + FREE_RIDE x mean ride time
   let rideSum = 0;
   for (const l of S.lifts) rideSum += l.len / B.LIFTS[l.type].speed;
-  const free = B.QUEUE.FREE_BASE + B.QUEUE.FREE_RIDE * (S.lifts.length ? rideSum / S.lifts.length : 60);
-  const waited = Math.min(ctx.wait, PATIENCE);
+  const free = (B.QUEUE.FREE_BASE + B.QUEUE.FREE_RIDE * (S.lifts.length ? rideSum / S.lifts.length : 60));
+  // calibration: QUEUE times are the same on every map, but on a map of pace k the lines move k x faster and the skiers
+  // leave a slow line k x sooner for another lift; with the plain patience the model's mood on the big maps was 12-15
+  // points under the real game (Aiguille Blanche 58 / 64 / 67 over three seasons, tools/laps-check.js)
+  const pat = PATIENCE / ctx.pace;
+  const waited = Math.min(ctx.wait, WAIT_SEEN * pat + free);
   mood += M.queuePerSecond * Math.max(0, waited - free) * rides;
+  // lines that look too long are not joined (balks): none while the wait is tolerated, TURNED_MAX per ride at the patience
+  mood += M.balk * TURNED_MAX * Math.max(0, Math.min(1, (ctx.wait - free) / Math.max(1, pat - free))) * rides;
   // rides wanted but not served = lines given up after the patience
   const gaveUp = Math.min(B.QUEUE.FEDUP_ABANDONS, Math.max(0, ctx.ridesWanted - rides));
-  if (ctx.wait > PATIENCE) mood += (M.queuePerSecond * Math.max(0, PATIENCE - free) - ABANDON_MOOD) * gaveUp;
+  if (ctx.wait > pat) mood += (M.queuePerSecond * Math.max(0, pat - free) - ABANDON_MOOD) * gaveUp;
   // services
   const hasRestaurant = (S.blds.restaurant || 0) + (S.blds.summitRestaurant || 0) > 0;
   const hasCafe = (S.blds.cafe || 0) > 0;
@@ -687,7 +704,8 @@ function simDay(S, plan, st) {
   const rides0 = RIDES * travelGain(S.lifts) * Math.pow(paceOf(map), PACE_LAPS_EXP);   // rides per visitor wanted (lifts not saturated)
   const need = visitors * rides0;
   const rho = cap > 0 ? need / cap : (need > 0 ? 9 : 0);
-  const waitOf = (x) => (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
+  const lineK = QK / paceOf(map);
+  const waitOf = (x) => lineK * (x <= 0 ? 0 : x < 0.97 ? 5 + (12 * x * x) / (1.05 - x) : Math.min(400, 100 + 250 * (x - 0.97)));
   const wait = waitOf(rho);
   S.rhoAvg = S.rhoAvg == null ? rho : S.rhoAvg * 0.8 + rho * 0.2;
   // morning rush on the arteries (LIFT_MODEL §5 step 8, REPORTED ONLY, weight 0): 35 % of the visitors leave the
@@ -745,7 +763,7 @@ function simDay(S, plan, st) {
   const upMood = (S.wx === 'sunny' ? EAT_RESTAURANT * foodServed * ((upgOf('restaurant').sunMood * (S.upg.restaurant || 0) + upgOf('summitRestaurant').sunMood * (S.upg.summitRestaurant || 0)) / Math.max(1, services.food)) : 0)
     + (cold && hasCafe ? (hasRestaurant ? EAT_CAFE_WITH_RESTO : EAT_CAFE_ALONE) * upgOf('cafe').coldMood * upgShare(S, 'cafe') : 0)
     + SHARE_GEAR * 0.8 * upgOf('rental').mood * upgShare(S, 'rental');
-  const mood = visitors > 0 ? Math.min(100, moodModel(S, { ridesPerVisitor, ridesWanted: rides0, wait, quality, pref, foodServed }) + upMood) : null;
+  const mood = visitors > 0 ? Math.min(100, moodModel(S, { ridesPerVisitor, ridesWanted: rides0, wait, quality, pref, foodServed, pace: paceOf(map) }) + upMood) : null;
   let schoolBonus = S.blds.school > 0 ? B.BUILDINGS.school.reputationBonus : 0;
   if (E) eventResolve(S, E, mood);
   if (mood != null) S.rep += (Math.min(100, mood + schoolBonus) - S.rep) * B.REPUTATION.LERP;
@@ -796,14 +814,14 @@ function simDay(S, plan, st) {
   // adaptive ticket price (player looks at queues/visitors every few days)
   if (S.day % 3 === 0) {
     // long lines: dearer, up to the fair price (1 / 0.7 of the advised one); empty lifts: back down
-    if (wait > 45) S.k = Math.min(1.45, S.k + 0.06); else if (rho < 0.7) S.k = Math.max(0.9, S.k - 0.04);
+    if (wait > 45 * lineK) S.k = Math.min(1.45, S.k + 0.06); else if (rho < 0.7) S.k = Math.max(0.9, S.k - 0.04);
     S.price = Math.max(5, Math.round(advised * S.k));
   }
 
   st.days++; st.visitors += visitors; st.mood += mood == null ? 0 : mood; st.moodDays += mood == null ? 0 : 1;
   st.ticket += ticket; st.food += food; st.rental += rental; st.school += school; st.lodging += lodging; st.guestRev += guestRev; st.rev += rev; if (S.stars >= 4) { st.rev4 += rev; st.guest4 += guestRev; }
   st.upLift += upLift; st.upB += upB; st.groom += groom + snowcost; st.interest += interest; st.loan += loanPay;
-  st.wait += wait; st.rho += rho; st.rhoPeak += rhoPeak; st.waitPeak += waitPeak; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
+  st.ridesPV += ridesPerVisitor * visitors; st.wait += wait; st.rho += rho; st.rhoPeak += rhoPeak; st.waitPeak += waitPeak; st.guests += d.lodgingGuests; st.price += S.price; st.pref += pref;
   st.maxDay = Math.max(st.maxDay, visitors); st.minMoney = Math.min(st.minMoney, S.money);
   st.closedAll += closed && S.pistes.length ? 1 : 0; st.closedPart += snow.open > 0 && snow.open < 1 ? 1 : 0; st.poor += snow.poor > 0 ? 1 : 0; st.smNights += S.smRan ? 1 : 0;
   st.low += S.snowLow; st.high += S.snowHigh; if (S.day === B.TIME.SEASON_WEEKS) { st.lowEnd = S.snowLow; st.highEnd = S.snowHigh; }
@@ -832,7 +850,7 @@ function runMap(map, seed, starter = STARTER, nSeasons = SEASONS) {
         if (ok) { const rem = ok * (1 + B.LOANS.FLAT_INTEREST); S.money += ok; S.loans.push({ remaining: rem, daily: rem / B.LOANS.DURATION_DAYS, days: B.LOANS.DURATION_DAYS }); S.loanTaken = ok; buyPhase(S, plan); }
       }
     }
-    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
+    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, ridesPV: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     if (VERBOSE) console.log(`${map.id} season ${s}`);
     for (let day = 1; day <= B.TIME.SEASON_WEEKS; day++) {
       S.day = day; simDay(S, plan, st);
@@ -938,6 +956,18 @@ function targetsCheck(allRuns) {
       const reach2 = full.filter((r) => r.seasons[1].stars >= 2).length / full.length;
       console.log(`${ok(reach2 >= 0.75)} Petit Bois ★2 reached by end of season 2 in ${(reach2 * 100).toFixed(0)}% of runs`);
     }
+  }
+  // Lift rides per skier and per day (the "ski day" time model, docs/GDD.md): what a skier rides when the lifts are free
+  // (measured in the real game, RIDES_SEEN) x the share of the wanted rides that the scripted player's lifts serve.
+  for (const map of MAPS) {
+    const rs = allRuns[map.id], seen = RIDES_SEEN[map.id];
+    if (!rs || !seen) continue;
+    const wanted = RIDES * Math.pow(paceOf(map), PACE_LAPS_EXP);
+    // seasons 3-5: in seasons 1-2 the scripted player of the big maps runs saturated lifts on purpose (it saves for the
+    // next one), which the bot of the real game does not (4.3-5.3 rides there from season 1)
+    const per = [2, 3, 4].map((i) => avg(rs.map((r) => (r.seasons[i].st.ridesPV / Math.max(1, r.seasons[i].st.visitors) / wanted) * seen)));
+    const lo = Math.min(...per), hi = Math.max(...per);
+    console.log(`${ok(lo >= 3.4 && hi <= 6.5)} ${map.id}: lift rides per skier and per day, seasons 3-5, about 4-6: ${per.map((x) => x.toFixed(1)).join(' / ')}`);
   }
   if (allRuns.valmeleze) {
     const rs = allRuns.valmeleze;
@@ -1094,7 +1124,7 @@ function paceRun(map, seed, nSeasons, sinks = !flag('no-sinks')) {
   let wk = 0;
   for (let s = 1; s <= nSeasons; s++) {
     S.season = s; S.seasonNet = 0; resetSnow(S); S.wx = 'cloudy'; S.k = 1.0; S.price = null;
-    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
+    const st = { days: 0, visitors: 0, mood: 0, moodDays: 0, ticket: 0, food: 0, rental: 0, school: 0, lodging: 0, guestRev: 0, rev: 0, rev4: 0, guest4: 0, upLift: 0, upB: 0, groom: 0, interest: 0, loan: 0, ridesPV: 0, wait: 0, rho: 0, rhoPeak: 0, waitPeak: 0, guests: 0, price: 0, pref: 0, maxDay: 0, minMoney: Infinity, closedAll: 0, closedPart: 0, poor: 0, smNights: 0, low: 0, high: 0, lowEnd: 0, highEnd: 0 };
     const got0 = buy(wk);
     missions(0); got0.push(...buy(wk));
     if (s === 2 && S.loans.length === 0) {
