@@ -60,7 +60,7 @@ tout cela dans le panneau de la remontée, dans les pensées des skieurs et dans
   `tools/laps-check.js`). Les intervalles d'embarquement sont ÷ 2,5 (débit × 2,5) et tous les temps de file de `QUEUE`
   ÷ 2,5 (patience de base 16 s-sim, attente tolérée 3,2 s + 0,048 × montée, vert 8 s, orange 24 s) ; une minute
   ressentie = 1,6 s-sim. Fatigue 0,08–0,16 par piste : rarement 1 avant 16:30.
-- **Débits** (`LIFTS[type].seats / interval`, au rythme 1 ; × le rythme de la carte, voir `liftFlow`) : tapis 2,5 skieurs/s (1 place, 0,4 s) · téléski 2,08 (2 places, 0,96 s) · TSF2 2,86 (2 places, 0,7 s) · TSD4 5,0 (4 places, 0,8 s) · TSD6 6,67 (6 places, 0,9 s) · télécabine 8,0 (8 places, 1,0 s : recalculé, 6,67 avec 1,2 s). Intervalles resserrés du paquet « balance2 » pour que le haut débit pèse ; l'écartement visuel des sièges suit (vérifié : pas de chaîne continue à ×1 ni ×4).
+- **Débits** (`LIFTS[type].seats / interval`, au rythme 1 ; × le rythme de la carte, voir `liftFlow`) : tapis 2,5 skieurs/s (1 place, 0,4 s) · téléski 2,08 (2 places, 0,96 s) · TSF2 2,86 (2 places, 0,7 s) · TSD4 5,0 (4 places, 0,8 s) · TSD6 6,67 (6 places, 0,9 s) · télécabine 8,0 (8 places, 1,0 s : recalculé, 6,67 avec 1,2 s). Intervalles resserrés du paquet « balance2 » pour que le haut débit pèse ; l'écartement visuel des sièges suit (vérifié à ×1 : pas de chaîne continue ; ×4 non vérifié).
 - Les nombres en s-sim des sections suivantes (patience 40–60 s, seuils 20 / 60 s, `PLAN_HORIZON` 480…) datent du
   premier modèle : les valeurs en vigueur sont celles de `balance.js` (`QUEUE`, `CHOICE` : `PLAN_HORIZON` 180,
   `RETURN_MARGIN` 10, `PLAN_SLACK` 24, `WALK_COST` 12 ; `graph.js` : `BOARD_SKI_K` [2 ; 1,2 ; 1 ; 1]).
