@@ -87,4 +87,4 @@ Built with [three.js](https://threejs.org/), [Vite](https://vite.dev/), [PeerJS]
 
 ## Licence
 
-Licence : à définir.
+Code: [MIT](LICENSE) — anyone can use, modify and redistribute it, including commercially. The OpenStreetMap-derived road data stays under the ODbL and the Copernicus relief data under its own terms (see the exceptions at the end of [LICENSE](LICENSE)); bundled libraries and fonts keep their licences.
