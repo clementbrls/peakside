@@ -9,6 +9,8 @@
 //               has lifts (graph._homeReachL); green for beginners, blue for intermediates, red for experts
 //   capacity  - a lift that turns skiers away (balks + abandons) or keeps long lines is upgraded, else doubled
 //   services  - café, rental, restaurant, school, patrol, summit restaurant, by visitors per service (servicesPer)
+//   sector    - big maps, from ★3: once the lifts around the village are many, a long link (gondola once unlocked, else
+//               a long chair) to new ground, then chairs and pistes around its top, a restaurant up there
 //   growth    - towards the next star: km of pistes (a piste from a lift top first, then a new lift + its piste),
 //               bigger lifts once unlocked
 // A step that cannot pay for what it wants sets `wanting` (saving); lower steps may then only spend a small share of
@@ -22,7 +24,7 @@ export const PROFILE = {
   actions: 6,            // purchases per week at most
   actEvery: 1,           // plays every n weeks (1 = every week)
   reserveWeeks: 2,       // weeks of running costs kept in cash
-  order: ['missions', 'returns', 'coverage', 'capacity', 'services', 'growth'],
+  order: ['missions', 'returns', 'coverage', 'capacity', 'services', 'sector', 'growth'],
   perBase: true,         // coverage from every base with lifts (not only somewhere)
   levels: [0, 1, 2, 3],  // levels the coverage step serves
   upgrades: true,        // capacity: upgrade / double saturated lifts
@@ -42,6 +44,9 @@ export const PROFILE = {
   mistakes: 0,           // chance per action of a careless one (random colour, building in a random place)
   pistesPerTop: 4,       // growth: pistes from one lift top before a new lift
   chairFirst: true,      // growth: a chair (once unlocked) rather than a t-bar
+  sectors: 4,            // big maps: new sectors opened by a link lift at most (0 = never)
+  sectorAfter: 12,       // ... once the resort has this many lifts
+  sectorLifts: 5,        // lifts built around a link top before the next sector
 };
 
 const k = (x) => `${Math.round((x || 0) / 1000)}k`;
@@ -408,11 +413,85 @@ const STEPS = {
       const key = `${w.type}:${s.time.season}:${s.time.day}`;
       if (ctx.memory.svcTried[key]) continue;
       ctx.memory.svcTried[key] = true;
-      const prop = ctx.plan.building(w.type, { nearTop: w.nearTop || w.type === 'summitRestaurant', base: w.base });
+      const where = { nearTop: w.nearTop || w.type === 'summitRestaurant', base: w.base };
+      // no room left around the village (pistes, lifts, lodgings): further out
+      const prop = ctx.plan.building(w.type, where) || (where.nearTop ? null : ctx.plan.building(w.type, { ...where, wide: true }));
       if (buildIf(ctx, P, budget, prop, w.type === 'patrolCenter' && ctx.stars >= 3 ? 3 : 1, `service ${w.type}`)) return 'built';
     }
     void g;
     return null;
+  },
+
+  sector(ctx, P, budget) {
+    const g = ctx.game, s = ctx.state, plan = ctx.plan;
+    if (!(P.sectors > 0) || !(g.map.size >= 4000) || ctx.stars < 3) return null;
+    const mem = ctx.memory;
+    mem.sectors ||= [];
+    mem.secTried ||= {};
+    const key = `${s.time.season}:${s.time.day}`;
+    if (mem.secTried[key]) return null;
+    mem.secTried[key] = true;
+    const lifts = plan.lifts();
+    // 1. the open sector: chairs and pistes of every colour around the link top, then a restaurant
+    for (const sec of mem.sectors) {
+      const L = lifts.find((l) => l.id === sec.link);
+      if (!L) continue;
+      if (sec.n < P.sectorLifts && sec.fails < 4) {
+        const diffs = [[1, 0, 2], [0, 1, 2], [2, 1, 0], [1, 2, 0]][sec.n % 4];
+        const from = sec.n >= 3 && sec.tops.length ? lifts.find((l) => l.id === sec.tops[sec.n % sec.tops.length]) || L : L;
+        const before = new Set(s.lifts.map((l) => l.id)), sav0 = budget.saving;
+        const types = ['chair6', 'chair4', 'chair2'].filter((t) => ctx.unlocked('lift', t)).slice(sec.n % 2 ? 1 : 0);
+        if (diffs.some((diff) => budget.saving === sav0 && liftWithPiste(ctx, P, budget, null, diff, 2, `sector L${sec.link}`, { fromTop: from, types }))) {
+          const id = s.lifts.map((l) => l.id).find((i) => !before.has(i));
+          if (id != null) sec.tops.push(id);
+          sec.n++;
+          return 'built';
+        }
+        if (budget.saving === sav0) sec.fails++;   // nothing fits there (not a matter of money)
+        if (budget.saving) return null;
+      }
+      if (!sec.food && sec.n >= 2) {
+        const prop = plan.building('restaurant', { at: { x: L.bx, z: L.bz } });
+        sec.food = true;
+        if (buildIf(ctx, P, budget, prop, 1, `sector L${sec.link}: restaurant`)) return 'built';
+      }
+      if (!sec.home) {
+        // a run back to the village when the ground allows (else the link is ridden down)
+        sec.home = true;
+        const p = plan.pisteFrom(L, 1, { to: L.base ?? 'any', budget: 200 });
+        if (p && buildIf(ctx, P, budget, p, 1, `sector L${sec.link}: run back`)) return 'built';
+      }
+    }
+    // 2. a new sector, once the last one is built
+    if (mem.sectors.length >= P.sectors || s.lifts.length < P.sectorAfter) return null;
+    if (mem.sectors.some((sec) => lifts.some((l) => l.id === sec.link) && sec.n < Math.min(3, P.sectorLifts) && sec.fails < 4)) return null;
+    const types = ['gondola', 'chair6', 'chair4'].filter((t) => ctx.unlocked('lift', t));
+    if (!types.length) return null;
+    // from the busiest village first, then from the top of an earlier link (a sector behind a sector)
+    const bases = plan.bases().filter((b) => b.type === 'home').sort((a, b) => lifts.filter((l) => l.base === b.id).length - lifts.filter((l) => l.base === a.id).length);
+    const starts = bases.slice(0, 1).map((b) => ({ x: b.door.x, z: b.door.z, y: b.y }));
+    for (const sec of mem.sectors) { const L = lifts.find((l) => l.id === sec.link); if (L) starts.push({ x: L.bx, z: L.bz, y: L.by, rings: [12, 20, 28] }); }
+    if (mem.linkTry === s.time.season * 100 + Math.floor(s.time.day / 4)) return null;   // the search is long: once a month
+    // the best link the resort can pay within about a season of its results (a gondola for a rich one, a long chair
+    // otherwise); the link alone is worth nothing: its price and a first chair with its piste
+    let link = mem.linkProp && mem.linkProp.n === s.lifts.length ? mem.linkProp.p : null;
+    if (!link) {
+      const reach = ctx.spendable(P.reserveWeeks) + 20 * Math.max(0, ctx.avgNet(10));
+      for (const type of types) {
+        const p = plan.linkFrom(starts, type, {});
+        if (p && (p.cost + 150000 <= reach || type === types[types.length - 1])) { link = p; break; }
+      }
+      if (link && link.cost + 150000 > reach * 1.5) link = null;   // not for now
+    }
+    mem.linkProp = link ? { p: link, n: s.lifts.length } : null;
+    if (!link) { mem.linkTry = s.time.season * 100 + Math.floor(s.time.day / 4); return null; }
+    const type = link.type;
+    if (!afford(ctx, P, budget, link.cost + 150000, 2, `new sector: ${type}`)) { budget.noGrowth = true; return null; }   // saving: no new lift around the village meanwhile
+    const id = ctx.build(link, 'new sector');
+    mem.linkProp = null;
+    if (id == null) return null;
+    mem.sectors.push({ link: id, n: 0, tops: [], fails: 0, food: false, home: false });
+    return 'built';
   },
 
   growth(ctx, P, budget) {
@@ -424,7 +503,7 @@ const STEPS = {
     if (!lifts.length) return null;
     ctx.memory.growTried ||= {};
     const key = `${s.time.season}:${s.time.day}`;
-    if (ctx.memory.growTried[key] >= 2) return null;
+    if (ctx.memory.growTried[key] >= 2 || budget.noGrowth) return null;
     ctx.memory.growTried[key] = (ctx.memory.growTried[key] || 0) + 1;
     // what the next star lacks: km first; visitors -> capacity / variety; reputation -> nothing to build (mood)
     const kmGap = next ? next.km - km : 0;

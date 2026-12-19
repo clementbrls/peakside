@@ -173,6 +173,68 @@ export class Planner {
     return this.liftFrom([s], type, { higher: 0.6, ...opts });
   }
 
+  /**
+   * A long link lift (gondola, long chair) towards new ground: from near one of `starts` ({x, z, y?, r?: rings}) in
+   * every direction, the longest valid line whose top is at least opts.gap metres from every existing station and has
+   * room for a chair above it (a sector can grow there). opts: lens (m, longest first), gap (900), maxCost, tries (40).
+   * @returns {object|null} lift proposal (+ start: index in `starts`)
+   */
+  linkFrom(starts, type, opts = {}) {
+    const g = this.game, def = LIFTS[type], terr = this.terr;
+    if (!def || !starts.length) return null;
+    const max = def.maxLen * 0.93;
+    const lens = (opts.lens || [2400, 2000, 1700, 1500, 1300, 1100, 900]).filter((l) => l <= max);
+    const gap = opts.gap ?? 900;
+    const existing = this.lifts();
+    const cands = [];
+    starts.forEach((s0, si) => {
+      const sy = s0.y ?? this.h(s0.x, s0.z);
+      for (const r of s0.rings || [30, 50, 70]) {
+        for (let ai = 0; ai < 12; ai++) {
+          const ang = (ai / 12) * Math.PI * 2;
+          const ax = s0.x + Math.cos(ang) * r, az = s0.z + Math.sin(ang) * r;
+          if (!terr.isInside(ax, az, 30) || this.rock(ax, az)) continue;
+          const ay = this.h(ax, az);
+          if (Math.abs(ay - sy) > WALK_MAX_RISE * 0.6) continue;
+          for (let di = 0; di < 36; di++) {
+            const dir = (di / 36) * Math.PI * 2, dx = Math.cos(dir), dz = Math.sin(dir);
+            for (const L of lens) {
+              const bx = ax + dx * L, bz = az + dz * L;
+              if (!terr.isInside(bx, bz, 350) || this.rock(bx, bz)) continue;
+              const rise = this.h(bx, bz) - ay;
+              if (rise < 50 || (def.maxRise && rise > def.maxRise * 0.95)) continue;
+              let near = false;
+              for (const e of existing) if (Math.hypot(e.bx - bx, e.bz - bz) < gap || Math.hypot(e.ax - bx, e.az - bz) < gap) { near = true; break; }
+              if (near) continue;
+              cands.push({ a: { x: ax, z: az }, b: { x: bx, z: bz }, L, si, score: -L + si * 300 + r });
+            }
+          }
+        }
+      }
+    });
+    cands.sort((p, q) => p.score - q.score);
+    const tries = opts.tries ?? 30;
+    for (let i = 0, v = 0; i < cands.length && v < tries; i++) {
+      const c = cands[i];
+      const land = this.landFor(c.a, c.b);
+      if (!land.ok) continue;
+      const res = g.lifts.preview(type, c.a, c.b);
+      if (!res.valid) continue;
+      v++;
+      const cost = res.cost + land.cost;
+      if (opts.maxCost != null && cost > opts.maxCost) continue;
+      // room for a chair above the top (else the link leads nowhere)
+      const fake = { id: -1, type, ax: c.a.x, az: c.a.z, ay: res.ay, bx: c.b.x, bz: c.b.z, by: res.by, len: c.L, base: null };
+      const up = this.liftFromTop(fake, 'chair2', { slope: 0.27, validate: 25 });
+      if (!up) continue;
+      // ... and a piste down from that chair (rock, cliffs and locked land refuse many)
+      const upL = { id: -2, type: 'chair2', ax: up.a.x, az: up.a.z, ay: up.ay, bx: up.b.x, bz: up.b.z, by: up.by, len: Math.hypot(up.b.x - up.a.x, up.b.z - up.a.z), base: null };
+      if (!this.pisteFrom(upL, 1, { to: 'own', budget: 60 })) continue;
+      return { kind: 'lift', type, a: c.a, b: c.b, cost, landCost: land.cost, length: res.length, rise: res.rise, slope: res.slope, ay: res.ay, by: res.by, start: c.si };
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------------ pistes
   /**
    * Best piste from the top of lift L down to a destination: its own bottom, the bases (villages / parkings) or the
@@ -268,7 +330,8 @@ export class Planner {
     if (!def) return null;
     const lifts = this.lifts();
     const spots = [];
-    if (opts.nearTop) {
+    if (opts.at) spots.push({ x: opts.at.x, z: opts.at.z, rings: [26, 34, 44, 56, 70], face: opts.at, pen: 0 });
+    else if (opts.nearTop) {
       const tops = lifts.slice().sort((p, q) => q.by - p.by);
       for (const L of tops.slice(0, 6)) spots.push({ x: L.bx, z: L.bz, rings: [26, 34, 44], face: { x: L.bx, z: L.bz }, pen: 0 });
     } else {
@@ -276,7 +339,7 @@ export class Planner {
       if (opts.base != null) bases = bases.filter((b) => b.id === opts.base);
       const near = (b) => lifts.reduce((n, l) => n + (l.base === b.id ? 1 : 0), 0);
       bases = bases.map((b, i) => ({ b, k: near(b) * 2 - i * 0.5 })).sort((p, q) => q.k - p.k).map((o) => o.b);
-      bases.forEach((b, i) => spots.push({ x: b.x, z: b.z, rings: [30, 36, 44, 54, 66], face: b.door, pen: i * 60, base: b }));
+      bases.forEach((b, i) => spots.push({ x: b.x, z: b.z, rings: opts.wide ? [80, 100, 125, 150, 180] : [30, 36, 44, 54, 66], face: b.door, pen: i * 60, base: b }));
     }
     let best = null, bestScore = Infinity;
     for (const sp of spots) {

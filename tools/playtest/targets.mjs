@@ -61,6 +61,17 @@ export const TARGETS = [
     },
   },
   {
+    // a wide resort lives: on the real-terrain maps a good player opens sectors behind a link from the 4th season on,
+    // and skiers go there (metrics.mjs farRides: lifts whose nearest station is > 2 km real from the start village)
+    id: 'good.far-rides', title: 'good player, real-terrain maps, season 5 on: ≥ 20 % of the lift rides beyond 2 km of the start village', quick: false,
+    check(records) {
+      return by(records, (x) => x.strategy === 'good' && (x.map === 'stations' || x.map === 'procedural') && x.seasons.length >= 5).map((r) => {
+        const v = last(r).farRides || 0;
+        return { scope: label(r), pass: v >= 20, value: `${v} %`, expect: '≥ 20 %' };
+      });
+    },
+  },
+  {
     id: 'good.big-lifts', title: 'good player, season 3, maps other than petitbois: ≥ 20 % of the lifts are chair4 or better', quick: false,
     check(records) {
       const big = new Set(['chair4', 'chair6', 'gondola']);

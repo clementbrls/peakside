@@ -5,6 +5,8 @@
 // and tools/playtest/report.mjs. Money figures are euros, rounded.
 import { LIFTS, BUILDINGS, buildingUpkeep, upgradeUpkeep } from '../../src/config/balance.js';
 
+/** real km from the start village beyond which a lift counts as "far" (week / season rows: farRides, % of the lift rides) */
+export const FAR_KM = 2;
 const r1 = (x) => Math.round((x || 0) * 10) / 10;
 const r2 = (x) => Math.round((x || 0) * 100) / 100;
 const SERVICES = ['cafe', 'restaurant', 'summitRestaurant', 'rental', 'school'];
@@ -42,12 +44,16 @@ export class Metrics {
   _onDayEnd() {
     const g = this.game, s = g.state, f = g.skiers.flow;
     const lifts = [];
-    let totRides = 0;
+    let totRides = 0, farRides = 0;
+    // far rides: lifts whose nearest station is more than FAR_KM real km from the start village (how wide the resort lives)
+    const home = g.map.startHome || g.map.home, ds = g.map.displayScale || 1;
+    const km = (p) => (home && p ? (Math.hypot(p.x - home.x, p.z - home.z) * ds) / 1000 : 0);
     for (const rec of s.lifts || []) {
       const rt = g.lifts.getRuntime(rec.id);
       if (!rt) continue;
       const rides = rt.ridesToday || 0;
       totRides += rides;
+      if (Math.min(km(rec.a), km(rec.b)) > FAR_KM) farRides += rides;
       lifts.push({ rec, rides, balks: rt.balks || 0, abandons: rt.abandons || 0, wait: rt.waitCount ? rt.waitSum / rt.waitCount : 0 });
     }
     const blds = [];
@@ -69,7 +75,7 @@ export class Metrics {
       present: f.gone ? Math.round(tot / f.gone) : 0,
       balks: f.balks, abandons: f.abandons, switches: f.switches,
       left: { tired: f.tired, fedUp: f.lvFedUp, blocked: f.lvBlocked, nothing: f.lvNothing, noExit: f.lvNoExit, sad: f.lvSad, rush: f.lvRush, missed: f.missed },
-      lifts, totRides, blds, levelReach, villagesNoLevel,
+      lifts, totRides, farShare: totRides > 0 ? (100 * farRides) / totRides : 0, blds, levelReach, villagesNoLevel,
     };
   }
 
@@ -94,7 +100,7 @@ export class Metrics {
       mood: r1(h.mood), wait: r1(h.wait), queueShare: r2(h.queueShare), rep: r1(s.reputation), stars: s.stars || 0,
       lifts: (s.lifts || []).length, pistes: (s.pistes || []).length, buildings: (s.buildings || []).filter((b) => b.type !== 'home').length,
       km: r2((conn[0] + conn[1] + conn[2] + conn[3]) / 1000), kmByDiff: conn.map((m) => r2(m / 1000)),
-      agents: d.agents || 0, runs: r2(d.runs), rides: r2(d.rides), seen2: r2(d.seen2), share: d.share || null, present: d.present || 0,
+      agents: d.agents || 0, runs: r2(d.runs), rides: r2(d.rides), seen2: r2(d.seen2), farRides: r1(d.farShare), share: d.share || null, present: d.present || 0,
       balks: d.balks || 0, abandons: d.abandons || 0, left: d.left || null,
       levelReach: d.levelReach || null, villagesNoLevel: d.villagesNoLevel || null,
       injuries: h.injuries || 0, missedReturns: h.missedReturns || 0,
@@ -186,7 +192,7 @@ export function seasonRows(weeks) {
       net: Math.round(sum((r) => r.net)), avgNet: Math.round(avg((r) => r.net)),
       firstWeekNet: rows[0].net,
       visitors: sum((r) => r.visitors), avgVisitors: Math.round(avg((r) => r.visitors)), bestVisitors: Math.max(...rows.map((r) => r.visitors)),
-      runs: r2(avg((r) => r.runs, withSkiers)), rides: r2(avg((r) => r.rides, withSkiers)), share,
+      runs: r2(avg((r) => r.runs, withSkiers)), rides: r2(avg((r) => r.rides, withSkiers)), farRides: r1(avg((r) => r.farRides, withSkiers)), share,
       wait: r1(avg((r) => r.wait, withSkiers)), mood: r1(avg((r) => r.mood, withSkiers)),
       balks: sum((r) => r.balks), balksPerAgent: agents ? r2(sum((r) => r.balks) / agents) : 0,
       left, leftShare: agents ? Object.fromEntries(Object.entries(left).map(([k, v]) => [k, r2(v / agents)])) : {},
