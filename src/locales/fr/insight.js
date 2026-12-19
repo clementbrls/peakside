@@ -58,6 +58,7 @@ export default {
   'ui.legend.mood.top': 'Plainte n° 1 : {text}',
   'ui.legend.mood.why': 'L’humeur de la semaine fait monter ou baisser la réputation, qui fait venir les skieurs.',
   'ui.legend.mood.todo': 'Cliquez un skieur rouge pour lire ce qu’il pense.',
+  'ui.legend.mood.todo@touch': 'Touchez un skieur rouge pour lire ce qu’il pense.',
 
   'insight.report.complaint': 'Plainte n° 1',
   'insight.report.compliment': 'Compliment n° 1',

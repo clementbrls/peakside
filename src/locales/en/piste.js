@@ -163,6 +163,7 @@ export default {
   'piste.width.10': 'Narrow', 'piste.width.16': 'Normal', 'piste.width.24': 'Wide', 'piste.width.34': 'Boulevard',
   'piste.undoHint': 'Removes the last placed point (Ctrl+Z)',
   'piste.tip.autoFinish': 'Click: finish here',
+  'piste.tip.autoFinish@touch': 'Tap: finish here',
   'piste.invalid.station': 'Too close to a lift station (10 m)',
   'piste.invalid.groundLift': 'A run cannot cross a carpet or T-bar',
   'piste.reason.rock': 'Rock band: go around it or through a couloir',

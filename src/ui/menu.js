@@ -6,7 +6,7 @@ import { openModal, confirmModal, closeAllModals } from './kit.js';
 import { openSettings } from './settingsPanel.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
 import { isProcedural, isResortMap, normalizeSeed, randomSeed, SEED_MAX, RESORT_IDS } from '../world/procgen.js';
-import { t, getLang, setLang, onLangChange } from '../core/i18n.js';
+import { t, getLang, setLang, onLangChange, hasKey } from '../core/i18n.js';
 import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, QUALITY_KEY } from '../core/save.js';
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
 import { mapDisplayScale } from '../world/altitude.js';
@@ -18,6 +18,7 @@ export { QUALITY_KEY };
 
 const REPO_URL = 'https://github.com/clementbrls/peakside'; // source code (title screen footer)
 const GITHUB_MARK = '<svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
+const RECOMMENDED_MAP = 'petitbois'; // "Recommended to start" badge on the map choice screen
 const INSTALL_DISMISS_KEY = 'peakside.installLater'; // the install banner was closed: a footer button instead, until the next visit
 function installDismissed() { try { return sessionStorage.getItem(INSTALL_DISMISS_KEY) === '1'; } catch (e) { return false; } }
 
@@ -130,6 +131,7 @@ export function showMainMenu(root, h) {
   let joining = false;
   let joinCode = '';
   let selected = MAPS[0].id;
+  const expanded = new Set(); // map cards showing their full description
   let sandbox = false;
   let seed = randomSeed(); // procedural map ("Vallée inconnue")
   let site = RESORT_IDS[0]; // famous-resorts map ("Stations réelles")
@@ -242,14 +244,35 @@ export function showMainMenu(root, h) {
       const unlocked = isMapUnlocked(map, sandbox);
       const best = progress[map.id] || 0;
       const needMap = map.unlock ? MAPS.find((m) => m.id === map.unlock.map) : null;
-      grid.append(el('button', {
+      // a short pitch per card; "More details" unfolds the full description (the cards were long text blocks)
+      const pitchKey = map.descKey.replace(/\.desc$/, '.pitch');
+      const open = expanded.has(map.id);
+      const pick = () => {
+        if (!unlocked) return;
+        const changed = selected !== map.id;
+        selected = map.id;
+        render();
+        if (changed) revealStart();
+      };
+      grid.append(el('div', {
         class: `map-card${map.id === selected ? ' selected' : ''}${unlocked ? '' : ' locked'}`,
-        'data-map': map.id,
-        onclick: () => { if (!unlocked) return; selected = map.id; render(); },
+        'data-map': map.id, role: 'button', tabindex: unlocked ? '0' : '-1',
+        'aria-pressed': map.id === selected ? 'true' : 'false', 'aria-disabled': unlocked ? undefined : 'true',
+        onclick: pick,
+        onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); pick(); } },
       }, [
         !unlocked && needMap ? el('div', { class: 'map-lock', html: `${icon('lock', 15)}<span>${t('ui.menu.unlockHint', { map: t(needMap.nameKey), stars: map.unlock.stars })}</span>` }) : null,
+        map.id === RECOMMENDED_MAP && unlocked ? el('div', { class: 'map-reco', text: t('ui.menu.recommended') }) : null,
         el('div', { class: 'map-name', text: t(map.nameKey) }),
-        el('div', { class: 'map-desc', text: t(map.descKey) }),
+        el('div', { class: 'map-desc' }, [
+          el('span', { text: hasKey(pitchKey) ? t(pitchKey) : t(map.descKey) }),
+          open && hasKey(pitchKey) ? el('span', { class: 'map-desc-more', text: t(map.descKey) }) : null,
+        ]),
+        hasKey(pitchKey) ? el('button', {
+          class: 'map-more', type: 'button', 'aria-expanded': open ? 'true' : 'false',
+          text: t(open ? 'ui.menu.lessDetails' : 'ui.menu.moreDetails'),
+          onclick: (e) => { e.stopPropagation(); if (open) expanded.delete(map.id); else expanded.add(map.id); render(); },
+        }) : null,
         el('div', { class: 'map-meta' }, [
           el('span', { text: `${fmtNumber(Math.round((map.size * mapDisplayScale(map)) / 100) * 100)} m · ${t('ui.menu.market')} ${map.market}` }), // displayed (real) metres, to 100 m
           el('span', { class: 'map-diff', title: t('panel.menu.difficulty') }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' }))),
@@ -287,8 +310,17 @@ export function showMainMenu(root, h) {
     sb.onchange = () => { sandbox = sb.checked; render(); };
     card.append(
       el('div', { class: 'menu-opts' }, [el('label', { title: t('ui.menu.sandboxHint') }, [sb, `${t('ui.menu.sandbox')} — ${t('ui.menu.sandboxHint')}`])]),
-      el('div', { class: 'menu-actions' }, el('button', { class: 'btn btn-primary', text: t('panel.menu.start'), onclick: () => start(selected) })),
+      // sticky at the bottom of the screen: the button stays in view over a long map list (1440 x 900, phones)
+      el('div', { class: 'menu-actions menu-sticky' }, el('button', { class: 'btn btn-primary', text: t('panel.menu.start'), onclick: () => start(selected) })),
     );
+  }
+
+  // a map was picked: make sure its options and the start button are on screen (phones: one card per row)
+  function revealStart() {
+    requestAnimationFrame(() => {
+      const target = card.querySelector('.menu-seed') || card.querySelector('.map-card.selected');
+      target?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    });
   }
 
   function renderLoad() {

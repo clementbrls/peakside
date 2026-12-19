@@ -135,6 +135,19 @@ void main() {
   gl_FragColor = vec4(1.0, 1.0, 1.0, a);
 }`;
 
+// First impression: a new game opens paused at 07:30 on week 1 (the setup phase), and the dawn palette (mauve light,
+// low sun) made that first screen dull. The first morning of the first season is therefore LOOKED at in the light of
+// ~10:00, easing back to the real time of day by noon (monotonic: the sun never runs backwards). Only the rendering
+// reads it (sky, sun, window lights): sim time, snow and weather are untouched.
+const OPENING_LOOK_MIN = 10 * 60, OPENING_LOOK_END = 12 * 60;
+/** minutes of the day the sky and the light show for state.time `tm` */
+export function lookMinutes(tm) {
+  const m = tm.minutes;
+  if (tm.season !== 1 || tm.day !== 1 || tm.phase !== 'day' || m >= OPENING_LOOK_END) return m;
+  const f = clamp((m - TIME.DAY_START_MIN) / (OPENING_LOOK_END - TIME.DAY_START_MIN), 0, 1);
+  return OPENING_LOOK_MIN + (OPENING_LOOK_END - OPENING_LOOK_MIN) * f;
+}
+
 export class Scenery {
   constructor(game) {
     this.game = game;
@@ -145,6 +158,7 @@ export class Scenery {
     this._nightBlend = 0;
     this.sunDir = new THREE.Vector3(0, 1, 0);
     this.elevation = 0.5;    // sin of sun elevation
+    this.lookMinutes = TIME.DAY_START_MIN; // time of day shown by the sky and the light (lookMinutes())
     // smoothed state
     this.cur = {
       top: col('#7db7f3'), hor: col('#e1f0ff'), sunCol: col('#fff3df'), hs: col('#e4f1ff'), hg: col('#aab6d6'),
@@ -285,9 +299,10 @@ export class Scenery {
     this.t += dt;
     const k = snap ? 1 : 1 - Math.exp(-2.5 * dt);
 
-    // ---- sun position from the clock
+    // ---- sun position from the clock (lookMinutes: the first morning of a game is shown in late-morning light)
     const tm = state.time;
-    const u = clamp((tm.minutes - TIME.DAY_START_MIN) / (TIME.DAY_END_MIN - TIME.DAY_START_MIN), 0, 1);
+    this.lookMinutes = lookMinutes(tm);
+    const u = clamp((this.lookMinutes - TIME.DAY_START_MIN) / (TIME.DAY_END_MIN - TIME.DAY_START_MIN), 0, 1);
     const tgtNight = tm.phase === 'night' ? 1 : 0;
     this._nightBlend += (tgtNight - this._nightBlend) * (snap ? 1 : 1 - Math.exp(-0.9 * dt));
     const el = 0.12 + 0.5 * Math.sin(Math.PI * u); // noon sun stays at ~36 deg: facets keep their light/shade contrast

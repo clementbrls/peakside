@@ -1,5 +1,7 @@
 // Developer mode flag (tiny on purpose: the heavy panel in ./devPanel.js is only imported when the mode is on).
-// Persisted in localStorage `peakside.dev` ('1' / '0'). The URL `?dev` turns it on (and remembers it), `?dev=0` turns it off.
+// A cheat / test panel (money, time, snow...), so it is not a player setting: it is on only when the page URL has
+// `?dev` (`?dev=0` / `false` / `off`: off), for this page load. A flag left in localStorage by older versions (when it
+// was a Settings toggle) is cleared, so a player who once switched it on gets the normal game back.
 export const DEV_KEY = 'peakside.dev';
 /** hotkeys that show / hide the panel while the mode is on: F9, Ctrl+Shift+D */
 export function isDevHotkey(e) {
@@ -7,24 +9,24 @@ export function isDevHotkey(e) {
   return !!(e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && (e.key === 'D' || e.key === 'd' || e.code === 'KeyD'));
 }
 
-let urlChecked = false;
+let enabled = null; // null: the URL was not read yet
 
 export function isDevEnabled() {
-  try {
-    if (!urlChecked) {
-      urlChecked = true;
+  if (enabled === null) {
+    enabled = false;
+    try {
       if (typeof location !== 'undefined') {
         const q = new URLSearchParams(location.search);
-        if (q.has('dev')) {
-          const v = q.get('dev');
-          localStorage.setItem(DEV_KEY, v === '0' || v === 'false' || v === 'off' ? '0' : '1');
-        }
+        if (q.has('dev')) { const v = q.get('dev'); enabled = !(v === '0' || v === 'false' || v === 'off'); }
       }
-    }
-    return localStorage.getItem(DEV_KEY) === '1';
-  } catch (e) { return false; }
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(DEV_KEY); // old persisted toggle
+    } catch (e) { /* ignore */ }
+  }
+  return enabled;
 }
 
+/** switches the mode for this page load only (the dev panel's own "off"; never persisted) */
 export function setDevEnabled(on) {
-  try { localStorage.setItem(DEV_KEY, on ? '1' : '0'); } catch (e) { /* ignore */ }
+  isDevEnabled();
+  enabled = !!on;
 }

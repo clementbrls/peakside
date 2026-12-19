@@ -232,8 +232,10 @@ export class LiftTool {
     let x = ev.clientX + 18, y = ev.clientY + 18;
     if (x + w > window.innerWidth - 8) x = ev.clientX - w - 18;
     if (y + h > window.innerHeight - 8) y = ev.clientY - h - 18;
-    this.tip.style.left = `${uiPx(Math.max(8, x))}px`;
-    this.tip.style.top = `${uiPx(Math.max(8, y))}px`;
+    x = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8)); // inside the screen on both sides
+    y = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8));
+    this.tip.style.left = `${uiPx(x)}px`;
+    this.tip.style.top = `${uiPx(y)}px`;
   }
 
   // ------------------------------------------------------------------ ghost (3D)

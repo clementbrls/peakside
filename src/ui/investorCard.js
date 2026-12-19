@@ -40,7 +40,7 @@ export class InvestorCard {
     if (!o) { if (!this.root.hidden) { this.root.hidden = true; this.root.replaceChildren(); this._key = ''; } return; }
     const s = this.game.state;
     const weeks = Math.max(1, o.expires - ((s.time.season - 1) * TIME.SEASON_WEEKS + s.time.day));
-    const min = this._min.has(o.n);
+    const min = this._min.has(o.n) || this._toolMin === o.n;
     const key = `${o.n}|${o.type}|${o.guests}|${weeks}|${min}|${s.money >= this.inv.partnerCost(o.type)}`;
     if (force || key !== this._key) { this._key = key; this._build(o, weeks, min); }
   }
@@ -51,7 +51,8 @@ export class InvestorCard {
     r.className = `ev-card inv-card${min ? ' ev-min' : ''}`;
     const name = t(`building.name.${o.type}`);
     const toggle = () => {
-      if (this._min.has(o.n)) this._min.delete(o.n); else this._min.add(o.n);
+      if (this._toolMin === o.n) { this._toolMin = null; this._min.delete(o.n); } // opened by the player: stays open
+      else if (this._min.has(o.n)) this._min.delete(o.n); else this._min.add(o.n);
       g.events.emit('sfx', { name: 'click' });
       this.refresh(true);
     };
@@ -110,6 +111,19 @@ export class InvestorCard {
     this._min.add(o.n);
     this.refresh(true);
     return true;
+  }
+
+  /** phones, a build tool in use (ui.js): `on` folds the open card into its pill, off opens it again */
+  toolFold(on) {
+    const o = this.inv?.offer;
+    if (on) {
+      if (!o || this.root.hidden || this._min.has(o.n) || this._toolMin === o.n) return;
+      this._toolMin = o.n;
+    } else {
+      if (this._toolMin == null) return;
+      this._toolMin = null;
+    }
+    this.refresh(true);
   }
 
   dispose() {

@@ -170,7 +170,11 @@ export default {
   'panel.credits.text2': 'Musique, bruitages et ambiances sont générés en direct dans votre navigateur. Fabriqué avec three.js, Vite et beaucoup de neige.',
   'panel.credits.text3': 'Merci d’avoir joué !',
   'panel.credits.dem': 'Relief réel (Vallée inconnue, Stations réelles) : produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Les organismes chargés du programme Copernicus, par la loi ou par délégation, n’encourent aucune responsabilité pour toute utilisation du Copernicus WorldDEM-30.',
-  'panel.credits.osm': 'Routes des Stations réelles : © les contributeurs d’OpenStreetMap, données sous licence ODbL (openstreetmap.org/copyright).',
+  'panel.credits.osm': 'Routes des Stations réelles : dérivées des données OpenStreetMap, © les contributeurs d’OpenStreetMap, base de données sous licence ODbL (openstreetmap.org/copyright).',
+  'panel.credits.licence': 'Code sous licence MIT. Bibliothèques et police incluses, sous leur propre licence : three.js (MIT), PeerJS et ses dépendances (MIT, BSD-3-Clause, ISC), police Nunito (SIL Open Font License 1.1).',
+  'panel.credits.noAffil': 'Peakside n’est affilié à aucune station de ski ; les noms des stations réelles sont utilisés à titre descriptif.',
+  'panel.credits.licences': 'Licences tierces',
+  'panel.credits.source': 'Code source',
   'panel.credits.version': 'Version {v}',
 
   // réglages
