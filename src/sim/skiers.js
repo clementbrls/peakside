@@ -1461,14 +1461,16 @@ export class SkierSystem {
     const trap = val.trap[L];
     // no run of its own (gondola up to a village / mid station): worth the best lift up there (transport value)
     const link = !trap && !(val.vSki[L] > 0) && val.vLink[L] > 0;
-    const V = trap ? val.vW : link ? val.vLink[L] * CHOICE.LINK_V : val.vSki[L];
+    // a link is taken for a few laps up there (LINK_LAPS), not for one: its ride is spread over them
+    const laps = link ? Math.max(1, CHOICE.LINK_LAPS || 1) : 1;
+    const V = trap ? val.vW : link ? val.vLink[L] * CHOICE.LINK_V * laps : val.vSki[L];
     let w;
     if (!(V > 0)) w = 0.001;
     else {
       const def = rt.def;
       const N = rt.queue.length + extraQ;   // extraQ: skiers already heading there (day plan)
       const tSeen = N * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W);
-      const T = CHOICE.WALK_AV * walk + CHOICE.WAIT_AV * tSeen + rt.rideTime * (1 - CHOICE.COMFORT_RIDE * def.comfort) + (link ? val.tLink[L] : val.tDown[L]);
+      const T = CHOICE.WALK_AV * walk + CHOICE.WAIT_AV * tSeen + rt.rideTime * (1 - CHOICE.COMFORT_RIDE * def.comfort) + (link ? val.tLink[L] * laps : val.tDown[L]);
       let u = V / Math.max(1, T);
       const vis = a.visited, ex = a.explore;
       u *= 1 + ex * ((val.baseTop >= 0 && !(vis & (1 << (val.baseTop & 31))) ? CHOICE.NOVEL_TOP : 0)
