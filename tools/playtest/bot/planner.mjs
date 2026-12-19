@@ -105,6 +105,7 @@ export class Planner {
           if (!terr.isInside(ax, az, 30) || this.rock(ax, az)) continue;
           const ay = this.h(ax, az);
           if (ay - sy > (s0.maxRise ?? WALK_MAX_RISE * 0.6)) continue;
+          if (s0.maxDrop != null && sy - ay > s0.maxDrop) continue;   // from a lift top: the walk back up must exist too
           for (let di = 0; di < 24; di++) {
             const dir = (di / 24) * Math.PI * 2, dx = Math.cos(dir), dz = Math.sin(dir);
             for (const L of lens) {
@@ -169,7 +170,7 @@ export class Planner {
   liftFromTop(L, type, opts = {}) {
     // the top exit: a few metres past the station, along the line
     const ux = (L.bx - L.ax) / (L.len || 1), uz = (L.bz - L.az) / (L.len || 1);
-    const s = { x: L.bx + ux * 6, z: L.bz + uz * 6, y: L.by, rings: [10, 18, 25], maxRise: WALK_MAX_RISE * 0.5, label: 'top' + L.id };
+    const s = { x: L.bx + ux * 6, z: L.bz + uz * 6, y: L.by, rings: [10, 18, 25], maxRise: WALK_MAX_RISE * 0.5, maxDrop: WALK_MAX_RISE * 0.5, label: 'top' + L.id };
     return this.liftFrom([s], type, { higher: 0.6, ...opts });
   }
 

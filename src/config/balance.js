@@ -335,7 +335,7 @@ export const CHOICE = {
   LINK_V: 0.8,             // a lift with no run of its own (gondola to a village / mid station): value = LINK_V x best lift at its top
   // day plan (skiers.js _planDay, Dec. 2026): at the first choice of the day a skier weighs every lift he can reach
   // (walks, pistes of his level, lifts) over this many clock minutes: U = (metres skied on the way + (H - way) x u) / H
-  PLAN_HORIZON: 480,       // the whole lift day (was 180, ~2 laps: a sector more than ~70 s-sim away, a gondola and a chair, was never planned, and a link cost half its worth)
+  PLAN_HORIZON: 180,       // (~2 laps: a lap takes ~80-90 clock minutes at the TRAVEL scales; was the whole lift day when a lap took 2-3 h)
   LINK_LAPS: 3,            // laps a skier expects to do at the top of a link (a lift with no run of its own): its ride is spread over them
   PLAN_WALK_MAX: 250,      // m on foot at most on the way to the planned lift (the local choice walks <= 2 links)
 };

@@ -202,7 +202,7 @@ function liftTypes(ctx, P, { green = false } = {}) {
 function liftWithPiste(ctx, P, budget, base, diff, prio, why, opts = {}) {
   const plan = ctx.plan;
   const types = opts.types || liftTypes(ctx, P, { green: diff === 0 });
-  const to = opts.fromTop ? 'any' : base ? base.id : 'any';
+  const to = opts.to ?? (opts.fromTop ? 'any' : base ? base.id : 'any');
   const combos = [];
   for (const type of types.slice(0, 3)) {
     const lift = opts.fromTop ? plan.liftFromTop(opts.fromTop, type, { slope: SLOPE_FOR[diff] }) : plan.liftFromBase(base, type, { slope: SLOPE_FOR[diff], lenPref: opts.lenPref });
@@ -322,6 +322,10 @@ const STEPS = {
     const g = ctx.game;
     for (const L of ctx.plan.lifts()) {
       if (g.graph.liftStatus(L.id).returns) continue;
+      // twice per lift, not more (a top the planner cannot fix would take every action of every week)
+      ctx.memory.retTried ||= {};
+      if ((ctx.memory.retTried[L.id] || 0) >= 2) continue;
+      ctx.memory.retTried[L.id] = (ctx.memory.retTried[L.id] || 0) + 1;
       const p = ctx.plan.pisteFrom(L, 0, { budget: 220 });
       if (p && buildIf(ctx, P, budget, p, 4, `way down from L${L.id}`)) return 'built';
     }
@@ -441,7 +445,7 @@ const STEPS = {
         const from = sec.n >= 3 && sec.tops.length ? lifts.find((l) => l.id === sec.tops[sec.n % sec.tops.length]) || L : L;
         const before = new Set(s.lifts.map((l) => l.id)), sav0 = budget.saving;
         const types = ['chair6', 'chair4', 'chair2'].filter((t) => ctx.unlocked('lift', t)).slice(sec.n % 2 ? 1 : 0);
-        if (diffs.some((diff) => budget.saving === sav0 && liftWithPiste(ctx, P, budget, null, diff, 2, `sector L${sec.link}`, { fromTop: from, types }))) {
+        if (diffs.some((diff) => budget.saving === sav0 && liftWithPiste(ctx, P, budget, null, diff, 2, `sector L${sec.link}`, { fromTop: from, types, to: 'own' }))) {
           const id = s.lifts.map((l) => l.id).find((i) => !before.has(i));
           if (id != null) sec.tops.push(id);
           sec.n++;
@@ -472,11 +476,11 @@ const STEPS = {
     const starts = bases.slice(0, 1).map((b) => ({ x: b.door.x, z: b.door.z, y: b.y }));
     for (const sec of mem.sectors) { const L = lifts.find((l) => l.id === sec.link); if (L) starts.push({ x: L.bx, z: L.bz, y: L.by, rings: [12, 20, 28] }); }
     if (mem.linkTry === s.time.season * 100 + Math.floor(s.time.day / 4)) return null;   // the search is long: once a month
-    // the best link the resort can pay within about a season of its results (a gondola for a rich one, a long chair
+    // the best link the resort can pay within about half a season of its results (a gondola for a rich one, a long chair
     // otherwise); the link alone is worth nothing: its price and a first chair with its piste
     let link = mem.linkProp && mem.linkProp.n === s.lifts.length ? mem.linkProp.p : null;
     if (!link) {
-      const reach = ctx.spendable(P.reserveWeeks) + 20 * Math.max(0, ctx.avgNet(10));
+      const reach = ctx.spendable(P.reserveWeeks) + 10 * Math.max(0, ctx.avgNet(10));
       for (const type of types) {
         const p = plan.linkFrom(starts, type, {});
         if (p && (p.cost + 150000 <= reach || type === types[types.length - 1])) { link = p; break; }
@@ -486,7 +490,7 @@ const STEPS = {
     mem.linkProp = link ? { p: link, n: s.lifts.length } : null;
     if (!link) { mem.linkTry = s.time.season * 100 + Math.floor(s.time.day / 4); return null; }
     const type = link.type;
-    if (!afford(ctx, P, budget, link.cost + 150000, 2, `new sector: ${type}`)) { budget.noGrowth = true; return null; }   // saving: no new lift around the village meanwhile
+    if (!afford(ctx, P, budget, link.cost + 150000, 3, `new sector: ${type}`)) { budget.noGrowth = true; return null; }   // saving: no new lift around the village meanwhile
     const id = ctx.build(link, 'new sector');
     mem.linkProp = null;
     if (id == null) return null;
