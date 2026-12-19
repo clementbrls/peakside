@@ -845,7 +845,7 @@ export class QueueLabels {
         this.items.set(l.id, it);
       }
       it.x = rt.ax; it.z = rt.az; it.y = rt.ay + (rt.ground ? 5 : rt.def.clearance + 6);
-      const n = rt.queue.length, wait = n / rt.throughput;
+      const n = Math.round(rt.queue.length * (g.lifts.pw || 1)), wait = n / rt.throughput;   // people (skiers.js sample weight)
       const cls = wait < QL_GREEN ? 'green' : wait < QL_ORANGE ? 'orange' : 'red';
       it.red = cls === 'red';
       it.off = l.open === false;

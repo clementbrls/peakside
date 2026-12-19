@@ -761,16 +761,16 @@ export class PisteSystem {
   netRemove(id) { return this.remove(id, { refund: false, silent: true }); }
 
   /** skier finished a run: slow snow quality loss (scaled by 20 / width) */
-  recordPass(id) {
+  recordPass(id, n = 1) {   // n = skiers the agent stands for (skiers.js sample weight)
     const p = this._find(id);
     if (!p) return;
-    this._passes.set(id, (this._passes.get(id) || 0) + 1);
+    this._passes.set(id, (this._passes.get(id) || 0) + n);
     const w = p.width || PISTE.WIDTH_DEFAULT;
-    p.quality = Math.max(0.1, (p.quality == null ? 1 : p.quality) - PISTE.QUALITY_LOSS_PER_PASS * (20 / w));
+    p.quality = Math.max(0.1, (p.quality == null ? 1 : p.quality) - PISTE.QUALITY_LOSS_PER_PASS * n * (20 / w));
   }
 
   /** runs finished on this piste since the week started (info panel) */
-  passesToday(id) { return this._passes.get(id) || 0; }
+  passesToday(id) { return Math.round(this._passes.get(id) || 0); }
 
   // ------------------------------------------------------------------ runtime queries
   /** @returns {{polyline:Float32Array, cumLen:Float32Array, length:number, difficulty:number, area:number, n:number, width:number}|null} */

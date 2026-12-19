@@ -117,6 +117,9 @@ class Agent {
     this.view = { id: 0, name: '', level: 0, levelName: '', mood: 0, hunger: 0, cold: 0, fatigue: 0, budget: 0, activity: '', thoughts: [], x: 0, y: 0, z: 0, pos: { x: 0, y: 0, z: 0 } };
     this.x = 0; this.y = 0; this.z = 0; this.yaw = 0; this.pitch = 0; this.roll = 0;
     this.vis = false; this.sit = false;
+    this.w = 1;        // people this agent stands for (sample weight, SKIER.SIM_AGENTS)
+    this.du = 0;       // draw rank in [0,1): drawn while du < share of the skiers the quality shows
+    this.drawn = false;
     this.recentPistes = new Int32Array(8);
     this.path = new Int32Array(PLAN_PATH_MAX); // day plan: edges to the target lift (walks, pistes, lifts), target last
     this.reset();
@@ -161,8 +164,11 @@ export class SkierSystem {
     this.byId = new Map();
     this.nextId = 1;
     this.active = 0;
-    this.virtualLeave = [];   // sim-clock times at which virtual visitors are gone
-    this.virtualToday = 0;
+    // sample weight (SKIER.SIM_AGENTS): people one agent of today stands for, arrivals waiting for their agent,
+    // people on the resort (sum of the active agents' weights), people nobody could stand for (pool full: never in
+    // practice), integer dither of the weighted counters
+    this.w = 1; this._acc = 0; this.people = 0; this.unseen = 0; this._nf = 0;
+    this._drawShare = 1; this._selId = 0; this._followId = 0;
     this.simClock = 0;
     this.meshStand = null;
     this.meshSit = null;
@@ -193,13 +199,14 @@ export class SkierSystem {
   // ------------------------------------------------------------------ lifecycle
   init() {
     const g = this.game;
-    const cap = Math.max(50, g.quality.maxAgents | 0);
+    const cap = Math.max(50, SKIER.SIM_AGENTS | 0);   // the same simulation at every graphics quality
     for (let i = 0; i < cap; i++) { this.agents.push(new Agent(i)); }
     for (let i = cap - 1; i >= 0; i--) this.free.push(i);
     this._initMeshes(cap);
     const ev = g.events;
     this._offs.push(ev.on('network:rebuilt', () => this._onNetwork()));
     this._offs.push(ev.on('lifts:closing', () => this._onClosing()));
+    this._offs.push(ev.on('select', (x) => { this._selId = x && x.kind === 'skier' ? x.id : 0; }));   // the selected skier is always drawn
   }
 
   rebuildFromState() { this.clearAll(); }
@@ -218,8 +225,17 @@ export class SkierSystem {
   }
 
   // ------------------------------------------------------------------ public API
-  /** skiers currently on the resort (HUD): real agents + virtual visitors still "around" */
-  presentCount() { return this.active + this.virtualLeave.length; }
+  /** skiers currently on the resort (HUD): the people the active agents stand for */
+  presentCount() { return this.active ? Math.max(this.active, Math.round(this.people)) : 0; }
+
+  /** integer head count of an agent for the day's counters: a.w on average (1 while every visitor has his agent) */
+  _n(a) {
+    if (a.w === 1) return 1;
+    this._nf += a.w;
+    const n = Math.floor(this._nf);
+    this._nf -= n;
+    return n;
+  }
 
   /** real agents within r meters (horizontal) of (x,z) */
   countNear(x, z, r) {
@@ -255,9 +271,10 @@ export class SkierSystem {
     const a = this.byId.get(id);
     if (!cam || !a) return;
     const out = this._followPos;
+    this._followId = id;
     cam.follow(() => {
       const b = this.byId.get(id);
-      if (!b || !b.active) return null;
+      if (!b || !b.active) { if (this._followId === id) this._followId = 0; return null; }
       out.x = b.x; out.y = b.y; out.z = b.z;
       return out;
     });
@@ -269,7 +286,7 @@ export class SkierSystem {
     const o = raycaster.ray.origin, d = raycaster.ray.direction;
     let best = null, bs = 1;
     for (const a of this.agents) {
-      if (!a.active || !a.vis) continue;
+      if (!a.active || !a.vis || !a.drawn) continue;
       const px = a.x - o.x, py = a.y + 1.8 - o.y, pz = a.z - o.z;
       const tt = px * d.x + py * d.y + pz * d.z;
       if (tt < 0) continue;
@@ -285,7 +302,7 @@ export class SkierSystem {
   /**
    * Create a real skier (low level; use arrive() to count a visitor).
    * @param {{buildingId?:number, node?:number, x?:number, z?:number}} origin where to appear
-   * @param {{level?:number, lodgeId?:number, moodBonus?:number}} [opts]
+   * @param {{level?:number, lodgeId?:number, moodBonus?:number, w?:number}} [opts] w = people he stands for
    * @returns {Agent|null}
    */
   spawn(origin = {}, opts = {}) {
@@ -310,6 +327,9 @@ export class SkierSystem {
     a.id = this.nextId++;
     a.active = true;
     this.active++;
+    a.w = opts.w > 1 ? opts.w : 1;
+    this.people += a.w;
+    a.du = ((Math.imul(a.id, 0x9e3779b1) >>> 0) + 0.5) / 4294967296;   // not the gameplay RNG: the draw is display only
     this.byId.set(a.id, a);
     a.name = this._pickName();
     a.level = opts.level ?? this._rollLevel();
@@ -350,51 +370,55 @@ export class SkierSystem {
   }
 
   /**
-   * A visitor shows up: counts it, and creates a real agent when a slot is free, else a "virtual" one
-   * (pays the ticket + an average spend estimate, counts with the average mood of the real agents).
+   * One visitor arrives (counted in today's visitors). While the day has more visitors than the pool can hold, only
+   * one arrival in `w` gets an agent, who stands for the w of them (SKIER.SIM_AGENTS): everybody is simulated, queues
+   * and pays through the agents, at every graphics quality.
    * @param {number} [lodgeId] lodging building the guest wakes up in
+   * @param {{level?:number}} [opts] forced level (event guests)
+   * @returns {Agent|null} the agent, or null when this visitor is carried by another agent
    */
-  arrive(lodgeId = 0) {
+  arrive(lodgeId = 0, opts = null) {
     const g = this.game, st = g.state;
     st.stats.today.visitors++;
+    this._acc += 1;
+    if (this._acc < this.w - 1e-9) return null;
     let moodBonus = 0;
     if (lodgeId) {
       const b = st.buildings.find((x) => x.id === lodgeId);
       const inv = g.economy?.investors;
       moodBonus = inv ? inv.guestMood(b) : (b && BUILDINGS[b.type] && BUILDINGS[b.type].guestMood) || 0;
     }
-    const a = this.spawn(lodgeId ? { buildingId: lodgeId } : {}, { lodgeId, moodBonus });
-    if (a) return a;
-    this._virtualVisitor();
-    return null;
+    // pool full (should not happen, SIM_FILL keeps room): the waiting arrivals stay in _acc and ride with the next agent
+    const w = this._acc >= 2 * this.w ? this._acc : this.w;
+    const o = { lodgeId, moodBonus, w };
+    if (opts && opts.level >= 0) o.level = opts.level;
+    const a = this.spawn(lodgeId ? { buildingId: lodgeId } : {}, o);
+    if (a) this._acc -= w;
+    return a;
   }
 
-  /** day start: reset per-day counters */
-  beginDay() {
-    this.virtualToday = 0;
-    this.virtualLeave.length = 0;
+  /**
+   * day start: reset per-day counters and set the sample weight from the visitors expected today
+   * @param {number} [visitors] arrivals scheduled for the whole day
+   */
+  beginDay(visitors = 0) {
+    const room = Math.max(1, SKIER.SIM_AGENTS * SKIER.SIM_FILL);
+    this.w = visitors > room ? visitors / room : 1;
+    if (this.active === 0) { this._acc = 0; this.unseen = 0; this.people = 0; }
     const f = this.flow;
     for (const k in f) f[k] = 0;
   }
 
-  /** day end: everybody leaves; virtual visitors are credited with the average mood of the real ones */
+  /** day end: everybody leaves (the mood of the day is the weighted mood of the agents: nobody is credited for free) */
   endDay() {
-    const today = this.game.state.stats.today;
     for (const a of this.agents) if (a.active) this._despawn(a, true);
-    if (this.virtualToday > 0) {
-      const avg = today.moodCount > 0 ? today.moodSum / today.moodCount : SKIER.START_MOOD;
-      today.moodSum += avg * this.virtualToday;
-      today.moodCount += this.virtualToday;
-    }
-    this.virtualToday = 0;
-    this.virtualLeave.length = 0;
+    this.unseen = this._acc; this._acc = 0; this.people = 0;
   }
 
   /** remove everybody without touching stats (load / reset) */
   clearAll() {
     for (const a of this.agents) if (a.active) this._despawn(a, false);
-    this.virtualLeave.length = 0;
-    this.virtualToday = 0;
+    this._acc = 0; this.people = 0;
     this._updateMeshes();
   }
 
@@ -490,20 +514,13 @@ export class SkierSystem {
       const sdt = Math.min(simDt, MAX_STEP);
       this.simClock += simDt;
       const st = this.game.state;
-      dayLiftStats(st).presenceSum += simDt * this.active;
+      dayLiftStats(st).presenceSum += simDt * this.people;
       const mn = st.time.minutes, L = CHOICE.LUNCH;
       this._hungerK = mn >= L.from && mn < L.to ? L.hunger : 1; // lunch dip in the lines (LIFT_MODEL §3.2)
-      // virtual visitors going home
-      const vl = this.virtualLeave;
-      for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
       this._riskT -= simDt;
       if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); }
       for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
-    } else if (simDt > 0) {
-      this.simClock += simDt;
-      const vl = this.virtualLeave;
-      for (let i = vl.length - 1; i >= 0; i--) if (vl[i] <= this.simClock) { vl[i] = vl[vl.length - 1]; vl.pop(); }
-    }
+    } else if (simDt > 0) this.simClock += simDt;
     this._updateMeshes();
   }
 
@@ -702,7 +719,7 @@ export class SkierSystem {
   _abandonQueue(a, rt, waited) {
     const g = this.game, lifts = g.lifts, id = a.eLift;
     lifts.dequeue(id, a);
-    lifts.noteAbandon(id);
+    lifts.noteAbandon(id, this._n(a));
     this.flow.abandons++;
     const free = QUEUE.FREE_BASE + QUEUE.FREE_RIDE * rt.rideBase;
     a.mood = clamp(a.mood + SKIER.MOOD.queuePerSecond * Math.max(0, waited - free) - 3, 0, 100);
@@ -755,7 +772,7 @@ export class SkierSystem {
     if (ej < 0) return false;
     const from = a.eLift;
     lifts.dequeue(from, a);
-    lifts.noteSwitch(from);
+    lifts.noteSwitch(from, this._n(a));
     this.flow.switches++;
     this._think(a, 'switchedQueue', false, { alt: this._liftName(best) });
     // walk (straight, alternatives are <= 150 m apart) to the other bottom station, then queue there
@@ -852,7 +869,7 @@ export class SkierSystem {
   _afterTicket(a) {
     const g = this.game, st = g.state, M = SKIER.MOOD;
     const price = st.prices.ticket;
-    g.economy.earn(price, 'ticket');
+    g.economy.earn(price * a.w, 'ticket');
     this._fxTicket(price);
     // ticket price vs fair price
     const fair = Math.max(1, g.economy.fairTicketPrice());
@@ -971,10 +988,11 @@ export class SkierSystem {
     this._think(a, 'missedReturn', false, { village: gr.homeName(a.home) });
     this._note(a, 'complaints', 'missedReturn:' + liftId);
     const day = dayLiftStats(g.state);
-    day.missedReturns++;
-    day.missedBy[liftId] = (day.missedBy[liftId] || 0) + 1;
-    day.missedVillage[a.home] = (day.missedVillage[a.home] || 0) + 1;
-    g.lifts.noteMissedReturn(liftId);
+    const n = this._n(a);
+    day.missedReturns += n;
+    day.missedBy[liftId] = (day.missedBy[liftId] || 0) + n;
+    day.missedVillage[a.home] = (day.missedVillage[a.home] || 0) + n;
+    g.lifts.noteMissedReturn(liftId, n);
     this.flow.missed++;
   }
 
@@ -985,7 +1003,7 @@ export class SkierSystem {
     a.bid = node.ref;
     a.state = a.goal === G_RENTAL ? ST_RENTAL : a.goal === G_SCHOOL ? ST_LESSON : ST_EAT;
     a.eKind = E_NONE;
-    if (g.buildings.tryEnter(node.ref)) {
+    if (g.buildings.tryEnter(node.ref, a.w)) {
       a.inside = true; a.vis = false; a.timer = def.service; a.retries = 0;
     } else {
       a.retries++;
@@ -1006,7 +1024,7 @@ export class SkierSystem {
   _finishService(a) {
     const g = this.game, M = SKIER.MOOD;
     const b = g.state.buildings.find((x) => x.id === a.bid);
-    g.buildings.leave(a.bid);
+    g.buildings.leave(a.bid, a.w);
     a.inside = false; a.vis = true;
     const def = b && BUILDINGS[b.type];
     const goal = a.goal;
@@ -1017,14 +1035,14 @@ export class SkierSystem {
         const extra = upgradeSum(b, 'price');
         const price = extra > 0 && a.budget >= def.price + extra ? def.price + extra : def.price;
         if (a.budget >= price) {
-          a.budget -= price; g.economy.earn(price, 'rental'); g.buildings.recordSale(a.bid, price);
+          a.budget -= price; g.economy.earn(price * a.w, 'rental'); g.buildings.recordSale(a.bid, price * a.w);
           a.hasGear = true;
           if (price > def.price) a.mood += upgradeSum(b, 'mood');
         } else { a.hasGear = true; a.mood += M.noRental; this._think(a, 'noRental', false); this._note(a, 'complaints', 'noRental'); }
       } else if (goal === G_SCHOOL) {
         const price = def.price;
         if (a.budget >= price) {
-          a.budget -= price; g.economy.earn(price, 'school'); g.buildings.recordSale(a.bid, price);
+          a.budget -= price; g.economy.earn(price * a.w, 'school'); g.buildings.recordSale(a.bid, price * a.w);
           a.mood += def.mood;
           if (a.level === 0) a.conf = Math.min(1, a.conf + CHOICE.CONF_LESSON);
           this._think(a, 'lessonDone', true);
@@ -1034,7 +1052,7 @@ export class SkierSystem {
         const fm = g.state.prices.foodMult;
         const price = Math.round(def.price * fm * 100) / 100;
         if (a.budget >= price) {
-          a.budget -= price; g.economy.earn(price, 'food'); g.buildings.recordSale(a.bid, price);
+          a.budget -= price; g.economy.earn(price * a.w, 'food'); g.buildings.recordSale(a.bid, price * a.w);
           this.stats.meals++;
           if (b.type === 'cafe') { a.cold = 0; a.hunger = Math.max(0, a.hunger - 0.35); }
           else { a.hunger = 0; a.cold = 0; }
@@ -1633,7 +1651,7 @@ export class SkierSystem {
     a.perceived = 0;
     if (!rt || a.goal !== G_NONE || a.leaving) { a.patience = Infinity; return true; }
     const L = a.level, val = e.val;
-    const tp = rt.queue.length * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W)
+    const tp = lifts.queueLength(e.liftId) * ((1 - QUEUE.PERCEIVE_LEN_W) / rt.throughput + QUEUE.PERCEIVE_LEN_W)
       * Math.exp(QUEUE.PERCEIVE_SIGMA * g.rng.gaussian(0, 1));
     const V = val ? val.vSki[L] : 120;
     const noAlt = !a.hasOther;
@@ -1642,7 +1660,7 @@ export class SkierSystem {
     p = clamp(p, QUEUE.PATIENCE_MIN, QUEUE.PATIENCE_MAX);
     if (tp > p && !noAlt && a.balkN < 2) {
       a.balkN++;
-      lifts.noteBalk(e.liftId);
+      lifts.noteBalk(e.liftId, this._n(a));
       this.flow.balks++;
       a.banLift = e.liftId; a.banUntil = this.simClock + QUEUE.BAN_SECONDS;
       a.balkFrom = e.liftId;
@@ -1666,7 +1684,7 @@ export class SkierSystem {
     const sec = g.graph.sectorOf(a.toNode);
     if (sec >= 0) a.visited |= 1 << (sec & 31);
     if (a.level === 0 && a.eDiff === 0 && a.conf < 1) a.conf = Math.min(1, a.conf + CHOICE.CONF_GREEN);
-    g.pistes.recordPass(id);
+    g.pistes.recordPass(id, a.w);
     const prt = g.pistes.getRuntime(id);
     const frac = prt ? clamp((a.es1 - a.es0) / Math.max(1, prt.length), 0.1, 1) : 1;
     a.fatigue += SKIER.FATIGUE_PER_RUN[a.level] * frac;
@@ -1803,7 +1821,7 @@ export class SkierSystem {
     const storm = g.weather?.isStorm?.() ? P.RISK_STORM : 1;
     const crowd = this._crowd || (this._crowd = new Map());
     crowd.clear();
-    for (const a of this.agents) if (a.active && a.state === ST_SKI) crowd.set(a.ePiste, (crowd.get(a.ePiste) || 0) + 1);
+    for (const a of this.agents) if (a.active && a.state === ST_SKI) crowd.set(a.ePiste, (crowd.get(a.ePiste) || 0) + a.w);
     for (const p of g.state.pistes) {
       const q = p.quality == null ? 1 : p.quality;
       let r = storm;
@@ -1820,7 +1838,7 @@ export class SkierSystem {
   /** injury chance per second for a skier on its current piste (`pisteRisk` from _refreshRisk) */
   _injuryChance(a, pisteRisk) {
     const P = PATROL;
-    let r = P.INJURY_RATE * this.injuryMul * pisteRisk;
+    let r = P.INJURY_RATE * this.injuryMul * pisteRisk * a.w;   // he stands for a.w skiers: as many falls as if each was simulated
     if (FIT[a.level][a.eDiff] < 0) r *= P.RISK_MISMATCH;
     if (a.fatigue > 0.5) r *= 1 + (P.RISK_TIRED - 1) * clamp((a.fatigue - 0.5) / 0.5, 0, 1);
     return r;
@@ -2029,12 +2047,12 @@ export class SkierSystem {
     const g = this.game;
     if (!a.active) return;
     if (a.state === ST_QUEUE && a.eLift) { if (a.qDown) g.lifts.dequeueDown(a.eLift, a); else g.lifts.dequeue(a.eLift, a); }
-    if (a.inside) { g.buildings.leave(a.bid); a.inside = false; }
+    if (a.inside) { g.buildings.leave(a.bid, a.w); a.inside = false; }
     if (a.state === ST_INJURED) this._unlistInjured(a);
     if (a.state === ST_CARRIED || a.state === ST_CARE || a.state === ST_ESCORT || ((a.state === ST_INJURED || a.state === ST_STUCK) && a.rescuer >= 0)) g.patrol?.onCasualtyGone?.(a);
     if (count) {
       const today = g.state.stats.today;
-      today.moodSum += a.mood; today.moodCount++;
+      today.moodSum += a.mood * a.w; today.moodCount += a.w;
       const f = this.flow, seen2 = popcount(a.visited) >= 2;
       f.gone++; f.rides += a.rides;
       if (seen2) f.seen2++;
@@ -2044,6 +2062,7 @@ export class SkierSystem {
     a.active = false; a.state = ST_GONE; a.vis = false; a.sit = false;
     this.byId.delete(a.id);
     this.active--;
+    this.people = this.active > 0 ? Math.max(0, this.people - a.w) : 0;
     this.free.push(a.slot);
   }
 
@@ -2057,24 +2076,6 @@ export class SkierSystem {
     for (let i = 0; i < bl.length; i++) if (bl[i].type === 'home' && k-- === 0) { h = bl[i]; break; }
     if (!h) return;
     g.events.emit('fx:sale', { x: h.x, y: g.terrain.heightAt(h.x, h.z) + 12, z: h.z, amount });
-  }
-
-  _virtualVisitor() {
-    const g = this.game, st = g.state, sv = g.buildings.servicesSummary();
-    g.economy.earn(st.prices.ticket, 'ticket');
-    this._fxTicket(st.prices.ticket);
-    let food = 0, rental = 0, school = 0;
-    const fm = st.prices.foodMult;
-    if (sv.food > 0) food = 0.6 * BUILDINGS.restaurant.price * fm;
-    else if (sv.cafe > 0) food = 0.8 * BUILDINGS.cafe.price * fm;
-    if (sv.rental > 0) { let p = 0; for (let i = 0; i < 4; i++) p += LEVEL_MIX[i] * SKIER.NEEDS_GEAR[i]; rental = p * BUILDINGS.rental.price; }
-    if (sv.school > 0) school = LEVEL_MIX[0] * SKIER.TAKES_LESSON * BUILDINGS.school.price;
-    if (food > 0) g.economy.earn(Math.round(food * 100) / 100, 'food');
-    if (rental > 0) g.economy.earn(Math.round(rental * 100) / 100, 'rental');
-    if (school > 0) g.economy.earn(Math.round(school * 100) / 100, 'school');
-    this.virtualToday++;
-    this.stats.virtual++;
-    this.virtualLeave.push(this.simClock + 90 + g.rng() * 110);
   }
 
   _onNetwork() {
@@ -2197,7 +2198,7 @@ export class SkierSystem {
     if (a.said.has(tag)) return;
     a.said.add(tag);
     const map = this.game.state.stats.today[kind];
-    map[key] = (map[key] || 0) + 1;
+    map[key] = (map[key] || 0) + this._n(a);
   }
 
   // ------------------------------------------------------------------ rendering
@@ -2216,7 +2217,7 @@ export class SkierSystem {
     bn.fill(0);
     let active = 0;
     for (const a of this.agents) {
-      if (!a.active || !a.vis) continue;
+      if (!a.active || !a.vis || !a.drawn) continue;
       let e = -1, k = 1, bob;
       if (a.state === ST_STUCK && a.stuckMode !== 2) {
         e = EM_LOST;
@@ -2327,8 +2328,20 @@ export class SkierSystem {
     // 'mood' map overlay (toolbar "Humeur"): jackets take the mood colour, skiers drawn a bit bigger to be seen from afar
     const moodOv = this.game.terrain?.overlay === 'mood';
     const big = moodOv ? MOOD_SCALE : 1;
+    // Graphics quality = how many skiers are DRAWN (quality.maxDrawn), never how many are simulated: a stable sample
+    // (a.du, fixed per skier) of the visible ones; the share only moves by steps so that nobody flickers. Always
+    // drawn: the casualties and lost skiers (the player has to find them) and the skier the camera follows.
+    const maxDrawn = this.game.quality.maxDrawn || Infinity;
+    let nVis = 0;
+    for (const a of this.agents) if (a.active && a.vis) nVis++;
+    const share = nVis > maxDrawn ? maxDrawn / nVis : 1;
+    if (share >= 1 || share < this._drawShare * 0.94 || share > this._drawShare * 1.06) this._drawShare = share;
+    const ds = this._drawShare, sel = this._selId;
     for (const a of this.agents) {
-      if (!a.active || !a.vis) continue;
+      if (!a.active || !a.vis) { a.drawn = false; continue; }
+      a.drawn = a.du < ds || a.state === ST_STUCK || a.state === ST_INJURED || a.state === ST_LIMPING || a.state === ST_HELI
+        || a.state === ST_CARRIED || a.state === ST_CARE || a.state === ST_ESCORT || a.id === sel || a.id === this._followId;
+      if (!a.drawn) continue;
       _e.set(a.pitch, a.yaw, a.roll, 'YXZ');
       _q.setFromEuler(_e);
       const sc = SCALE * a.sz * big;
@@ -2347,11 +2360,19 @@ export class SkierSystem {
       }
     }
     this._updateBubbles();
-    if (A.count !== nA || nA > 0) { A.count = nA; A.instanceMatrix.needsUpdate = true; A.instanceColor.needsUpdate = true; }
-    if (B.count !== nB || nB > 0) { B.count = nB; B.instanceMatrix.needsUpdate = true; B.instanceColor.needsUpdate = true; }
+    // only the drawn instances go to the GPU (the buffers are sized for the whole pool)
+    if (A.count !== nA || nA > 0) { A.count = nA; uploadInstances(A, nA); }
+    if (B.count !== nB || nB > 0) { B.count = nB; uploadInstances(B, nB); }
   }
 }
 
+
+function uploadInstances(mesh, n) {
+  const m = mesh.instanceMatrix, c = mesh.instanceColor;
+  m.clearUpdateRanges(); c.clearUpdateRanges();
+  if (n > 0) { m.addUpdateRange(0, n * 16); c.addUpdateRange(0, n * 3); }
+  m.needsUpdate = true; c.needsUpdate = true;
+}
 
 // ---------------------------------------------------------------------------------------------- emote glyphs (F2)
 // each draws around (0,0) inside a 50px-radius bubble; fillStyle/strokeStyle already set to the emote color

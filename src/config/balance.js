@@ -247,6 +247,15 @@ export const DECORATION_MOOD_CAP = 6; // max mood bonus from decorations per nod
 
 // Skier needs (per sim second at x1) and mood (0..100).
 export const SKIER = {
+  // Simulated skiers: the same pool on every machine and at every graphics quality (the quality only sets how many of
+  // them are DRAWN, QUALITY_PRESETS.maxDrawn), so that queues, mood and money never depend on the settings. Up to
+  // SIM_AGENTS x SIM_FILL visitors a day, one agent is one visitor; past that, every agent of the day stands for
+  // w = visitors / (SIM_AGENTS x SIM_FILL) people ("sample weight", src/sim/skiers.js): it takes w seats, pays w
+  // tickets, counts w times in the statistics. Everybody queues: there are no "virtual" visitors any more.
+  // 3000: one agent per visitor up to 2700 visitors a day (every map but the 5-star holiday weeks of the biggest
+  // ones); an agent costs ~0.6 us of CPU per frame while on the resort, nothing while the pool slot is free.
+  SIM_AGENTS: 3000,
+  SIM_FILL: 0.9,           // share of the pool the day's arrivals may fill (the rest: event extras, late leavers)
   START_MOOD: 65,
   HUNGER_START: [0.05, 0.35],
   HUNGER_RATE: 0.004,      // ~150 s to go from 0.1 to 0.7
@@ -549,10 +558,12 @@ export const MISSIONS = [
 
 // pixelRatio caps the device pixel ratio: 1.5 on "high" (a Retina screen at 2x draws 78 % more pixels for a barely
 // visible gain on flat-shaded low-poly, with antialiasing on); the battery saver caps it further (src/core/power.js).
+// maxDrawn = skiers DRAWN at most (a stable sample of the simulated ones, src/sim/skiers.js _updateMeshes): display
+// only, the simulation is the same at every quality (SKIER.SIM_AGENTS).
 export const QUALITY_PRESETS = {
-  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxAgents: 300,  treeDensity: 0.5, snowParticles: 2500, terrainStride: 2 },
-  medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxAgents: 700,  treeDensity: 0.8, snowParticles: 6000 },
-  high:   { pixelRatio: 1.5,  antialias: true,  shadows: 2048, maxAgents: 1200, treeDensity: 1.0, snowParticles: 10000 },
+  low:    { pixelRatio: 1,    antialias: false, shadows: 0,    maxDrawn: 300,  treeDensity: 0.5, snowParticles: 2500, terrainStride: 2 },
+  medium: { pixelRatio: 1.25, antialias: true,  shadows: 1024, maxDrawn: 700,  treeDensity: 0.8, snowParticles: 6000 },
+  high:   { pixelRatio: 1.5,  antialias: true,  shadows: 2048, maxDrawn: 1200, treeDensity: 1.0, snowParticles: 10000 },
 };
 
 // F4 — weekly events (src/sim/events.js, card: src/ui/eventCard.js). At most one event per week, rolled at night for the

@@ -485,7 +485,7 @@ export class DevTools {
   /** counts by state of the active agents */
   skierCounts() {
     const sk = this.game.skiers;
-    const c = { total: sk.active, virtual: sk.virtualLeave.length, queue: 0, ride: 0, ski: 0, walk: 0, building: 0, other: 0, stuck: 0, byLevel: [0, 0, 0, 0] };
+    const c = { total: sk.active, virtual: Math.max(0, sk.presentCount() - sk.active), queue: 0, ride: 0, ski: 0, walk: 0, building: 0, other: 0, stuck: 0, byLevel: [0, 0, 0, 0] };
     for (const a of sk.agents) {
       if (!a.active) continue;
       switch (a.state) {
