@@ -923,6 +923,9 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .left-stack > * { pointer-events: auto; position: static !important; flex: none; }
 .obj-card { position: relative; width: 314px; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 2 * var(--hud-edge)); z-index: 18; overflow: hidden; animation: slideInL .2s ease-out; }
 .game-ui.has-dock .left-stack { display: none; }
+/* a toolbar drawer covers it (ui.js _avoidDrawer): out of the way until the drawer closes */
+.left-stack > * { transition: opacity .15s; }
+.left-stack > .under-drawer { opacity: 0; pointer-events: none !important; }
 .obj-head { display: flex; align-items: center; gap: 7px; padding: 8px 6px 3px 12px; }
 .obj-card.collapsed { width: auto; max-width: min(314px, calc(calc(100vw / var(--ui-zoom, 1)) - 24px)); }
 .obj-card.collapsed .obj-head { cursor: pointer; padding-bottom: 7px; }

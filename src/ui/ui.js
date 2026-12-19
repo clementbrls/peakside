@@ -77,6 +77,8 @@ export class UISystem {
       // a toast needs the room under the cards (phones): the offer and the event fold too (the objective and the feed
       // fold themselves)
       game.events.on('ui:needRoom', () => { this.investorCard?.fold?.(); this.eventCard?.fold?.(); }),
+      // a toolbar drawer (Pistes, Remontées, Bâtiments...) opened over the left column: the cards it would cover step aside
+      game.events.on('ui:drawer', () => { this._avoidDrawer(); setTimeout(() => this._avoidDrawer(), 200); }),
       onLangChange(() => { if (this.dock) { const { id } = this.dock, tab = this.dock.view?.tab; this.closeDock(); this.openDock(id); if (tab) this.dock?.view?.setTab?.(tab); } }),
     ];
     this._onKey = (e) => this._key(e);
@@ -98,9 +100,22 @@ export class UISystem {
   /** the left column (objective, event, investor cards) would run into the toolbar: fold one card per tick into its
    *  pill / title line, the investor offer first, then the event, then the objective */
   _fitLeft() {
+    this._avoidDrawer();
     const s = this.leftStack;
     if (!s || s.offsetParent === null || s.scrollHeight <= s.clientHeight + 2) return;
     for (const c of [this.investorCard, this.eventCard, this.objective]) if (c?.fold?.()) return;
+  }
+
+  /** the cards of the left column that a toolbar drawer covers fade out while it is open (they come back with it closed) */
+  _avoidDrawer() {
+    const s = this.leftStack, menu = this.toolbar?.menuEl;
+    if (!s) return;
+    const open = !!menu && menu.style.display !== 'none' && this.root.classList.contains('flyout-open');
+    const top = open ? menu.getBoundingClientRect().top : Infinity;
+    for (const c of s.children) {
+      const under = open && c.getBoundingClientRect().bottom > top - 4;
+      if (c.classList.contains('under-drawer') !== under) c.classList.toggle('under-drawer', under);
+    }
   }
 
   // ------------------------------------------------------------------ developer mode (src/ui/devPanel.js)
