@@ -1,146 +1,20 @@
-// Save / load (localStorage slots, autosave, file export/import) and persisted settings.
-//
-// Slots: 'auto' + '1' '2' '3' under localStorage key `peakside.save.<slot>`.
-// Envelope (v1): { v, savedAt, meta: {mapId, season, day, money, stars, sandbox, reputation, thumb}, state }.
-// The legacy shape { savedAt, mapId, state } is still readable.
-import { getMap } from '../config/maps.js';
-import { emptyDayStats, dayLiftStats } from './state.js';
+// Save / load (browser side): thumbnails, slots of a running game, autosave wiring, file export/import, persisted
+// settings. The storage layer (slots, per-game autosaves, envelopes, migration) is src/core/saveCore.js (Node-safe,
+// re-exported here).
 import { getLang, setLang, LANGS } from './i18n.js';
-import { WEATHER, TIME } from '../config/balance.js';
-import { bandsFromVillage } from '../sim/snow.js';
+import {
+  lsGet, lsSet, makeEnvelope, parseSave, isOutdatedState, migrateState, forkIfBehind, writeAutosave, writeSlot,
+  loadSlot, isAutoSlot, autoSlotOf,
+} from './saveCore.js';
 
-const PREFIX = 'peakside.save.';
-export const SLOTS = ['auto', '1', '2', '3', 'mp']; // 'mp': autosave of a multiplayer game (every player keeps one)
-export const MANUAL_SLOTS = ['1', '2', '3'];
-/** version of the save envelope */
-export const SAVE_VERSION = 1;
-/** version of the GameState layout (state.version) */
-export const STATE_VERSION = 1;
+export * from './saveCore.js';
 
 export const SETTINGS_KEY = 'peakside.settings';
 export const QUALITY_KEY = 'peakside.quality';
 export const VOLUME_KEY = 'peakside.volume';
 
-function lsGet(k) {
-  try { return localStorage.getItem(k); } catch (e) { return null; }
-}
-function lsSet(k, v) {
-  try { localStorage.setItem(k, v); return true; } catch (e) { return false; }
-}
 function lsJson(k) {
   try { const r = lsGet(k); return r ? JSON.parse(r) : null; } catch (e) { return null; }
-}
-
-// ------------------------------------------------------------------ state validation / migration
-/**
- * True when a saved state was made on another terrain of its map (map.terrainVersion changed since: the
- * pistes, lifts and buildings would no longer fit the ground). Such saves are listed but cannot be loaded.
- * States without `terrainVersion` predate the field (version 1).
- * @param {any} state
- */
-export function isOutdatedState(state) {
-  const map = state && typeof state.mapId === 'string' ? getMap(state.mapId) : null;
-  if (!map) return false;
-  return ((state.terrainVersion | 0) || 1) !== (map.terrainVersion ?? 1);
-}
-
-/**
- * Migration hook: brings a state of any older version up to STATE_VERSION and fills missing fields
- * with defaults so that older saves keep loading. Returns null for something that is not a state.
- * @param {any} state
- * @returns {object|null}
- */
-export function migrateState(state) {
-  if (!state || typeof state !== 'object' || typeof state.mapId !== 'string' || !getMap(state.mapId)) return null;
-  const s = state;
-  let v = (s.version | 0) || 1;
-  // while (v < STATE_VERSION) { switch (v) { case 1: /* ...convert to 2... */ break; } v++; }
-  v = STATE_VERSION;
-  if (!s.time || typeof s.time !== 'object') return null;
-  if (typeof s.money !== 'number' || !isFinite(s.money)) return null;
-  for (const k of ['pistes', 'lifts', 'buildings', 'decorations', 'terrainEdits', 'removedTrees', 'loans']) {
-    if (!Array.isArray(s[k])) s[k] = [];
-  }
-  s.options = Object.assign({ nightReport: true }, s.options || {});
-  s.prices = Object.assign({ ticket: 18, foodMult: 1, lodgingMult: 1 }, s.prices || {});
-  if (typeof s.prices.followAdvised !== 'boolean') s.prices.followAdvised = false;   // older saves keep the price the player chose
-  s.missions = s.missions || {};
-  s.stats = s.stats || {};
-  s.stats.today = Object.assign(emptyDayStats(), s.stats.today || {});
-  dayLiftStats(s); // lift model day stats (LIFT_MODEL §5 step 10): optional block, default added for older saves
-  if (!Array.isArray(s.stats.history)) s.stats.history = [];
-  s.stats.seasonNet = s.stats.seasonNet || 0;
-  s.stats.bestDayVisitors = s.stats.bestDayVisitors || 0;
-  // F4 daily events (src/sim/events.js): optional block, older saves have none (re-created lazily)
-  if (!s.events || typeof s.events !== 'object') s.events = { seed: 0, next: null, active: null, recent: [] };
-  else if (!Array.isArray(s.events.recent)) s.events.recent = [];
-  if (s.stats.today.events != null && !Array.isArray(s.stats.today.events)) delete s.stats.today.events;
-  migrateWeeks(s);
-  migrateSnow(s);
-  s.stars = s.stars | 0;
-  if (typeof s.reputation !== 'number') s.reputation = 40;
-  if (!s.nextId) {
-    let m = 0;
-    for (const k of ['pistes', 'lifts', 'buildings', 'decorations', 'loans']) for (const e of s[k]) if (e && e.id > m) m = e.id;
-    s.nextId = m + 1;
-  }
-  s.version = v;
-  return s;
-}
-
-/**
- * Weekly cycle: saves made before it counted 30 DAYS per season; a round is now a week (TIME.SEASON_WEEKS per season).
- * Map the day onto the same point of the season, and forget the absolute-day counters (event repeats, investor gap).
- */
-function migrateWeeks(s) {
-  const t = s.time;
-  if (t.weeks) return;
-  t.weeks = true;
-  t.day = Math.max(1, Math.min(TIME.SEASON_WEEKS, Math.ceil(((t.day | 0) || 1) * TIME.SEASON_WEEKS / 30)));
-  if (s.events) { s.events.recent = []; s.events.next = null; }
-  if (s.investors && typeof s.investors === 'object') { s.investors.lastDay = -999; s.investors.offer = null; s.investors.cooldownUntil = -999; }
-}
-
-/**
- * Snow by altitude (docs/ARCHITECTURE.md "Amendment: snow by altitude"): saves made before it only have one village
- * depth and one depth per piste. Build the altitude profile from the village depth (the weather system extends it to
- * the real terrain height on load) and turn what snowmaking had added on a piste into its resort-made layer.
- */
-function migrateSnow(s) {
-  const w = s.weather && typeof s.weather === 'object' ? s.weather : (s.weather = {});
-  const village = typeof w.villageDepthCm === 'number' && isFinite(w.villageDepthCm) ? Math.max(0, w.villageDepthCm) : WEATHER.START_DEPTH_CM;
-  w.villageDepthCm = village;
-  if (!Array.isArray(w.snowBands) || !w.snowBands.length || w.snowBands.some((v) => typeof v !== 'number' || !isFinite(v))) {
-    const relief = getMap(s.mapId)?.terrain?.relief || 300;
-    w.snowBands = bandsFromVillage(village, relief);
-    for (const p of s.pistes) {
-      if (!p || typeof p !== 'object') continue;
-      if (typeof p.snowExtra !== 'number') p.snowExtra = p.snowmaking && typeof p.snowDepth === 'number' ? Math.max(0, Math.round(p.snowDepth - village)) : 0;
-    }
-  }
-  if (typeof w.tempAnom !== 'number') w.tempAnom = 0;
-  for (const p of s.pistes) if (p && typeof p === 'object' && typeof p.snowExtra !== 'number') p.snowExtra = 0;
-}
-
-function metaOf(state, thumb) {
-  return {
-    mapId: state.mapId, terrainVersion: (state.terrainVersion | 0) || 1, season: state.time?.season, day: state.time?.day, money: Math.round(state.money),
-    stars: state.stars | 0, sandbox: !!state.sandbox, reputation: Math.round(state.reputation || 0), thumb: thumb || null,
-    ...(state.mapSeed != null ? { mapSeed: state.mapSeed } : {}), // procedural map (shown in the save list)
-    ...(state.mapSite != null ? { mapSite: state.mapSite } : {}), // famous-resorts map (shown in the save list)
-  };
-}
-
-function readEnvelope(raw) {
-  const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  if (!d || typeof d !== 'object') return null;
-  if (d.state) {
-    const meta = d.meta || metaOf(d.state);
-    return { savedAt: d.savedAt || 0, meta, state: d.state };
-  }
-  // a bare GameState (hand-made export)
-  if (d.mapId && d.time) return { savedAt: 0, meta: metaOf(d), state: d };
-  return null;
 }
 
 function captureThumb(game) {
@@ -161,82 +35,56 @@ function captureThumb(game) {
 
 // ------------------------------------------------------------------ slots
 /**
+ * Saves the running game. No slot: its own autosave ('auto-<gameId>', or 'mp' in a multiplayer game).
  * @param {object} game running game
- * @param {string} [slot] 'auto' | '1' | '2' | '3'
+ * @param {string} [slot] '1' | '2' | '3' | 'mp' (an 'auto…' slot = the game's autosave)
  * @returns {boolean} success
  */
-export function saveGame(game, slot = 'auto') {
+export function saveGame(game, slot) {
+  return saveGameEx(game, slot).ok;
+}
+
+/**
+ * saveGame with details: {ok, slot, dropped} (dropped: autosaves of other games pushed out of the rotation).
+ * @param {{thumb?:boolean}} [opts] thumb false: no thumbnail (keeps the call cheap)
+ */
+export function saveGameEx(game, slot, opts = {}) {
   try {
     const state = game.state;
-    const data = { v: SAVE_VERSION, savedAt: Date.now(), meta: metaOf(state, captureThumb(game)), state };
-    return lsSet(PREFIX + slot, JSON.stringify(data));
+    const thumb = opts.thumb === false ? null : captureThumb(game);
+    if (!slot) slot = game.net ? 'mp' : 'auto';
+    if (isAutoSlot(slot)) return writeAutosave(state, thumb);
+    return { ok: writeSlot(slot, state, thumb), slot, dropped: [] };
   } catch (e) {
     console.warn('[save] failed', e);
-    return false;
+    return { ok: false, slot, dropped: [] };
   }
 }
 
 /** @returns {object|null} a migrated GameState (safe to hand to createGame); null if missing, invalid or outdated */
-export function loadGame(slot = 'auto') {
-  try {
-    const raw = lsGet(PREFIX + slot);
-    if (!raw) return null;
-    const env = readEnvelope(raw);
-    if (!env || isOutdatedState(env.state)) return null;
-    return migrateState(env.state);
-  } catch (e) {
-    console.warn('[save] load failed', e);
-    return null;
-  }
+export function loadGame(slot) {
+  return loadSlot(slot);
 }
 
-export function deleteSlot(slot) {
-  try { localStorage.removeItem(PREFIX + slot); } catch (e) { /* ignore */ }
-}
 /** @deprecated alias of deleteSlot */
-export const deleteSave = deleteSlot;
-
-/**
- * `outdated`: the save was made on an older terrain of its map (see isOutdatedState): shown, not loadable.
- * @returns {{slot:string, exists:boolean, outdated?:boolean, savedAt?:number, mapId?:string, season?:number, day?:number,
- *   money?:number, stars?:number, sandbox?:boolean, reputation?:number, thumb?:string|null}[]}
- */
-export function listSlots() {
-  return SLOTS.map((slot) => {
-    try {
-      const raw = lsGet(PREFIX + slot);
-      if (!raw) return { slot, exists: false };
-      const env = readEnvelope(raw);
-      if (!env || !getMap(env.meta?.mapId)) return { slot, exists: false };
-      return { slot, exists: true, savedAt: env.savedAt, ...env.meta, outdated: isOutdatedState(env.state) };
-    } catch (e) {
-      return { slot, exists: false };
-    }
-  });
-}
-
-/** most recently written loadable slot, or null */
-export function latestSlot() {
-  let best = null;
-  for (const s of listSlots()) if (s.exists && !s.outdated && (!best || (s.savedAt || 0) > (best.savedAt || 0))) best = s;
-  return best;
-}
+export { deleteSlot as deleteSave } from './saveCore.js';
 
 // ------------------------------------------------------------------ files
-/** Downloads the current game as a .json file. */
-export function exportToFile(game) {
-  const state = game.state;
-  const data = { v: SAVE_VERSION, savedAt: Date.now(), meta: metaOf(state), state };
-  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+/** Downloads a GameState as a .json file (also used by the error screen, possibly before any game runs). */
+export function exportStateToFile(state) {
+  const blob = new Blob([JSON.stringify(makeEnvelope(state))], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `peakside-${state.mapId}-s${state.time.season}j${state.time.day}.json`;
+  a.download = `peakside-${state.mapId}-s${state.time?.season}j${state.time?.day}.json`;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+
+/** Downloads the current game as a .json file. */
+export function exportToFile(game) { exportStateToFile(game.state); }
 
 /**
  * Reads an exported save. Rejects with Error('invalid') when the file is not a Peakside save, Error('outdated') when
@@ -247,28 +95,45 @@ export function exportToFile(game) {
 export async function importFromFile(file) {
   const text = await file.text();
   let env;
-  try { env = readEnvelope(text); } catch (e) { throw new Error('invalid'); }
+  try { env = parseSave(text); } catch (e) { throw new Error('invalid'); }
   if (env && isOutdatedState(env.state)) throw new Error('outdated');
   const state = env ? migrateState(env.state) : null;
   if (!state) throw new Error('invalid');
-  return state;
+  return forkIfBehind(state, env.savedAt);
 }
 
 // ------------------------------------------------------------------ autosave
-const lastAuto = { key: '' };
 /**
- * Autosaves to the 'auto' slot every night report ('mp' in a multiplayer game). Returns the unsubscribe function.
+ * Autosaves every night report: the game's own autosave slot ('mp' in a multiplayer game). Emits 'autosaved'
+ * {slot, dropped} (or a 'panel.saveFailed' toast). Returns the unsubscribe function.
  * @param {object} game
  */
 export function attachAutosave(game) {
-  return game.events.on('night:report', (r) => {
+  let lastKey = '';
+  return game.events.on('night:report', () => {
     const key = `${game.state.time.season}:${game.state.time.day}:${game.state.money}`;
-    if (key === lastAuto.key) return; // the report can be emitted twice (economy + simulation)
-    lastAuto.key = key;
-    const slot = game.net ? 'mp' : 'auto';
-    if (saveGame(game, slot)) game.events.emit('autosaved', { slot });
+    if (key === lastKey) return; // the report can be emitted twice (economy + simulation)
+    lastKey = key;
+    autosaveNow(game);
   });
 }
+
+/**
+ * Writes the game's autosave now (night report, tab hidden, page closed, back to the menu). Emits 'autosaved'
+ * {slot, dropped, reason} on success, a toast on failure.
+ * @param {object} game
+ * @param {{reason?:string, thumb?:boolean}} [opts]
+ * @returns {boolean}
+ */
+export function autosaveNow(game, opts = {}) {
+  const r = saveGameEx(game, undefined, opts);
+  if (r.ok) game.events.emit('autosaved', { slot: r.slot, dropped: r.dropped, reason: opts.reason || 'night' });
+  else game.events.emit('toast', { text: 'panel.saveFailed', kind: 'bad' });
+  return r.ok;
+}
+
+/** the autosave slot the running game writes to */
+export function autosaveSlotOf(game) { return game.net ? 'mp' : autoSlotOf(game.state); }
 
 // ------------------------------------------------------------------ settings
 const SETTINGS_DEFAULT = { nightReport: true, uiScale: 1 };

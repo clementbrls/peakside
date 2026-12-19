@@ -15,6 +15,11 @@ function nextWeather(today) {
   return WEATHER.STATES[0];
 }
 
+/** a fresh game id ([0-9a-z]: time-ordered prefix + random tail). One per game: its autosave slot (core/saveCore.js). */
+export function newGameId() {
+  return Date.now().toString(36) + Math.floor(Math.random() * 36 ** 5).toString(36).padStart(5, '0');
+}
+
 export function emptyDayStats() {
   return {
     visitors: 0,
@@ -80,6 +85,7 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
   }));
   return {
     version: 1,
+    gameId: newGameId(), // stable id of this game (its autosave slot 'auto-<gameId>', core/saveCore.js)
     mapId,
     terrainVersion: map.terrainVersion ?? 1, // saves of another terrain version of the map cannot be loaded
     sandbox: !!sandbox,
