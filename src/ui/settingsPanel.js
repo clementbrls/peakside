@@ -10,6 +10,7 @@ import { applyQuality } from '../core/quality.js';
 import { getPower, setPower, onPowerChange, FPS_CHOICES, SAVER_CHOICES } from '../core/power.js';
 import { isDevEnabled, setDevEnabled } from './devMode.js';
 import { applyUiScale, uiZoom, UI_SCALE_MIN, UI_SCALE_MAX } from './uiScale.js';
+import { APP_VERSION } from '../config/version.js';
 import { controlsHelp, wheelSetting } from './controlsHelp.js';
 
 const CHANNELS = ['master', 'music', 'sfx', 'ambience'];
@@ -54,6 +55,7 @@ export function openCredits(parent) {
       el('p', { class: 'dim', text: t('panel.credits.text3') }),
       el('p', { class: 'dim credits-small', text: t('panel.credits.dem') }),
       el('p', { class: 'dim credits-small', text: t('panel.credits.osm') }),
+      el('p', { class: 'dim credits-small credits-version', text: t('panel.credits.version', { v: APP_VERSION }) }),
     ]),
     el('div', { class: 'row-end' }, el('button', { class: 'btn btn-primary', text: t('panel.close'), onclick: () => m.close() })),
   );

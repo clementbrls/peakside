@@ -13,6 +13,7 @@ export class Clock {
     this._lastMinutes = game.state.time.minutes;
     this._prevSpeed = 1; // speed index to restore on unpause
     this.hold = false; // set true by UI modals etc. to freeze time without changing the speed
+    this.netHold = false; // multiplayer guest: the host's clock is held (src/net/sync.js)
   }
 
   get time() { return this.game.state.time; }
@@ -21,7 +22,7 @@ export class Clock {
   /** speed multiplier (0 when paused) */
   get speed() { return TIME.SPEEDS[this.time.speed] ?? 1; }
   get speedIndex() { return this.time.speed; }
-  get paused() { return this.time.speed === 0 || this.hold; }
+  get paused() { return this.time.speed === 0 || this.hold || this.netHold; }
   get phase() { return this.time.phase; }
   set phase(p) { this.time.phase = p; }
 

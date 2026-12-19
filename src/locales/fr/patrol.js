@@ -28,6 +28,7 @@ export default {
   'patrol.station.title': 'Secours',
   'patrol.station.patrollers': 'Pisteurs',
   'patrol.station.patrollersVal': '{busy} en intervention / {n} ({posts} bases)',
+  'patrol.station.patrollersVal1': '{busy} en intervention / {n} (1 base)',
   'patrol.station.injuries': 'Blessés de la semaine',
   'patrol.station.injuriesVal': '{n} ({now} en attente)',
   'patrol.station.response': 'Délai moyen',

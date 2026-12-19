@@ -84,6 +84,12 @@ export default {
   'ui.pwa.iosText': 'In Safari, tap the Share button, then "Add to Home Screen". Peakside then opens full screen, like an app, and works without a connection.',
   'ui.loading': 'Loading…',
   'ui.terrainError': 'Could not load the terrain of this map',
+  // short line under each Vues menu row (the .tip stays the tooltip)
+  'ui.overlay.slope.sub': 'Green, blue, red, black',
+  'ui.overlay.snow.sub': 'Snow depth on the mountain',
+  'ui.overlay.alt.sub': 'Contour lines, altitude',
+  'ui.overlay.patrol.sub': 'Ski patrol response time',
+  'ui.overlay.mood.sub': 'Skiers coloured by mood',
   'ui.overlay.slope.tip': 'Show the terrain slope (green, blue, red, black): handy for laying out pistes',
   'ui.overlay.snow.tip': 'Show snow depth over the mountain: red = too little, blue = excellent',
   'ui.legend.snow.title': 'Snow depth',
@@ -111,6 +117,7 @@ export default {
   'ui.report.missionsDone': 'Missions completed: {n}',
   // toolbar asset drawer (item cards)
   'ui.card.flow': 'Throughput', 'ui.card.maxLen': 'Max length', 'ui.card.maxRise': 'Max rise', 'ui.card.comfort': 'Comfort',
+  'ui.card.perWeek': '/wk',
   'ui.card.upkeep': 'Upkeep', 'ui.card.perMeter': 'Per metre', 'ui.card.wind': 'Closes in high wind',
   'ui.card.upkeepAt': 'Upkeep ({len} m)',
   'ui.card.spaces': 'Spaces', 'ui.card.arrivals': 'Arrivals', 'ui.card.arrivalsVal': '{pct} % of a village', 'ui.card.road': 'Road', 'ui.card.roadVal': 'within {m} m',

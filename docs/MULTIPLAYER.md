@@ -41,6 +41,10 @@
   - **Instantané hôte** (1 Hz) : tout l'état « simulation » (argent, temps, météo, réputation, étoiles, stats,
     missions, prêts, événements…) + champs vivants des entités (neige, qualité, ouvert…). Empreinte des
     constructions toutes les 5 s → resynchronisation automatique si un invité a divergé.
+  - **Pause de l'hôte** : `hp` {hold, away} (une fenêtre bloquante tient son horloge / son onglet est en
+    arrière-plan) part avec chaque instantané et tout de suite quand il change (`t: 'hp'`). Chez l'invité, `hold`
+    tient aussi son horloge (`clock.netHold`) et une pastille sous l'horloge explique l'arrêt (« En pause par
+    l'hôte », « L'hôte est absent… », et « En attente de l'hôte… » la nuit une fois la carte du soir fermée).
   - **Jour / nuit** : seule l'hôte calcule la demande, la nuit (météo, économie, investisseurs, objectifs) et la fin
     de saison ; il envoie `night` (bilan), `season`, puis `day` (demande du jour) quand il continue.
   - **Ids** : `allocId(state)` — le joueur 0 utilise `state.nextId`, le joueur k ≥ 1 `k·10⁶ + compteur`

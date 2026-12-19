@@ -5,13 +5,16 @@ import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { openModal, bar, faceSvg, moodColor, feedbackText, feedbackPlace, showPlace, WEATHER_ICON, modalCount, fmtWeekDates, whenNoModal } from './kit.js';
 import { createChart } from './chart.js';
-import { t, onLangChange } from '../core/i18n.js';
+import { t, onLangChange, getLang } from '../core/i18n.js';
 import { TIME, waitMinutes } from '../config/balance.js';
 import { adviceText } from '../sim/advice.js';
 import { pisteMapButton } from './pisteMapModal.js';
 
 const REV_COLORS = { ticket: '#7fa3ff', food: '#f0b070', rental: '#7cc9a0', school: '#b49cf0', lodging: '#f08fb0', grant: '#f2cf5a' };
 const EXP_COLORS = { build: '#a9b3d3', liftUpkeep: '#ee8c8a', buildingUpkeep: '#f0a58a', grooming: '#8fc6e8', snowmaking: '#9fd6f2', marketing: '#b8a6f0', loan: '#c9a0e0', interest: '#e08fb0', heli: '#e0605e' };
+
+/** mood colour; no skier this week (mood 0): neutral, not "bad" */
+const moodCol = (mood) => (mood ? moodColor(mood) : 'var(--muted)');
 
 export class ReportModal {
   constructor(game, parent) {
@@ -26,6 +29,7 @@ export class ReportModal {
       game.events.on('night:report', (r) => this._onNight(r)),
       game.events.on('season:end', (r) => this._onSeason(r)),
       game.events.on('day:start', () => this._dismissCard()),
+      onLangChange(() => this._relangCard()),   // the language changed (settings) while the night card is up
     ];
     this.card = null;
   }
@@ -78,7 +82,7 @@ export class ReportModal {
       el('div', { class: 'nc-net', text: fmtMoney(net, { sign: true }) }),
       el('div', { class: 'nc-stats' }, [
         el('span', { class: 'nc-st' }, [el('span', { html: icon('users', 18) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('fx.night.visitors') })]),
-        el('span', { class: 'nc-st', style: { color: moodColor(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
+        el('span', { class: 'nc-st', style: { color: moodCol(mood) } }, [el('span', { html: faceSvg(mood, 20) }), el('b', { text: mood ? `${Math.round(mood)}%` : '—' })]),
       ]),
       ...this._cardFeedback(r, () => card),
       ...this._cardSummary(r),
@@ -87,7 +91,7 @@ export class ReportModal {
         el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
       ]),
     ]);
-    const card = { root, left: T, hover: false, timer: 0 };
+    const card = { root, r, left: T, hover: false, timer: 0 };
     root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') card.hover = true; });
     root.addEventListener('pointerleave', () => { card.hover = false; });
     card.timer = setInterval(() => {
@@ -100,6 +104,21 @@ export class ReportModal {
     }, 100);
     this.card = card;
     this.parent.append(root);
+  }
+
+  /** rebuilds the night card in the new language, keeping its countdown and its "held" state */
+  _relangCard() {
+    const c = this.card;
+    if (!c) return;
+    clearInterval(c.timer);
+    c.root.remove();
+    this.card = null;
+    this._showNightCard(c.r);
+    const n = this.card;
+    if (!n) return;
+    n.left = c.left;
+    n.root.style.animation = 'none';
+    if (c.stay) this._holdCard(n);
   }
 
   /** the short report's two feedback lines: top complaint (with "Montre-moi" when it has a place) and top compliment */
@@ -124,7 +143,7 @@ export class ReportModal {
   _cardSummary(r) {
     const out = [];
     const e = (r.events || [])[0];
-    if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(' : ') })]));
+    if (e && (e.title || e.text)) out.push(el('div', { class: `nc-fb ${e.ok === true ? 'good' : e.ok === false ? 'bad' : ''}` }, [el('span', { text: [e.title, e.text].filter(Boolean).join(getLang() === 'fr' ? ' : ' : ': ') })]));
     for (const x of marketingLines(r)) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: x })]));
     const n = (r.missionsDone || []).length;
     if (n) out.push(el('div', { class: 'nc-fb good' }, [el('span', { text: t('ui.report.missionsDone', { n }) })]));
@@ -219,7 +238,7 @@ export class ReportModal {
 
   _startNextDay() {
     const g = this.game;
-    if (g.net?.isGuest) { g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' }); return; } // the host continues for everybody
+    if (g.net?.isGuest) return; // the host continues for everybody (meanwhile: "Waiting for the host" under the clock, hud.js)
     if (g.state.time.phase === 'night') g.simulation?.startNextDay?.();
   }
 
@@ -246,7 +265,7 @@ export class ReportModal {
       const mood = r.mood || 0;
       const stats = el('div', { class: 'rp-stats' }, [
         el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', html: icon('users', 26) }), el('b', { text: fmtNumber(r.visitors || 0) }), el('small', { text: t('panel.report.visitors') })]),
-        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodColor(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodColor(mood) } }), el('small', { text: t('panel.report.mood') })]),
+        el('div', { class: 'rp-stat' }, [el('span', { class: 'rp-ico', style: { color: moodCol(mood) }, html: faceSvg(mood, 30) }), el('b', { text: mood ? `${Math.round(mood)}%` : '\u2014', style: { color: moodCol(mood) } }), el('small', { text: t('panel.report.mood') })]),
       ]);
       // ---- lift waits: average wait (vs yesterday) and missed returns; the data comes from the day-history entry
       // (optional `wait` in s-sim, `queueShare` 0..1) or the report itself; nothing is shown when it is missing
@@ -408,7 +427,7 @@ export class ReportModal {
       const chips = el('div', { class: 'chips' }, [
         chip(icon('users', 20), fmtNumber(visitors), t('panel.season.visitors')),
         chip(icon('station', 20), best ? `${fmtNumber(best.visitors)}` : '—', best ? t('panel.season.bestDay', { day: best.day }) : t('panel.season.bestDay', { day: '-' })),
-        chip(faceSvg(mood, 22), mood ? `${Math.round(mood)}%` : '—', t('panel.report.mood'), moodColor(mood)),
+        chip(faceSvg(mood, 22), mood ? `${Math.round(mood)}%` : '—', t('panel.report.mood'), moodCol(mood)),
         chip(icon('money', 20), fmtMoney(s.money), t('panel.season.cash')),
       ]);
       const chartBox = el('div', { class: 'sec' }, [el('div', { class: 'sec-title', text: t('panel.season.chart') })]);
@@ -419,8 +438,7 @@ export class ReportModal {
           btn.disabled = true;
           g.events.emit('sfx', { name: 'click' });
           m.close();
-          if (g.net?.isGuest) g.events.emit('toast', { text: 'net.toast.waitHost', kind: 'info' });
-          else g.simulation?.startNextSeason?.();
+          if (!g.net?.isGuest) g.simulation?.startNextSeason?.(); // guest: "Waiting for the host" under the clock
         },
       });
       const mapBtn = pisteMapButton(g, { className: 'btn' }); // the season's piste map, to keep or share

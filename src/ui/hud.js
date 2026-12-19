@@ -27,7 +27,7 @@ export class Hud {
       game.events.on('speed:changed', () => this._refreshSpeed()),
       game.events.on('fastforward:changed', () => this._refreshSpeed()),
       game.events.on('game:loaded', () => { this._shown = undefined; }),
-      onLangChange(() => { this._cache = {}; this._clockW = 0; this._refreshStatic(); this.refresh(); }),
+      onLangChange(() => { this._cache = {}; this._clockW = 0; this._netKey = null; this._refreshStatic(); this.refresh(); }),
     ];
     this._onKey = (e) => this._key(e);
     window.addEventListener('keydown', this._onKey);
@@ -156,6 +156,11 @@ export class Hud {
     this._parent = parent;
     parent.append(this.root);
     this.root.append(this.seasonPop);
+    // multiplayer guest: why time stands still (the host paused / is away / a new week is waiting for the host),
+    // a small pill under the clock (_refreshNet). A `.chip`: the left cards make room for it (_layout).
+    this.netPill = el('div', { class: 'chip net-pill', role: 'status' });
+    this.netPill.hidden = true;
+    this.root.append(this.netPill);
     // one row when it fits, else two tidy rows (_layout); the cards, the feed and the toasts placed under the bar read
     // its bottom per column (--hud-h, --hud-lb, --hud-rb: style.css "HUD layout")
     this._onResize = () => this._layout();
@@ -196,6 +201,7 @@ export class Hud {
     const goalDown = two && goalW > 0 && this.money.offsetWidth + goalW + gap + rightW > W + 0.5;
     if (r.classList.contains('hud-two') !== two) r.classList.toggle('hud-two', two);
     if (r.classList.contains('hud-goal-down') !== goalDown) r.classList.toggle('hud-goal-down', goalDown);
+    this._placeNetPill();
     // bottoms per column (the left cards / dock and the right feed / info panel are at most this wide)
     const hr = r.getBoundingClientRect();
     const colL = Math.min(uiPx(hr.width) / 2, 400), colR = Math.min(uiPx(hr.width) / 2, 310);
@@ -214,6 +220,46 @@ export class Hud {
     put('--hud-h', px(h || r.offsetHeight));
     put('--hud-lb', px(lb || h));
     put('--hud-rb', px(rb || h));
+  }
+
+  /** the guest status pill sits under the clock, its left edge on the clock's */
+  _placeNetPill() {
+    const p = this.netPill;
+    if (!p || p.hidden) return;
+    const hr = this.root.getBoundingClientRect(), dr = this.date.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(this.root).rowGap) || 6;
+    const maxX = uiPx(hr.width) - p.offsetWidth;
+    const x = `${Math.round(Math.max(0, Math.min(maxX, uiPx(dr.left - hr.left))))}px`;
+    const y = `${Math.round(uiPx(dr.bottom - hr.top) + gap)}px`;
+    if (p.style.left !== x) p.style.left = x;
+    if (p.style.top !== y) p.style.top = y;
+  }
+
+  /** multiplayer guest: what the host is doing when our time stands still (null: nothing to say) */
+  _netState() {
+    const g = this.game, net = g.net;
+    if (!net || !net.isGuest) return null;
+    const hp = net.hostPause, ph = g.state.time.phase;
+    if (hp?.away) return 'away';
+    if (ph !== 'day') {
+      // the night card / report is ours to read; once it is closed the next week is the host's call
+      const rep = g.ui?.report;
+      return rep && (rep.card || rep.current || rep.queue?.length) ? null : 'wait';
+    }
+    if (hp?.hold || g.state.time.speed === 0) return 'paused';
+    return null;
+  }
+
+  _refreshNet() {
+    const st = this._netState();
+    const txt = st ? t(`net.pill.${st}`) : '';
+    if (this._netKey === txt) return;
+    this._netKey = txt;
+    const p = this.netPill;
+    p.hidden = !st;
+    p.className = `chip net-pill${st ? ` net-${st}` : ''}`;
+    if (st) p.replaceChildren(el('span', { class: 'net-pill-ico', html: icon(st === 'away' ? 'moon' : st === 'wait' ? 'clock' : 'pause', 16) }), el('span', { text: txt }));
+    this._layout();
   }
 
   /** a HUD chip that opens a panel (`ui:open` payload) on click / Enter / Space */
@@ -375,6 +421,7 @@ export class Hud {
     const summit = Math.round(g.weather?.summitDepth ? g.weather.summitDepth() : village);
     this.weather.title = `${t(`ui.weather.${w}`)} · ${t('panel.station.snowVal', { village, summit })}`;
     this._refreshSpeed();
+    this._refreshNet();
   }
 
   dispose() {

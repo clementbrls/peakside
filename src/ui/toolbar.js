@@ -8,7 +8,7 @@ import { LIFTS, LIFT_ORDER, BUILDINGS, BUILDING_ORDER, DECORATIONS, PATROL, LIFT
 import * as THREE from 'three';
 import { fmtAlt, fmtAltRange, modalCount, topFeedback, feedbackPlace, showPlace } from './kit.js';
 import { dispM, dispScale } from '../world/altitude.js';
-import { uiPx } from './uiScale.js';
+import { uiPx, uiZoom } from './uiScale.js';
 import { MOOD_STOPS } from '../sim/skiers.js';
 import { isCompact, onCompactChange } from './layout.js';
 import { gapText, pinGoal, isGoal } from './goal.js';
@@ -20,7 +20,7 @@ let _maxH = 0; // terrain top of the current game (summit restaurant: minimum al
 
 const perH = (L) => Math.round((L.seats / L.interval) * TRAVEL.PACE * 3600); // x the map's pace (balance.js)
 const stars4 = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 4 - n));
-const perDay = (n) => `${fmtMoneyShort(n)}${t('building.tip.perDay')}`;
+const perDay = (n) => `${fmtMoneyShort(n)}${t('ui.card.perWeek')}`;   // short: the cards are narrow ("Entretien" was cut)
 /** card model builders: rows = compact stats on the card, more = extra stats shown in the hover detail */
 const liftItem = (id, fleet = 1) => {
   const L = LIFTS[id];
@@ -353,13 +353,16 @@ export class Toolbar {
       // phones: six equal columns, "Sélection" is shortened
       b.querySelector('.tb-label').textContent = compact && hasKey(`ui.tool.${def.id}.short`) ? t(`ui.tool.${def.id}.short`) : label;
     });
-    const row = (b, name, tip) => {
+    const row = (b, name, tip, sub) => {
       b.querySelector('.tb-label').textContent = name;
-      b.querySelector('.tb-ov-sub').textContent = tip ? firstClause(tip) : '';
+      b.querySelector('.tb-ov-sub').textContent = sub || (tip ? firstClause(tip) : '');
       b.title = tip || name;
     };
     row(this.buttons['ov:none'], t('ui.overlay.none'), '');
-    for (const def of OVERLAYS) row(this.buttons[`ov:${def.id}`], t(`ui.overlay.${def.id}`), t(`ui.overlay.${def.id}.tip`));
+    for (const def of OVERLAYS) {
+      const k = `ui.overlay.${def.id}`;
+      row(this.buttons[`ov:${def.id}`], t(k), t(`${k}.tip`), hasKey(`${k}.sub`) ? t(`${k}.sub`) : '');
+    }
     row(this.buttons.queues, t('ui.overlay.queues'), t('lift.queues.hint'));
     this._numberRows();
     this._syncViewsBtn();
@@ -432,7 +435,7 @@ export class Toolbar {
     const pop = this.viewsPop;
     const br = this.viewsBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
-    const w = pop.getBoundingClientRect().width;   // screen px (GUI scale); converted back with uiPx
+    const w = pop.offsetWidth * uiZoom();   // screen px (GUI scale; not the bounding box: the opening animation scales it)
     let left = br.left + br.width / 2 - w / 2;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
     pop.style.left = `${uiPx(left - rr.left)}px`;
@@ -478,6 +481,7 @@ export class Toolbar {
     this.menuEl.style.display = 'none';
     this.root.parentElement?.classList.remove('flyout-open');
     this._syncUndo();
+    this.game.events.emit('ui:drawer', { open: false });
   }
 
   _card(def, it, i) {
@@ -560,15 +564,16 @@ export class Toolbar {
 
   _placeMenu() {
     const menu = this.menuEl;
-    if (isCompact()) { menu.style.left = ''; return; } // phones: CSS full-width sheet
+    if (isCompact()) { menu.style.left = ''; this.game.events.emit('ui:drawer', { open: true }); return; } // phones: CSS full-width sheet
     const br = this._menuBtn.getBoundingClientRect();
     const rr = this.root.getBoundingClientRect();
-    const w = menu.getBoundingClientRect().width;   // screen px (GUI scale); converted back with uiPx
+    const w = menu.offsetWidth * uiZoom();   // screen px (GUI scale; not the bounding box: the opening animation scales it)
     let left = rr.left + rr.width / 2 - w / 2;
     left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
     menu.style.left = `${uiPx(left - rr.left)}px`;
     const cx = br.left + br.width / 2 - left; // notch under the category button
     menu.style.setProperty('--notch', `${uiPx(Math.max(22, Math.min(w - 22, cx)))}px`);
+    this.game.events.emit('ui:drawer', { open: true });
   }
 
   _setActive(toolId) {

@@ -66,6 +66,8 @@ export class NetSync {
     this._offs = [];
     this._feedT = new Map();
     this.presence = null;
+    this.hostPause = null;   // guest: why the host's time stands still {hold, away} (src/ui/hud.js status pill)
+    this._hpKey = '';
   }
 
   get isHost() { return this.session.isHost; }
@@ -101,12 +103,18 @@ export class NetSync {
     );
     this.presence = new Presence(game, this);
     this._snapTimer = setInterval(() => { try { this._tickSnap(); } catch (e) { console.error('[net] snapshot', e); } }, SNAP_EVERY * 1000);
+    // host: its tab goes to the background / comes back (main.js pauses / resumes it): tell the guests at once
+    this._onVis = () => setTimeout(() => this._sendPause(true), 0);
+    document.addEventListener('visibilitychange', this._onVis);
     game.events.emit('net:roster', this.session.players);
     game.events.emit('net:status', { role: this.session.role });
   }
 
   dispose() {
     clearInterval(this._snapTimer);
+    document.removeEventListener('visibilitychange', this._onVis);
+    if (this.game?.clock) this.game.clock.netHold = false;
+    this.hostPause = null;
     for (const off of this._offs) off?.();
     this._offs.length = 0;
     for (const r of this._restore) r();
@@ -266,6 +274,7 @@ export class NetSync {
         case 'act': return this._onAct(m, from);
         case 'call': return this.isHost ? this._onCall(m, from) : undefined;
         case 'snap': return this.isGuest ? this._onSnap(m) : undefined;
+        case 'hp': return this.isGuest ? this._setHostPause(m.hp) : undefined;
         case 'night': return this.isGuest ? this._onNight(m) : undefined;
         case 'season': return this.isGuest ? this._onSeason(m) : undefined;
         case 'day': return this.isGuest ? this._onDay(m) : undefined;
@@ -326,6 +335,29 @@ export class NetSync {
   /** per frame (game.update) */
   update(dt) {
     this.presence?.update(dt);
+    if (this.isHost) this._sendPause(false);
+  }
+
+  /** host: why its time stands still — a window that holds the clock (pause menu, star, loan, report...) or its tab in
+   *  the background (main.js sets the speed to 0 then). Guests show it under their clock (src/ui/hud.js). */
+  _pauseState() {
+    return { hold: !!this.game?.clock?.hold, away: typeof document !== 'undefined' && !!document.hidden };
+  }
+
+  /** host: sends the pause state when it changed (`snap`: with a whole snapshot, the speed may have changed too) */
+  _sendPause(snap) {
+    if (!this.game || !this.isHost || !this.session.conns.size) return;
+    const hp = this._pauseState(), key = `${hp.hold}|${hp.away}`;
+    if (key === this._hpKey && !snap) return;
+    this._hpKey = key;
+    if (snap) this.session.broadcast({ t: 'snap', ...this._snap(false), ack: this.acks });
+    else this.session.broadcast({ t: 'hp', hp });
+  }
+
+  /** guest: the host's pause state; a held host clock holds ours too (its skiers and ours stop together) */
+  _setHostPause(hp) {
+    this.hostPause = hp && (hp.hold || hp.away) ? { hold: !!hp.hold, away: !!hp.away } : null;
+    if (this.game?.clock) this.game.clock.netHold = !!this.hostPause?.hold;
   }
 
   /** host, every SNAP_EVERY s on a timer (keeps going while the host's tab is in the background: acks, money) */
@@ -350,7 +382,7 @@ export class NetSync {
       for (const e of s[k]) { const o = {}; for (const f of LIVE[k]) if (f in e) o[f] = e[f]; m[e.id] = o; }
       live[k] = m;
     }
-    return { s: out, money: s.money, prices: s.prices, time: { ...s.time }, stats, live, demand: g.simulation?.demand || null };
+    return { s: out, money: s.money, prices: s.prices, time: { ...s.time }, stats, live, demand: g.simulation?.demand || null, hp: this._pauseState() };
   }
 
   _sendNight(r) {
@@ -404,6 +436,7 @@ export class NetSync {
       if (m.time) this._syncTime(m.time, phase);
       if (m.live) this._applyLive(m.live);
       if (m.demand) this._syncDemand(m.demand);
+      if ('hp' in m) this._setHostPause(m.hp);
     } finally {
       this.applying = false;
     }
@@ -534,6 +567,8 @@ export class NetSync {
       // this player took over: its copy of the game becomes the reference
       this.pending.length = 0;
       this.acks = {};
+      this._setHostPause(null);
+      this._hpKey = '';
       setIdSlot(this.slot);
       this._toast('net.toast.youHost', {}, 'good', undefined, { tier: 'news', important: true });
       // a night was waiting for the old host: carry on from here

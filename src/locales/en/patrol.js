@@ -28,6 +28,7 @@ export default {
   'patrol.station.title': 'Ski patrol',
   'patrol.station.patrollers': 'Patrollers',
   'patrol.station.patrollersVal': '{busy} busy / {n} ({posts} bases)',
+  'patrol.station.patrollersVal1': '{busy} busy / {n} (1 base)',
   'patrol.station.injuries': 'Injured this week',
   'patrol.station.injuriesVal': '{n} ({now} waiting now)',
   'patrol.station.response': 'Average response',

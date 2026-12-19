@@ -159,6 +159,7 @@ export default {
   'panel.credits.text3': 'Thanks for playing!',
   'panel.credits.dem': 'Real relief (Uncharted Valley, Real Resorts): produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
   'panel.credits.osm': 'Roads of the Real Resorts: © OpenStreetMap contributors, data available under the ODbL (openstreetmap.org/copyright).',
+  'panel.credits.version': 'Version {v}',
 
   'panel.settings.title': 'Settings',
   'panel.settings.tab.general': 'General', 'panel.settings.tab.display': 'Display', 'panel.settings.tab.sound': 'Sound', 'panel.settings.tab.controls': 'Controls',
