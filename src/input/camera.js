@@ -253,7 +253,7 @@ export class CameraController {
       this._zoomAt(mx, my, pi.dist / dist);
       let da = ang - pi.ang;
       if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
-      this.tYaw -= da;
+      this.tYaw += da; // the map turns with the fingers (yaw up = scene turns clockwise; screen angles grow clockwise)
       this._panPixels(mx - pi.mx, my - pi.my);
     }
     pi.dist = dist; pi.ang = ang; pi.mx = mx; pi.my = my;
@@ -297,7 +297,7 @@ export class CameraController {
     g.scale = s;
     const rot = e.rotation || 0;
     if (!g.rotOn && Math.abs(rot) > 12) { g.rotOn = true; g.rot = rot; } // dead zone: a pinch alone never rotates
-    if (g.rotOn) { this.tYaw -= ((rot - g.rot) * Math.PI) / 180; g.rot = rot; }
+    if (g.rotOn) { this.tYaw += ((rot - g.rot) * Math.PI) / 180; g.rot = rot; } // e.rotation: degrees, clockwise
   }
 
   /** zoom by factor f (distance x f) keeping the ground point under screen point (clientX, clientY) in place */
