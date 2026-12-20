@@ -175,7 +175,7 @@ export default {
   'panel.credits.noAffil': 'Peakside n’est affilié à aucune station de ski ; les noms des stations réelles sont utilisés à titre descriptif.',
   'panel.credits.licences': 'Licences tierces',
   'panel.credits.source': 'Code source',
-  'panel.credits.version': 'Version {v}',
+  'panel.credits.version': 'Version {v} · bêta',
 
   // réglages
   'panel.settings.title': 'Paramètres',

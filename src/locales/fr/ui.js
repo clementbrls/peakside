@@ -77,6 +77,7 @@ export default {
   'ui.menu.quality.low': 'Basse', 'ui.menu.quality.medium': 'Moyenne', 'ui.menu.quality.high': 'Haute',
   'ui.menu.market': 'marché',
   'ui.menu.reportBug': 'Signaler un bug',
+  'ui.versionBeta': 'v{v} · bêta',
   'ui.menu.recommended': 'Recommandé pour commencer',
   'ui.menu.moreDetails': 'Plus de détails',
   'ui.menu.lessDetails': 'Moins de détails',

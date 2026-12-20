@@ -1,9 +1,9 @@
 # Peakside — backlog
 
-Updated for V1 (1.0.0). The first backlog (after the first playtest and a look at player feedback on similar
-ski-resort builders) is done; what is left is the 1.1 list below. Design notes: `docs/FUN.md`, `docs/REVIEW.md`.
+Updated for the 0.9 public beta. The first backlog (after the first playtest and a look at player feedback on similar
+ski-resort builders) is done; what is left is the list below, which leads to 1.0. Design notes: `docs/FUN.md`, `docs/REVIEW.md`.
 
-## Done for V1 (was "must have")
+## Done for the 0.9 beta (was "must have")
 - **Lift upgrade in place** (info panel: pick a higher lift type, same stations, pay the difference, queue kept).
 - **Lift station move** (lift tool edit mode, live preview, extra cost only) and piste editing (move / remove points).
 - **Undo** (Ctrl+Z and the "Undo" button, full refund; multiplayer: each player undoes their own actions).
@@ -23,10 +23,10 @@ ski-resort builders) is done; what is left is the 1.1 list below. Design notes: 
 - **Performance**: fixed pool of simulated skiers (the quality only sets how many are drawn), `tools/perfprobe.js`,
   `tools/quality-check.js`.
 
-## Next (1.1 ideas)
+## Next (after the beta, towards 1.0)
 1. **Map size per resort**: the real-terrain maps all use the same 9.6 km square; size it to each resort (small
    family resorts vs. big linked domains), with the land prices and the start money to match.
-2. **Deferred features**: what was left out of V1 on purpose, e.g. a star bonus (prime) when a star is won, season
+2. **Deferred features**: what was left out of the 0.9 beta on purpose, e.g. a star bonus (prime) when a star is won, season
    projects with a reward (see `docs/REVIEW.md`).
 3. **Next-star card**: always show what the next star needs (and how far the resort is), not only in the Objectives
    tab.

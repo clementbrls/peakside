@@ -9,6 +9,8 @@ Draw pistes, build lifts, welcome thousands of tiny skiers and keep the books ba
 
 No install, no account. Works on desktop and phones, installable and playable offline. French and English.
 
+> **Public beta (0.9).** The game is complete and playable, and still evolving. Found a bug or have an idea? [Report it](https://github.com/clementbrls/peakside/issues/new). Saves made with 0.9 will keep loading in later 0.9.x and 1.x releases.
+
 ![A busy resort on a sunny day](docs/media/hero.webp)
 
 </div>
@@ -19,15 +21,17 @@ No install, no account. Works on desktop and phones, installable and playable of
 
 ## Features
 
-- **Six maps**, including two with the **real relief of the Alps** (Copernicus DEM): *Unknown valley* (a random one of ~50 ski valleys) and *Real resorts* (start at the village and road of an actual resort, then draw everything yourself).
+- **Six maps**, including two big ones with the **real relief of the Alps** (Copernicus DEM): *Unknown valley* (a random one of ~50 ski valleys) and *Real resorts* (start at the village and road of an actual resort, then draw everything yourself).
 - **Build freely**: pistes drawn point by point (colour follows the real slope), six kinds of lifts, cafés, restaurants, rentals, a ski school, lodgings, decor, terraforming. Land is bought as you build; far sectors and glaciers open with your stars.
-- **A living skier sim**: every skier has a level, a mood, a tiredness, queues, meals, lessons and sometimes a fall. They pick their own pistes and lifts, and tell you what they think.
+- **A linked domain on the big maps**: gondolas and fast chairs carry skiers to far sectors, and every extra linked sector brings +6 % visitors (up to +30 %).
+- **A living skier sim**: every skier has a level, a mood, tiredness and cold, and rides 4 to 6 lifts a day with queues, meals, lessons and sometimes a fall. The café sells hot drinks against the cold. The difficulty does not depend on your graphics quality.
 - **Weather and snow**: snowfall, melt, snow cannons, grooming, north / south exposure, nights, a 20-week season with holidays.
-- **Economy**: passes, food, rentals, lessons, upkeep, bank loans, investors who build lodgings, stars and reputation, weekly and season reports, objectives that double as a gentle tutorial.
+- **Economy**: passes, food, rentals, lessons, upkeep, marketing, bank loans, investors who build lodgings, stars and reputation, weekly and season reports, objectives that double as a gentle tutorial.
 - **Read your resort**: demand gauges, "why N visitors?", mood overlay, a news journal, "Show me" hints.
 - **Shareable piste map**: an illustrated poster of your resort (N / E / S / W, unfolded or top-down views), exported as PNG or shared.
 - **Co-op multiplayer (beta)**: 2 to 4 players on the same resort with a 6-letter code (peer-to-peer, no server of ours).
-- **Offline and installable** (PWA), local saves with file export / import, battery saver, procedural music and sounds, **FR / EN**.
+- **Trustworthy saves**: one autosave per game, a calm error screen that exports your game, file export / import.
+- **Offline and installable** (PWA), battery saver, procedural music and sounds, **FR / EN** (numbers follow the language).
 
 <table>
   <tr>
@@ -71,7 +75,7 @@ Every push to `main` builds the game and publishes `dist/` to the `gh-pages` bra
 ```sh
 node tools/save-check.mjs        # released saves still load (CI)
 node tools/balance-sim.mjs       # aggregate economy model, balance targets (CI)
-npm run playtest -- --quick      # bots play the real game headless in Node, PASS / FAIL targets (CI)
+npm run playtest -- --quick      # the headless bot engine (tools/playtest): bots play the real game in Node, PASS / FAIL targets (CI)
 npm run playtest                 # full matrix: 6 maps x 4 bots x 2 seeds x 3 seasons, report in playtest-out/
 node tools/playtest/fidelity.mjs # headless vs the real page (Vite + headless Chrome): same numbers within noise
 ```
@@ -89,6 +93,9 @@ Source is in `src/` (three.js scene, simulation, UI), assets in `public/`, scrip
 - `docs/GDD.md`: game design
 - `docs/ARCHITECTURE.md`: code structure
 - `docs/FUN.md`: what makes the game fun, and the plan to get there
+- `docs/LIFT_MODEL.md`: lift throughput and queue model
+- `docs/BACKLOG.md`: what is next, from the beta to 1.0
+- `docs/REVIEW.md`: design review notes
 - `docs/MULTIPLAYER.md`: co-op design and network protocol
 - `CHANGELOG.md`: what is in each release
 - `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`; `--pace`: weeks without a purchase)

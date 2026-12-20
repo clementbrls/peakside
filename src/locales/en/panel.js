@@ -163,7 +163,7 @@ export default {
   'panel.credits.noAffil': 'Peakside is not affiliated with any ski resort; the names of real resorts are used descriptively.',
   'panel.credits.licences': 'Third-party licences',
   'panel.credits.source': 'Source code',
-  'panel.credits.version': 'Version {v}',
+  'panel.credits.version': 'Version {v} · beta',
 
   'panel.settings.title': 'Settings',
   'panel.settings.tab.general': 'General', 'panel.settings.tab.display': 'Display', 'panel.settings.tab.sound': 'Sound', 'panel.settings.tab.controls': 'Controls',
