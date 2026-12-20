@@ -625,7 +625,7 @@ export class DevTools {
   resortList() { return RESORT_IDS.slice(); }
 
   /** fresh game on a map (main.js handles 'game:new': same path as the menu's start). Keeps the sandbox flag.
-   *  seed: "Vallée inconnue"; site: "Stations réelles" (default: the current game's resort) */
+   *  seed: "Uncharted Valley"; site: "Real Resorts" (default: the current game's resort) */
   newGame(mapId, seed, site) {
     const opts = { sandbox: !!this.s.sandbox };
     const m = getMap(mapId);
@@ -667,7 +667,7 @@ export class DevTools {
   }
 
   // ================================================================== snapshot / export
-  /** compact balance snapshot for tuning (see the panel button "Copier l'état") */
+  /** compact balance snapshot for tuning (see the panel button "Copy state") */
   snapshot() {
     const g = this.game, s = this.s, tm = s.time, today = s.stats.today, w = s.weather;
     const sum = (o) => { let x = 0; for (const k in o) x += o[k]; return Math.round(x); };

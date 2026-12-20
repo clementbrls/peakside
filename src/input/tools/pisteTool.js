@@ -1,11 +1,11 @@
 // Piste tool: point-by-point tracing with live preview (difficulty colours, cost, trees), snapping, width presets,
 // and an edit mode (activate('piste', {editId})) to move/add/remove control points of an existing piste.
 // Connection feedback (rule in sim/graph.js `findLink`): coloured status rings + floating labels on the start and
-// end of the preview ("Départ : arrivée du Télésiège X ✓", "Arrivée isolée…"), dotted would-be walk links, and
+// end of the preview ("Start: arrival of Chairlift X ✓", "Isolated end…"), dotted would-be walk links, and
 // the walk circles of every network point (drawn by NetworkMarkers while this tool is active).
 //
 // Controls: click = add point; a click that SNAPS (station, piste, village) on the 2nd+ point finishes the piste;
-// right-click / Enter / double-click / "Terminer" = finish; Backspace or Ctrl+Z (or "Défaire") = remove the last
+// right-click / Enter / double-click / "Finish" = finish; Backspace or Ctrl+Z (or "Undo") = remove the last
 // point (Ctrl+Z only undoes a previous construction when no point is placed: see onUndo); Esc = cancel the trace;
 // [ and ] or Shift+wheel = previous / next width preset (trackpad: Shift + two-finger scroll, accumulated by
 // WheelSteps so one swipe does not run through every preset). activate({width}) = start with that width (pipette).
@@ -225,7 +225,7 @@ export class PisteTool {
     this.widthLabel = el('span', { style: { fontWeight: '800', fontSize: '13px', minWidth: '84px' } });
     this.widthSeg = seg(PRESETS.map((w) => ({ id: w, label: String(w) })), this.width, (w) => { this._setWidth(w); document.activeElement?.blur?.(); });
     this.widthSeg.classList.add('pc-width');
-    // one "Défaire" button: removes the last placed point while drawing, otherwise undoes the last construction
+    // one "Undo" button: removes the last placed point while drawing, otherwise undoes the last construction
     this.btnUndo = el('button', { class: 'btn', type: 'button', 'data-undo': '1', onclick: (e) => { e.stopPropagation(); ensureUndo(g).undo(); } });
     this._offUndo = g.events.on('undo:changed', () => this._syncUndo());
     this.btnFinish = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => this._finish() });
@@ -342,7 +342,7 @@ export class PisteTool {
   }
 
   /**
-   * Undo hook called by game.undo.undo() (Ctrl+Z, toolbar / panel "Défaire") before it undoes a construction.
+   * Undo hook called by game.undo.undo() (Ctrl+Z, toolbar / panel "Undo") before it undoes a construction.
    * @returns {boolean} true when the tool consumed it (a point was removed / an edit reverted)
    */
   onUndo() {
@@ -358,7 +358,7 @@ export class PisteTool {
     return true;
   }
 
-  /** "Défaire" button label / state */
+  /** "Undo" button label / state */
   _syncUndo() {
     if (!this._built) return;
     const drawing = this.editId != null ? (this.dirty || this.handle >= 0) : this.points.length > 0;

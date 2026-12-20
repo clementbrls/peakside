@@ -21,7 +21,7 @@ No install, no account. Works on desktop and phones, installable and playable of
 
 ## Features
 
-- **Six maps**, including two big ones with the **real relief of the Alps** (Copernicus DEM): *Unknown valley* (a random one of ~50 ski valleys) and *Real resorts* (start at the village and road of an actual resort, then draw everything yourself).
+- **Six maps**, including two big ones with the **real relief of the Alps** (Copernicus DEM): *Uncharted Valley* (a random one of ~50 ski valleys) and *Real Resorts* (start at the village and road of an actual resort, then draw everything yourself).
 - **Build freely**: pistes drawn point by point (colour follows the real slope), six kinds of lifts, cafés, restaurants, rentals, a ski school, lodgings, decor, terraforming. Land is bought as you build; far sectors and glaciers open with your stars.
 - **A linked domain on the big maps**: gondolas and fast chairs carry skiers to far sectors, and every extra linked sector brings +6 % visitors (up to +30 %).
 - **A living skier sim**: every skier has a level, a mood, tiredness and cold, and rides 4 to 6 lifts a day with queues, meals, lessons and sometimes a fall. The café sells hot drinks against the cold. The difficulty does not depend on your graphics quality.
@@ -105,9 +105,9 @@ Source is in `src/` (three.js scene, simulation, UI), assets in `public/`, scrip
 
 ## Credits
 
-Real relief of "Vallée inconnue" and "Stations réelles": produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+Real relief of "Uncharted Valley" and "Real Resorts": produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
 
-Roads of "Stations réelles" (`src/config/resortRoads.js`): derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL), https://www.openstreetmap.org/copyright.
+Roads of "Real Resorts" (`src/config/resortRoads.js`): derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL), https://www.openstreetmap.org/copyright.
 
 Built with [three.js](https://threejs.org/) (MIT), [Vite](https://vite.dev/) (MIT), [PeerJS](https://peerjs.com/) (MIT) and the [Nunito](https://fontsource.org/fonts/nunito) font (SIL Open Font License 1.1). The full licence texts of everything the game ships are in [`public/THIRD_PARTY_LICENSES.txt`](public/THIRD_PARTY_LICENSES.txt) (also linked from Settings → Credits).
 

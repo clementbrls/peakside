@@ -86,7 +86,7 @@ export class UISystem {
         this.eventCard?.toolFold?.(on);
         this.investorCard?.toolFold?.(on);
       }),
-      // a toolbar drawer (Pistes, Remontées, Bâtiments...) opened over the left column: the cards it would cover step aside
+      // a toolbar drawer (Pistes, Lifts, Buildings...) opened over the left column: the cards it would cover step aside
       game.events.on('ui:drawer', () => { this._avoidDrawer(); setTimeout(() => this._avoidDrawer(), 200); }),
       game.events.on('night:report', () => setTimeout(() => this._avoidDrawer(), 300)),
       game.events.on('day:start', () => setTimeout(() => this._avoidDrawer(), 300)),

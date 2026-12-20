@@ -137,8 +137,8 @@ export function showMainMenu(root, h) {
   let selected = MAPS[0].id;
   const expanded = new Set(); // map cards showing their full description
   let sandbox = false;
-  let seed = randomSeed(); // procedural map ("Vallée inconnue")
-  let site = RESORT_IDS[0]; // famous-resorts map ("Stations réelles")
+  let seed = randomSeed(); // procedural map ("Uncharted Valley")
+  let site = RESORT_IDS[0]; // famous-resorts map ("Real Resorts")
   let error = '';
   let quality = h.quality;
   const wrap = el('div', { class: 'menu-root' });

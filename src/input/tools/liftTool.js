@@ -417,7 +417,7 @@ export class LiftTool {
     for (const home of (g.state.buildings || [])) {
       if (home.type !== 'home') continue;
       // the village door sits inside the home's footprint, where lifts.preview() refuses a station
-      // ("passe sur un bâtiment"): snap to the edge of the footprint on the cursor's side instead
+      // ("runs over a building"): snap to the edge of the footprint on the cursor's side instead
       const o = this._homeEdge(home, hit);
       consider(o.x, o.z, 'home', home.id);
     }

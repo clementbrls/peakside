@@ -1056,7 +1056,7 @@ export class LiftSystem {
     return i < 0 ? -1 : i * this.pw / rt.throughput;
   }
 
-  /** a skier looked at the line and went elsewhere ("refoulé") */
+  /** a skier looked at the line and went elsewhere ("turned away") */
   noteBalk(liftId, n = 1) {
     const rt = this.rt.get(liftId);
     if (rt) rt.balks += n;

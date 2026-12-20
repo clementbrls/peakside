@@ -2,7 +2,7 @@
 //  - the VALLEY road along the low valley floor (map.proc.road, 2D, from procgen.js);
 //  - the ACCESS road: leaves the valley road, climbs the step in switchbacks (hairpins, grade <= ~11 %), reaches
 //    the lip of the start valley and follows its floor to the start base (map.proc.access);
-//  - "Stations réelles": both are the REAL roads when src/config/resortRoads.js has them (OpenStreetMap; the access
+//  - "Real Resorts": both are the REAL roads when src/config/resortRoads.js has them (OpenStreetMap; the access
 //    path is given, map.proc.access.path), laid the same way.
 // The terrain is then cut / filled along both (flat road bed, banks blended over a few metres) and a per-vertex
 // mask marks the road corridor (no trees, no buildings).

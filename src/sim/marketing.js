@@ -1,4 +1,4 @@
-// Peakside — marketing campaigns (mid-price sinks, docs/GDD.md "Dépenses intermédiaires"). Numbers: MARKETING in
+// Peakside — marketing campaigns (mid-price sinks, docs/GDD.md "Intermediate expenses"). Numbers: MARKETING in
 // src/config/balance.js. Panel: src/ui/marketingView.js (Station > Visiteurs); result in the night report.
 //
 // A campaign is bought now and works NEXT week, for `weeks` weeks: the market visitors of the week are multiplied by

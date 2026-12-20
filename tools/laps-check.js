@@ -1,7 +1,7 @@
 // Peakside — "how does a skier's day go" check (browser, dev server, tab in front). Plays the real game with the
 // autoplay bot (tools/autoplay.js) and reports, per season: lift rides and pistes skied per skier and per day, the
 // share of the skiers' day spent skiing / on lifts / in lines / walking / in buildings, the waits, the stars and the
-// cash. Used to tune the time model (docs/GDD.md "Rythme d'une journée de ski").
+// cash. Used to tune the time model (docs/GDD.md "Rhythm of a ski day").
 //
 // Usage (console of a running game on `npm run dev`, a game started):
 //   const lc = await import('/tools/laps-check.js');

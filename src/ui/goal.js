@@ -1,4 +1,4 @@
-// Saving up (docs/GDD.md §7 "Prêts, objectif d'épargne"): what a purchase the player cannot pay lacks and how long
+// Saving up (docs/GDD.md §7 "Purchase too expensive and savings goal"): what a purchase the player cannot pay lacks and how long
 // saving it takes at the recent pace (economy.funding), the loan that would cover it (offered only while the repayments
 // stay <= LOANS.SAFE_SHARE of the weekly result), the pinned savings goal (HUD chip, bank section, "reached" toast) and
 // the digest of "advance to the goal" (src/sim/fastForward.js).
@@ -35,7 +35,7 @@ export function gapText(f) {
 }
 
 /**
- * "Remboursements : 2,9 k€/sem. = 18 % de votre résultat" with its colour band (economy.burdenLevel).
+ * "Repayments: 2.9 k€/wk = 18 % of your result" with its colour band (economy.burdenLevel).
  * @param {object} game
  * @param {number} [extra] principal of a loan being considered
  * @returns {{text:string, level:'ok'|'warn'|'bad'|null, burden:number|null}}

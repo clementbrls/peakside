@@ -177,7 +177,7 @@ async function start(mapOrState, opts) {
       // dev panel "Carte": tear the game down and start a fresh one ({mapId, opts:{sandbox, seed, site}})
       game.events.on('game:new', (p) => { if (p && p.mapId) { leaveSave('new'); destroyGame(); start(p.mapId, p.opts || {}); } });
       if (loaded) game.events.emit('game:loaded');
-      // multiplayer host (menu -> Multijoueur -> Héberger): open the room once the game runs
+      // multiplayer host (menu -> Multiplayer -> Host a new game): open the room once the game runs
       if (o.mp === 'host') {
         const g0 = game;
         hostGame(g0).then((code) => g0.events.emit('ui:open', { panel: 'net', code })).catch((e) => {

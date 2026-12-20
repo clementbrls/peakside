@@ -293,7 +293,7 @@ function pisteView(g, id) {
         kExpo.set(ex ? t(`panel.piste.exposure.${ex.side}`, { dir: t(`ui.dir.${ex.key}`) }) : t('panel.piste.exposure.flat'));
       }
 
-      // status + connections ("Reliée ✓" / "Inaccessible : …" / "Sans issue : …" with the fix)
+      // status + connections ("Connected ✓" / "Unreachable: …" / "Dead end: …" with the fix)
       const c = connection();
       const setLine = (node, st) => {
         const txt = st ? st.text : '';
@@ -748,7 +748,7 @@ function buildingView(g, id) {
   };
 }
 
-/** "Amélioration" block of a building (BUILDING_UPGRADES): what it does, its price, bought or not */
+/** "Upgrade" block of a building (BUILDING_UPGRADES): what it does, its price, bought or not */
 function upgradeBlock(g, id) {
   const list = el('div', { class: 'upg-list' });
   const root = el('div', { class: 'sec' }, [

@@ -26,7 +26,7 @@ export function levelNeeds(game) {
   return levelOffers(connectedLen(game), game.map, balance).map((o) => Math.max(0, Math.min(1, 1 - o)));
 }
 
-/** "Débutants : il manque des pistes (offre 35 %)" lines of the four gauges (tooltips) */
+/** "Beginners: pistes are missing (supply 35 %)" lines of the four gauges (tooltips) */
 export function levelNeedText(i, need) {
   const k = need > 0.6 ? 'high' : need > 0.3 ? 'mid' : 'low';
   return t(`insight.level.${k}`, { level: t(`insight.levels.${LEVEL_IDS[i]}`), pct: Math.round((1 - need) * 100) });
