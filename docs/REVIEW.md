@@ -1,348 +1,337 @@
-# Peakside : revue de game design (décembre 2026)
+# Peakside: game design review (December 2026)
 
-Sources : GDD, FUN, BACKLOG, ARCHITECTURE, le code de `src/config`, `src/sim`, `src/ui` et `src/input`, et
-`node tools/balance-sim.mjs` (6 saisons, 5 parties par carte, avec et sans `--events`). Ce simulateur suit un joueur
-scripté « raisonnable » : les plafonds qu'il atteint sont des indices, pas des preuves. Les chiffres cités en
-viennent, sauf mention contraire.
-La refonte du choix des remontées et des files d'attente est confiée à un autre designer. On ne la traite pas ici, on
-indique seulement où elle se branche (§2.2, §2.5).
+Sources: GDD, FUN, BACKLOG, ARCHITECTURE, the code in `src/config`, `src/sim`, `src/ui` and `src/input`, and
+`node tools/balance-sim.mjs` (6 seasons, 5 games per map, with and without `--events`). This simulator follows a
+"reasonable" scripted player: the ceilings it reaches are hints, not proof. The figures quoted come from it unless
+stated otherwise.
+The redesign of lift choice and queues is entrusted to another designer. It is not covered here; we only point out
+where it plugs in (§2.2, §2.5).
 
 ---
 
 ## 1. Verdict
 
-Peakside a déjà ce qui coûte le plus cher à faire : un vrai jouet (tracé de piste par spline, relief dessiné à la
-main, skieurs individuels qui pensent à voix haute) et une couche « fun pass » (F1 à F4) bien faite : carte objectif,
-« Montre-moi », bulles d'émotion, +€ flottants, rapport de nuit non bloquant, événements.
+Peakside already has what is most expensive to build: a real toy (spline run drawing, hand-drawn relief, individual
+skiers who think out loud) and a well-made "fun pass" layer (F1 to F4): objective card, "Show me", emotion bubbles,
+floating +€, non-blocking night report, events.
 
-Le problème est en dessous, dans la **structure** de l'économie et de la progression :
+The problem lies underneath, in the **structure** of the economy and of progression:
 
-- **Après la saison 1 ou 2, il n'y a plus de décision intéressante.** L'argent s'accumule, les étoiles plafonnent sur
-  un critère d'humeur moyenne difficile à lire, et la fin de saison ne pose aucun nouvel enjeu.
-- **Plusieurs leviers ont une réponse unique**, donc ce ne sont pas des décisions : le prix du forfait, la
-  décoration, les choix des événements.
-- **Les systèmes les plus riches pèsent très peu sur la partie.** La neige ferme environ un jour par saison. Les
-  villages multiples ne changent pas les règles. Les investisseurs agissent sans le joueur.
+- **After season 1 or 2, there are no more interesting decisions.** Money piles up, the stars plateau on an
+  average-mood criterion that is hard to read, and the end of the season poses no new stakes.
+- **Several levers have a single answer**, so they are not decisions: ticket price, decoration, event choices.
+- **The richest systems weigh very little on the game.** Snow closes the resort about one day per season. Multiple
+  villages do not change the rules. Investors act without the player.
 
-Aujourd'hui, c'est un très beau Snowtopia doté d'un tableur qui se résout tout seul. Pour devenir un « Two Point de la
-neige », il manque deux choses : **des objectifs propres à chaque carte** et **une économie où la capacité des
-remontées compte**.
+Today it is a very beautiful Snowtopia fitted with a spreadsheet that solves itself. To become a "Two Point of the
+snow", two things are missing: **objectives specific to each map** and **an economy where lift capacity matters**.
 
 ---
 
-## 2. Problèmes, classés par impact sur le fun
+## 2. Problems, ranked by impact on fun
 
-### 2.1 Pas d'arc de partie : le milieu et la fin de partie sont vides (impact : très fort)
+### 2.1 No game arc: the mid-game and end-game are empty (impact: very high)
 
-**Pourquoi ça fait mal.** Dans Two Point ou Islanders, chaque niveau a une ligne d'arrivée et une pression. Dans
-Peakside, une fois le réseau posé, on regarde tourner la station. L'argent devient un simple score.
+**Why it hurts.** In Two Point or Islanders, every level has a finish line and some pressure. In Peakside, once the
+network is laid out, you watch the resort run. Money becomes a mere score.
 
-**Preuves (balance-sim).**
-- Les Trois Hameaux : 775 k€ → 1,46 M€ en S5, puis 1,46 M€ → **3,05 M€** en S6, avec **0 €** investi en S6 (le
-  plan de construction est épuisé). Petit Bois : 0 € investi en S6, 601 k€ en caisse.
-- La réputation plafonne à 65–68 sur les grandes cartes, 73–78 sur les petites. Or ★4 demande une réputation de 72 et
-  ★5 de 84 (`maps.js:139-142`, `maps.js:178-182`). Résultat : **★3 en S6** à Aiguille et aux Trois Hameaux. La
-  télécabine (★4) et le palace n'y sont donc jamais débloqués, alors que le GDD (§7) en fait « le gros objectif de la
-  saison 5+ ».
-- La mission `stars5` rapporte 0 € (`balance.js:277`). Après elle, la liste est vide.
-- Le bilan de saison se limite à un résumé et un graphique (`reportModal.js:286-330`) : pas de note, pas d'objectif
-  pour la saison suivante. L'intersaison est un écran vide.
+**Evidence (balance-sim).**
+- Les Trois Hameaux: 775 k€ → 1.46 M€ in S5, then 1.46 M€ → **3.05 M€** in S6, with **0 €** invested in S6 (the
+  construction plan is exhausted). Le Petit Bois: 0 € invested in S6, 601 k€ in the bank.
+- Reputation plateaus at 65–68 on the big maps, 73–78 on the small ones. Yet ★4 requires a reputation of 72 and ★5
+  of 84 (`maps.js:139-142`, `maps.js:178-182`). Result: **★3 in S6** at Aiguille Blanche and Les Trois Hameaux. The
+  gondola (★4) and the palace are therefore never unlocked, although the GDD (§7) makes them "the big objective of
+  season 5+".
+- The `stars5` mission pays 0 € (`balance.js:277`). After it, the list is empty.
+- The season summary is limited to a recap and a chart (`reportModal.js:286-330`): no grade, no objective for the
+  next season. The off-season is an empty screen.
 
-**Correctif : des « contrats de carte » (taille M).** Chaque carte reçoit 3 paliers d'objectifs (bronze, argent, or),
-avec une limite de saisons pour l'or. Au moins un objectif par carte doit être **propre à son relief** (§2.7). Le
-palier bronze débloque la carte suivante, à la place de « ★2 ». En fin de saison, on affiche une note (★ de saison,
-objectifs tenus) et on propose 2 ou 3 « projets de saison » au choix : un défi avec prime, par exemple « +15 % de
-visiteurs pendant les vacances d'hiver », « une rouge depuis le sommet », « 0 skieur perdu ». Il faut aussi des
-dépenses de prestige qui servent à quelque chose : retenue collinaire (§2.6), liaison grand domaine (§2.7), piste
-homologuée pour une course.
+**Fix: "map contracts" (size M).** Each map gets 3 tiers of objectives (bronze, silver, gold), with a season limit
+for gold. At least one objective per map must be **specific to its terrain** (§2.7). The bronze tier unlocks the
+next map, in place of "★2". At the end of the season, display a grade (season ★, objectives met) and offer 2 or 3
+"season projects" to choose from: a challenge with a bonus, for example "+15 % visitors during the winter
+holidays", "a red run from the summit", "0 lost skiers". We also need prestige spending that serves a purpose:
+reservoir (§2.6), large-area link (§2.7), run homologated for a race.
 
-### 2.2 L'économie est à l'envers : les remontées coûtent, les services rapportent (impact : très fort)
+### 2.2 The economy is upside down: lifts cost, services pay (impact: very high)
 
-**Pourquoi ça fait mal.** Le cœur du jeu, c'est poser des remontées. Or, économiquement, c'est la pire décision
-possible, et le joueur finit par le sentir.
+**Why it hurts.** The core of the game is laying out lifts. Yet economically it is the worst possible decision, and
+the player ends up feeling it.
 
-**Preuves.**
-- La demande ne dépend pas du débit des remontées. La formule `market = map.market × (…attract) × pf × wf × sf × cal`
-  ne contient aucun terme de capacité (`demand.js:165`). Le nombre de visiteurs ne dépend que des km de pistes
-  reliées, de la réputation, des services et du prix.
-- Temps de remboursement relevés par le simulateur (saison 3) :
+**Evidence.**
+- Demand does not depend on lift throughput. The formula `market = map.market × (…attract) × pf × wf × sf × cal`
+  contains no capacity term (`demand.js:165`). The number of visitors only depends on the km of connected runs,
+  reputation, services and price.
+- Payback times measured by the simulator (season 3):
 
-  | Carte | Restaurant | Location | École | TSD4 | Télécabine |
+  | Map | Restaurant | Rental | School | Detachable 4-seat chairlift | Gondola |
   |---|---|---|---|---|---|
-  | Petit Bois | 18 j | 12 j | 21 j | 2,1 saisons | 3,3 saisons |
-  | Aiguille | **4 j** | **3 j** | **4 j** | 5,2 saisons | **7,8 saisons** |
+  | Le Petit Bois | 18 d | 12 d | 21 d | 2.1 seasons | 3.3 seasons |
+  | Aiguille Blanche | **4 d** | **3 d** | **4 d** | 5.2 seasons | **7.8 seasons** |
 
-  Le GDD vise « 1 à 3 saisons » pour tout investissement. On est hors cible dans les deux sens.
-- Les services sont comptés en présence/absence (`servicesScore`, `demand.js:79-88`). Un seul restaurant suffit pour
-  le score.
+  The GDD aims at "1 to 3 seasons" for every investment. We are off target in both directions.
+- Services are counted as present/absent (`servicesScore`, `demand.js:79-88`). A single restaurant is enough for the
+  score.
 
-**Correctif (taille M, à faire avec la refonte des files).**
-1. Introduire une **capacité confortable** : la somme des débits des remontées reliées, multipliée par la fenêtre
-   d'ouverture. Au-delà, la demande sature, ou le prix juste baisse.
-2. Plafonner les recettes de service par la capacité réelle des bâtiments, y compris pour les visiteurs virtuels
-   (§2.5).
-3. Viser par simulation : services remboursés en 0,5 à 1 saison, TSD et télécabine en 1,5 à 3 saisons, sur toutes
-   les cartes.
+**Fix (size M, to do together with the queue redesign).**
+1. Introduce a **comfortable capacity**: the sum of the throughputs of the connected lifts, multiplied by the
+   opening window. Beyond it, demand saturates, or the fair price drops.
+2. Cap service revenue by the real capacity of the buildings, including for virtual visitors (§2.5).
+3. Aim by simulation for: services repaid in 0.5 to 1 season, detachable chairlifts and gondola in 1.5 to 3
+   seasons, on all maps.
 
-### 2.3 Le prix du forfait a une réponse unique (impact : fort, correctif S)
+### 2.3 Ticket price has a single answer (impact: high, fix S)
 
-**Pourquoi ça fait mal.** Dans un jeu de gestion, le prix est la décision la plus parlante. Ici, il existe une bonne
-réponse fixe, et le conseil affiché (« prix juste ») n'est même pas cette réponse.
+**Why it hurts.** In a management game, price is the most telling decision. Here there is one fixed good answer, and
+the displayed advice ("fair price") is not even that answer.
 
-**Preuves.** L'élasticité vaut 1,3, plafonnée à 1,6 (`balance.js:169`). Une élasticité supérieure à 1 signifie que
-**baisser le prix fait toujours monter la recette**, jusqu'au plafond. Calcul avec un prix juste de 29 € (Val Mélèze,
-S3) :
+**Evidence.** Elasticity is 1.3, capped at 1.6 (`balance.js:169`). An elasticity above 1 means that **lowering the
+price always raises revenue**, up to the cap. Calculation with a fair price of €29 (Val Mélèze, S3):
 
-| Prix | Visiteurs | Recette forfait | Recette avec 25 € d'extras par skieur | Humeur à l'arrivée |
+| Price | Visitors | Ticket revenue | Revenue with €25 of extras per skier | Mood on arrival |
 |---|---|---|---|---|
-| 20 € (0,7 × prix juste) | ×1,60 | 32,0 | **72,0** | **+6,2** |
-| 29 € (prix juste) | ×1,00 | 29,0 | 54,0 | 0 |
-| 40 € | ×0,66 | 26,3 | 42,8 | −7,6 |
+| €20 (0.7 × fair price) | ×1.60 | 32.0 | **72.0** | **+6.2** |
+| €29 (fair price) | ×1.00 | 29.0 | 54.0 | 0 |
+| €40 | ×0.66 | 26.3 | 42.8 | −7.6 |
 
-Fixer le prix à environ 70 % du prix juste donne **+33 % de recettes, +60 % de visiteurs et +6 d'humeur** pour chaque
-skieur (`skiers.js:587`). Cela fait aussi monter la réputation et le record de visiteurs, donc les étoiles. Le curseur
-monte jusqu'à 120 € alors que le prix juste ne dépasse jamais 35 €.
+Setting the price at about 70 % of the fair price gives **+33 % revenue, +60 % visitors and +6 mood** for every
+skier (`skiers.js:587`). It also raises reputation and the visitor record, hence the stars. The slider goes up to
+€120 although the fair price never exceeds €35.
 
-**Correctif.**
-- Prendre une élasticité inférieure à 1 autour du prix juste, et plus forte au-delà de 1,3 fois le prix juste.
-- Faire du prix le **régulateur de la foule** : après la refonte des files, un prix bas doit remplir les files.
-- Montrer pendant le réglage une estimation « visiteurs / recette / attente » (style Two Point).
-- Ramener le curseur à 0–60 €.
+**Fix.**
+- Take an elasticity below 1 around the fair price, and stronger beyond 1.3 times the fair price.
+- Make price the **crowd regulator**: after the queue redesign, a low price must fill the queues.
+- Show an estimate "visitors / revenue / wait" while adjusting (Two Point style).
+- Bring the slider back to 0–60 €.
 
-### 2.4 La progression a des failles bon marché (impact : fort, correctif S)
+### 2.4 Progression has cheap loopholes (impact: high, fix S)
 
-**Pourquoi ça fait mal.** Les étoiles reposent sur les km de pistes, la réputation et le record de visiteurs. Les deux
-premiers critères s'achètent pour presque rien. Dès qu'un joueur trouve la faille, la progression perd son sens.
+**Why it hurts.** The stars rest on km of runs, reputation and the visitor record. The first two criteria can be
+bought for almost nothing. As soon as a player finds the loophole, progression loses its meaning.
 
-**Preuves.**
-- **Pistes superposées.** La validation d'une piste ne vérifie aucun chevauchement (`pistes.js:388-400`). Deux pistes
-  sur le même couloir comptent deux fois dans les km des étoiles et dans l'offre. Une piste coûte environ 8 €/m
-  (`COST_PER_M2` 0,5 × largeur 16). Les 6 km de ★5 à Petit Bois coûtent donc environ 50 k€ si on les empile.
-- **Sapins décoratifs.** Chaque fois qu'un skieur arrive sur un nouveau nœud, il gagne la moitié du bonus de
-  décoration, plafonné à 6 (`skiers.js:808-815`, `DECORATION_MOOD_CAP`, `balance.js:110`). 30 sapins à 50 €
-  (1 500 €) au pied d'une remontée donnent **+3 d'humeur à chaque tour** à tous les skieurs. Une piste bien adaptée
-  rapporte +6. Comme la réputation suit l'humeur moyenne, le chemin le moins cher vers ★4 et ★5 consiste à planter
-  des sapins. Rapport humeur/prix : le sapin (0,004 humeur par €) est 4 fois plus rentable que l'igloo (0,001).
-  Les autres décorations n'ont donc aucun intérêt.
+**Evidence.**
+- **Overlapping runs.** Run validation does not check any overlap (`pistes.js:388-400`). Two runs on the same
+  corridor count twice in the star km and in the supply. A run costs about €8/m (`COST_PER_M2` 0.5 × width 16). The
+  6 km of ★5 at Le Petit Bois therefore cost about €50k if stacked.
+- **Decorative fir trees.** Each time a skier reaches a new node, they gain half of the decoration bonus, capped at
+  6 (`skiers.js:808-815`, `DECORATION_MOOD_CAP`, `balance.js:110`). 30 fir trees at €50 (€1,500) at the foot of a
+  lift give **+3 mood on every lap** to all skiers. A well-suited run gives +6. Since reputation follows average
+  mood, the cheapest path to ★4 and ★5 is to plant fir trees. Mood/price ratio: the fir tree (0.004 mood per €) is
+  4 times more profitable than the igloo (0.001). The other decorations therefore have no interest.
 
-**Correctif.**
-- Mesurer les km « uniques » (couverture de la ligne centrale, en déduisant les chevauchements au-delà de 50 %), ou
-  refuser une piste qui recouvre une autre à plus de 60 %.
-- Décoration : au plus un bonus par zone et par skieur et par jour, rendements décroissants, et un coût en humeur
-  inversé (un sapin = décor de fond, pas un levier).
+**Fix.**
+- Measure "unique" km (centre-line coverage, deducting overlaps beyond 50 %), or refuse a run that covers another
+  by more than 60 %.
+- Decoration: at most one bonus per zone per skier per day, diminishing returns, and an inverted mood cost (a fir
+  tree = background scenery, not a lever).
 
-### 2.5 Les visiteurs virtuels et le réglage graphique faussent la partie (impact : fort, correctif M)
+### 2.5 Virtual visitors and the graphics setting distort the game (impact: high, fix M)
 
-**Pourquoi ça fait mal.** Le réglage de qualité graphique change la difficulté. De plus, sur les grandes cartes, une
-part importante des visiteurs paie sans jamais consommer de capacité.
+**Why it hurts.** The graphics quality setting changes the difficulty. Moreover, on the big maps, a large share of
+the visitors pay without ever consuming capacity.
 
-**Preuves.**
-- `maxAgents` vaut 300, 700 ou 1200 selon la qualité (`balance.js:281-283`, `skiers.js:136`). Au-delà du plafond, un
-  visiteur est « virtuel » (`skiers.js:1127-1143`). Il paie forfait, repas, location et école dès qu'**un** bâtiment
-  de chaque type existe, sans file d'attente ni place assise. Le soir, il reçoit l'humeur moyenne des vrais skieurs
-  (`skiers.js:305-312`).
-- Les places d'agents se libèrent quand un skieur rentre chez lui. La part de virtuels dépend donc du nombre de
-  skieurs présents **en même temps** : estimation à confirmer en jeu avec `skiers.stats.virtual`. Mais avec
-  1 000 à 2 400 visiteurs par jour sur les grandes cartes, presque tous arrivés avant 11 h, un plafond de 300 ou 700
-  agents est forcément atteint aux heures de pointe. Résultat : moins d'agents réels, des files plus courtes, une
-  humeur moyenne plus haute, et cette humeur s'applique à tous les visiteurs, virtuels compris.
+**Evidence.**
+- `maxAgents` is 300, 700 or 1200 depending on quality (`balance.js:281-283`, `skiers.js:136`). Beyond the cap, a
+  visitor is "virtual" (`skiers.js:1127-1143`). They pay ticket, meals, rental and school as soon as **one**
+  building of each type exists, with no queue and no seat. In the evening, they receive the average mood of the
+  real skiers (`skiers.js:305-312`).
+- Agent slots are freed when a skier goes home. The share of virtuals therefore depends on the number of skiers
+  present **at the same time**: estimate to be confirmed in game with `skiers.stats.virtual`. But with 1,000 to
+  2,400 visitors per day on the big maps, almost all arrived before 11 am, a cap of 300 or 700 agents is bound to
+  be reached at peak hours. Result: fewer real agents, shorter queues, a higher average mood, and this mood applies
+  to all visitors, virtual ones included.
 
-**Correctif.** Faire passer les visiteurs virtuels par un **modèle agrégé de capacité**, celui-là même que le
-simulateur et la refonte des files vont devoir définir. Rendre ce modèle indépendant du réglage graphique : la
-qualité décide combien d'agents on **affiche**, pas combien on **simule**.
+**Fix.** Route virtual visitors through an **aggregate capacity model**, the very one that the simulator and the
+queue redesign will have to define. Make this model independent of the graphics setting: quality decides how many
+agents we **display**, not how many we **simulate**.
 
-### 2.6 Neige et météo : un très beau modèle qui ne demande presque aucune décision (impact : moyen à fort, correctif M)
+### 2.6 Snow and weather: a very beautiful model that asks for almost no decisions (impact: medium to high, fix M)
 
-**Pourquoi ça fait mal.** Le GDD consacre une page entière à la neige, et `snow.js` + `weather.js` totalisent 490
-lignes. Pourtant le joueur n'a presque rien à arbitrer : la neige agit comme un bruit de fond.
+**Why it hurts.** The GDD devotes a whole page to snow, and `snow.js` + `weather.js` total 490 lines. Yet the player
+has almost nothing to arbitrate: snow acts as background noise.
 
-**Preuves (simulateur, jours par saison).**
-- Domaine entièrement fermé : 0 à 0,6 jour. Fermetures partielles : 0 à 1,2 jour. Bas de piste « médiocre » : 0 à
-  1,4 jour.
-- Neige moyenne en bas de piste : 54 à 88 cm. Le facteur neige vaut alors environ 1 (`SNOW_FACTOR`).
-- On part avec 40 cm au village, +22 cm par 100 m (`balance.js:233-234`). Le domaine est donc ouvert dès le jour 1.
-- L'exposition (adret / ubac) n'existe **que dans le rendu** (`terrain.js:503-505`). Le modèle de neige des pistes ne
-  dépend que de l'altitude. L'« adret doux, ubac raide » de Val Mélèze n'a aucun effet de jeu.
-- La neige de culture se pose une fois puis tourne toute seule. Le damage est le **premier poste de dépense** sur les
-  grandes cartes (12,7 k€ par jour aux Trois Hameaux en S5, plus que les remontées), mais c'est un interrupteur que
-  personne ne touche et dont l'effet sur l'humeur (`qualityFactor`, au plus ±3) ne se voit pas.
-- Les événements le confirment : payer le damage protecteur lors d'un redoux coûte −9 % de la recette du jour, contre
-  −5 % si on ignore l'événement. Le bénéfice (6 cm) ne compte presque jamais.
+**Evidence (simulator, days per season).**
+- Domain fully closed: 0 to 0.6 day. Partial closures: 0 to 1.2 days. "Poor" run bottoms: 0 to 1.4 days.
+- Average snow at run bottoms: 54 to 88 cm. The snow factor is then about 1 (`SNOW_FACTOR`).
+- We start with 40 cm at the village, +22 cm per 100 m (`balance.js:233-234`). The domain is therefore open from
+  day 1.
+- Exposure (sunny / shady side) exists **only in rendering** (`terrain.js:503-505`). The run snow model depends only
+  on altitude. Val Mélèze's "gentle sunny side, steep shady side" has no gameplay effect.
+- Snowmaking is placed once, then runs on its own. Grooming is the **first expense item** on the big maps (€12.7k
+  per day at Les Trois Hameaux in S5, more than the lifts), but it is a switch that nobody touches and whose effect
+  on mood (`qualityFactor`, at most ±3) is not visible.
+- Events confirm it: paying for protective grooming during a thaw costs −9 % of the day's revenue, against −5 % if
+  the event is ignored. The benefit (6 cm) almost never counts.
 
-**Correctif.**
-- **Début de saison maigre** : 15 à 20 cm au village. « Ouvrir le domaine avant Noël » devient un premier
-  mini-objectif, qui récompense la neige de culture et les pistes hautes.
-- **Exposition** : la fonte est multipliée par 1,4 en adret et par 0,7 en ubac. Val Mélèze gagne ainsi un vrai choix
-  (le soleil plaît aux skieurs, l'ubac garde la neige).
-- **Neige de culture limitée** : une retenue collinaire, achetable et améliorable, fournit X m³ par nuit. Le joueur
-  choisit les pistes prioritaires.
-- **Damage** : un plan simple (toutes les pistes / les principales / aucune) avec un effet visible, par exemple une
-  pensée « piste bosselée » et la qualité affichée sur le ruban de la piste.
+**Fix.**
+- **Lean season start**: 15 to 20 cm at the village. "Open the domain before Christmas" becomes a first
+  mini-objective, which rewards snowmaking and high runs.
+- **Exposure**: melt is multiplied by 1.4 on sunny sides and by 0.7 on shady sides. Val Mélèze thus gains a real
+  choice (the sun pleases skiers, the shady side keeps the snow).
+- **Limited snowmaking**: a reservoir, purchasable and upgradable, supplies X m³ per night. The player chooses the
+  priority runs.
+- **Grooming**: a simple plan (all runs / main runs / none) with a visible effect, for example a "bumpy run"
+  thought and the quality displayed on the run ribbon.
 
-### 2.7 Les cartes et les villages se jouent pareil (impact : moyen à fort, correctif M)
+### 2.7 Maps and villages play the same (impact: medium to high, fix M)
 
-**Pourquoi ça fait mal.** On débloque une carte pour **jouer autrement**. Ici, seules l'échelle et le relief
-changent.
+**Why it hurts.** You unlock a map to **play differently**. Here, only the scale and the relief change.
 
-**Preuves.**
-- La même liste de 20 missions sert partout, avec seulement un multiplicateur de prime (`rewardScale`).
-- Les critères d'étoiles sont les mêmes (réputation, km, record de visiteurs). Seuls les seuils varient
-  (`maps.js:62-68` et suivantes).
-- Les villages sont de simples points d'apparition, pondérés par la longueur de pistes qu'on atteint depuis chacun
-  (`graph.js:152-156`). Le marché est commun à toute la carte. **Relier** les Trois Hameaux par le Col du Villard ne
-  rapporte rien de plus que de développer chaque vallée séparément.
+**Evidence.**
+- The same list of 20 missions is used everywhere, with just a bonus multiplier (`rewardScale`).
+- The star criteria are the same (reputation, km, visitor record). Only the thresholds vary (`maps.js:62-68` and
+  following).
+- Villages are mere spawn points, weighted by the length of runs reachable from each (`graph.js:152-156`). The
+  market is shared across the whole map. **Linking** Les Trois Hameaux through the Col du Villard brings in nothing
+  more than developing each valley separately.
 
-**Correctif.**
-- **Clientèle par village** : chaque village apporte sa part du marché et sa clientèle. Par exemple, Saint-Ours
-  familial (beaucoup de débutants), Les Arolles pour skieurs confirmés, Le Villard « journée » (pas d'hébergement mais
-  un prix sensible).
-- **Bonus « grand domaine »** quand deux villages sont reliés à ski dans les deux sens : +X % du prix juste et un
-  marché commun.
-- **Critère d'étoile propre à chaque carte**, par exemple :
-  - Val Mélèze ★3 : relier la Combe d'Or.
-  - Aiguille ★3 : une descente de 800 m de dénivelé, du sommet au village.
-  - Trois Hameaux ★3 : les trois villages reliés.
+**Fix.**
+- **Clientele per village**: each village brings its share of the market and its clientele. For example, Saint-Ours
+  family-oriented (many beginners), Les Arolles for experienced skiers, Le Villard "day-trip" (no lodging but
+  price-sensitive).
+- **"Large area" bonus** when two villages are linked on skis in both directions: +X % of the fair price and a
+  shared market.
+- **Star criterion specific to each map**, for example:
+  - Val Mélèze ★3: link the Combe d'Or.
+  - Aiguille Blanche ★3: an 800 m vertical descent, from the summit to the village.
+  - Les Trois Hameaux ★3: the three villages linked.
 
-  C'est simple à coder (ajouter un champ `stars[i].extra` dans `maps.js`) et cela donne une identité à chaque carte.
+  This is simple to code (add a `stars[i].extra` field in `maps.js`) and gives each map an identity.
 
-### 2.8 La carte objectif reste bloquée sur des missions d'attente (impact : moyen, correctif S)
+### 2.8 The objective card stays stuck on waiting missions (impact: medium, fix S)
 
-**Pourquoi ça fait mal.** La règle « un seul objectif à la fois » (FUN §2) est excellente, à condition que cet
-objectif dépende du joueur.
+**Why it hurts.** The "one objective at a time" rule (FUN §2) is excellent, provided that the objective depends on
+the player.
 
-**Preuves.** La carte affiche la première mission non faite (`objectives.js:269-275`). Or `profitableSeason`
-progresse au rythme des jours de saison (`objectives.js:163`). Placée en 11ᵉ position, elle immobilise la carte
-pendant une vingtaine de jours, soit environ 1 h 20 de jeu à ×1, au moment où le joueur a le plus besoin d'un cap.
-D'autres missions sont tout aussi passives :
-- `firstInvestor` : dépend du hasard des investisseurs.
-- `repayLoan` : pousse à s'endetter pour cocher une case.
-- `visitors1` et `visitors2` : il suffit d'attendre un jour de vacances.
+**Evidence.** The card displays the first mission not done (`objectives.js:269-275`). Yet `profitableSeason`
+progresses at the pace of the season days (`objectives.js:163`). Placed in 11th position, it immobilises the card
+for about twenty days, i.e. about 1 h 20 of play at ×1, just when the player most needs a heading. Other missions
+are just as passive:
+- `firstInvestor`: depends on the investors' luck.
+- `repayLoan`: pushes the player to take on debt just to tick a box.
+- `visitors1` and `visitors2`: it is enough to wait for a holiday day.
 
-Enfin, `profitableSeason` ne compte pas les constructions (`economy.js:327`) : la mission est quasi automatique.
+Finally, `profitableSeason` does not count construction (`economy.js:327`): the mission is almost automatic.
 
-**Correctif.**
-- La carte affiche la prochaine mission **actionnable**. Les missions passives deviennent une ligne « en cours » sous
-  la carte.
-- Remplacer `repayLoan` et `profitableSeason` par des missions qui demandent de construire, par exemple « une piste
-  rouge de plus de 600 m » ou « aucune file de plus de 2 min pendant une journée de vacances ».
+**Fix.**
+- The card displays the next **actionable** mission. Passive missions become an "in progress" line under the card.
+- Replace `repayLoan` and `profitableSeason` with missions that require building, for example "a red run of more
+  than 600 m" or "no queue over 2 min during a holiday day".
 
-### 2.9 Les événements sont jolis mais leurs choix sont évidents ou sans effet (impact : moyen, correctif S à M)
+### 2.9 Events are pretty but their choices are obvious or have no effect (impact: medium, fix S to M)
 
-**Preuves (`--events`, joueur qui répond toujours contre joueur qui ignore tout).**
+**Evidence (`--events`, player who always answers versus player who ignores everything).**
 
-| Événement | Si on accepte | Si on ignore |
+| Event | If accepted | If ignored |
 |---|---|---|
 | Slalom | **+20 %** | 0 % |
 | Festival | +11 % | +2 % |
-| Panne : réparer | −3 % | 0 % |
-| Redoux : protéger | −9 % | −5 % |
+| Breakdown: repair | −3 % | 0 % |
+| Thaw: protect | −9 % | −5 % |
 
-Le « jour de poudreuse » n'est pas un événement : c'est un bonus météo automatique.
+The "powder day" is not an event: it is an automatic weather bonus.
 
-Sur 3 saisons, l'écart d'argent entre les deux joueurs reste modeste : 384 k€ contre 372 k€ à Aiguille. On a donc
-toujours la même réponse : accepter les événements qui rapportent, refuser ceux qui coûtent. Ce n'est pas un dilemme.
+Over 3 seasons, the money gap between the two players stays modest: €384k against €372k at Aiguille Blanche. The
+answer is therefore always the same: accept the events that pay, refuse those that cost. This is not a dilemma.
 
-**Correctif.**
-- Proposer des événements qui **demandent de construire** avec une échéance, par exemple « une course FIS veut une
-  noire de 500 m homologuée d'ici 5 jours » ou « un club de 40 débutants arrive samedi : il faut un tapis et une école
-  au village ».
-- Donner aux choix restants un vrai coût d'opportunité, par exemple fermer sa meilleure piste pendant un jour de
-  vacances.
+**Fix.**
+- Offer events that **require building**, with a deadline, for example "a FIS race wants a homologated 500 m black
+  run within 5 days" or "a club of 40 beginners arrives on Saturday: a carpet and a school are needed at the
+  village".
+- Give the remaining choices a real opportunity cost, for example closing your best run during a holiday day.
 
-### 2.10 Les investisseurs agissent sans le joueur (impact : moyen, correctif M)
+### 2.10 Investors act without the player (impact: medium, fix M)
 
-**Pourquoi ça fait mal.** Les hébergements représentent 7 à 22 % des recettes (simulateur). Ils apparaissent au
-hasard (20 % ou 6 % de chance par nuit, `balance.js:187-188`), à un endroit choisi automatiquement. Le joueur n'a
-aucune prise. Faire grandir le village est pourtant l'un des grands plaisirs du genre (Islanders, Two Point).
+**Why it hurts.** Lodging accounts for 7 to 22 % of revenue (simulator). It appears at random (20 % or 6 % chance
+per night, `balance.js:187-188`), at an automatically chosen spot. The player has no say. Yet growing the village
+is one of the genre's great pleasures (Islanders, Two Point).
 
-**Correctif : des offres d'investisseurs.** Exemple : « Un hôtelier propose 80 lits : il veut un terrain plat à moins
-de 60 m d'une piste bleue *skis aux pieds*. Désignez une parcelle d'ici 3 jours. » Le joueur garde la gratuité voulue
-par le GDD, mais il décide où, quand, et à quelle condition. On peut aussi ajouter des offres concurrentes
-(chalets ou hôtel, pas les deux).
+**Fix: investor offers.** Example: "A hotelier offers 80 beds: they want flat land within 60 m of a blue run
+*ski-in*. Designate a plot within 3 days." The player keeps the free-of-charge approach intended by the GDD, but
+decides where, when, and on what condition. We can also add competing offers (chalets or hotel, not both).
 
-### 2.11 Construire ne dit pas ce que ça rapporte (impact : moyen, correctif M)
+### 2.11 Building does not say what it earns (impact: medium, fix M)
 
-**Pourquoi ça fait mal.** La magie d'Islanders tient au **score affiché avant de poser**. Peakside montre la validité
-(longueur, dénivelé, liaison) mais pas l'effet sur la station. Le joueur pose, attend un jour, puis lit le rapport.
+**Why it hurts.** The magic of Islanders lies in the **score displayed before placing**. Peakside shows validity
+(length, vertical, link) but not the effect on the resort. The player places, waits a day, then reads the report.
 
-**Correctif.** Pendant la pose, afficher une étiquette d'effet estimé, à partir de `computeOffer` et
-`fairTicketPrice` qui existent déjà :
-- pour une piste : « +0,6 km bleu · +18 visiteurs/j · prix juste +1 € » ;
-- pour une remontée : « désert 3 pistes · 1 900 pers./h · file estimée −40 % ».
+**Fix.** While placing, display an estimated-effect label, based on `computeOffer` and `fairTicketPrice`, which
+already exist:
+- for a run: "+0.6 km blue · +18 visitors/d · fair price +€1";
+- for a lift: "serves 3 runs · 1,900 pers./h · estimated queue −40 %".
 
-### 2.12 Rien n'est vraiment en jeu (impact : moyen, se règle avec 2.1)
+### 2.12 Nothing is really at stake (impact: medium, solved together with 2.1)
 
-Il n'y a pas de game over, un prêt coûte 10 % d'intérêts fixes (`balance.js:212-218`) et le découvert ne fait que
-bloquer la construction. C'est cohérent avec un jeu « chill ». Mais combiné au problème §2.1, il n'existe ni risque à
-prendre ni pari à gagner. Les contrats de carte (§2.1) apportent la tension douce qui manque : une échéance, un palier
-manqué, pas une défaite.
+There is no game over, a loan costs a fixed 10 % interest (`balance.js:212-218`) and overdraft only blocks
+construction. This is consistent with a "chill" game. But combined with the §2.1 problem, there is neither risk to
+take nor bet to win. Map contracts (§2.1) bring the missing gentle tension: a deadline, a missed tier, not a
+defeat.
 
-### 2.13 Note : le GDD n'est plus à jour (correctif S)
+### 2.13 Note: the GDD is out of date (fix S)
 
-GDD contre code : `offre^0.7` contre 1.0 ; prix juste `12 + 30·offre + 6·étoiles` contre `8 + 16·offre + 2.2·étoiles` ;
-plancher 0,1 contre 0,06 ; réputation 0,4/0,6 contre 0,3/0,7 (`balance.js:161-168`) ; dette 150 k€ par étoile contre
-180 k€ ; largeur de piste 10–50 m (défaut 20) contre 8–36 m (défaut 16). Le §9 cite encore un bouton Hébergements.
-Un GDD faux trompe les futurs contributeurs et les agents.
+GDD versus code: `supply^0.7` versus 1.0; fair price `12 + 30·supply + 6·stars` versus `8 + 16·supply +
+2.2·stars`; floor 0.1 versus 0.06; reputation 0.4/0.6 versus 0.3/0.7 (`balance.js:161-168`); debt €150k per star
+versus €180k; run width 10–50 m (default 20) versus 8–36 m (default 16). §9 still cites a Lodging button. A wrong
+GDD misleads future contributors and agents.
 
 ---
 
-## 3. Choix du propriétaire que je remettrais en cause
+## 3. Owner decisions I would question
 
-1. **« L'argent est central. »** Ce n'est vrai qu'en saison 1. Ensuite, l'argent sert de score. Deux options :
-   - garder l'argent sous tension toute la partie (des remontées rentables mais chères, des dépenses de prestige) ;
-   - ou assumer qu'il devient secondaire, et faire des contrats et des étoiles la vraie monnaie.
+1. **"Money is central."** This is only true in season 1. After that, money serves as a score. Two options:
+   - keep money under tension throughout the game (profitable but expensive lifts, prestige spending);
+   - or accept that it becomes secondary, and make contracts and stars the real currency.
 
-   Aujourd'hui, le jeu ne choisit pas.
-2. **« Le prix juste affiché comme conseil. »** Il donne la réponse au joueur, et cette réponse est fausse (§2.3).
-   Mieux vaut montrer les **conséquences** d'un prix (foule, files, humeur) qu'une cible à recopier.
-3. **« Hébergements 100 % automatiques. »** C'était une bonne idée pour retirer de la gestion pénible. Mais cela a
-   aussi retiré une décision de construction. Des offres à arbitrer (§2.10) gardent la simplicité sans la passivité.
-4. **« Étoiles = réputation + km + record de visiteurs, jamais perdues. »** Chacun de ces critères pose problème :
-   - la réputation est une moyenne d'humeur lente à bouger (`LERP 0.12`, soit environ 6 jours de demi-vie) et opaque
-     pour le joueur ;
-   - les km se gonflent en empilant des pistes ;
-   - le record se fait sur un seul samedi de vacances.
+   Today, the game does not choose.
+2. **"The fair price displayed as advice."** It gives the player the answer, and this answer is wrong (§2.3). It is
+   better to show the **consequences** of a price (crowd, queues, mood) than a target to copy.
+3. **"100 % automatic lodging."** It was a good idea to remove tedious management. But it also removed a building
+   decision. Offers to arbitrate (§2.10) keep the simplicity without the passivity.
+4. **"Stars = reputation + km + visitor record, never lost."** Each of these criteria is problematic:
+   - reputation is an average of mood that is slow to move (`LERP 0.12`, i.e. a half-life of about 6 days) and
+     opaque to the player;
+   - km are inflated by stacking runs;
+   - the record is set on a single holiday Saturday.
 
-   Les étoiles devraient récompenser **la forme du domaine** : couleurs, dénivelé, liaisons, capacité.
-5. **« Neige physique détaillée. »** Soit on lui donne de vraies conséquences (§2.6), soit on la simplifie. En l'état,
-   c'est le système le plus coûteux pour le moins de décisions.
-6. **« Mêmes missions sur toutes les cartes. »** Il vaut mieux suivre le modèle de Two Point : chaque niveau raconte
-   sa propre histoire.
-7. **« Saison de 30 jours à 4 min par jour »**, soit environ 2 h par saison à ×1. C'est acceptable seulement si la
-   saison a des temps forts préparés à l'avance. Il faudrait :
-   - un **calendrier visible** (« Vacances d'hiver dans 4 j ») ;
-   - une intersaison qui devienne **le moment des grandes décisions** (projets, contrats, offres d'investisseurs) ;
-   - éventuellement des saisons de 20 jours si le contenu ne suit pas.
-8. **Gameplay dépendant du réglage graphique** (§2.5). Ce n'est pas un choix assumé mais un effet de bord, et il faut
-   le corriger avant tout équilibrage fin.
+   The stars should reward **the shape of the domain**: colours, vertical, links, capacity.
+5. **"Detailed physical snow."** Either we give it real consequences (§2.6), or we simplify it. As it stands, it is
+   the most expensive system for the fewest decisions.
+6. **"Same missions on all maps."** It is better to follow the Two Point model: each level tells its own story.
+7. **"A 30-day season at 4 min per day"**, i.e. about 2 h per season at ×1. This is acceptable only if the season
+   has highlights prepared in advance. We would need:
+   - a **visible calendar** ("Winter holidays in 4 d");
+   - an off-season that becomes **the moment of big decisions** (projects, contracts, investor offers);
+   - possibly 20-day seasons if the content does not keep up.
+8. **Gameplay depending on the graphics setting** (§2.5). This is not a deliberate choice but a side effect, and it
+   must be fixed before any fine balancing.
 
 ---
 
-## 4. Ordre de travail recommandé
+## 4. Recommended order of work
 
-1. **Rustines d'intégrité (S, environ 1 à 2 jours).**
-   - Chevauchement des pistes dans les km et l'offre.
-   - Bonus de décoration par zone et par jour.
-   - Élasticité du prix inférieure à 1 autour du prix juste, curseur 0–60 €.
-   - Carte objectif qui saute les missions passives.
-   - Mise à jour du GDD.
+1. **Integrity patches (S, about 1 to 2 days).**
+   - Run overlap in km and supply.
+   - Decoration bonus per zone and per day.
+   - Price elasticity below 1 around the fair price, slider 0–60 €.
+   - Objective card that skips passive missions.
+   - GDD update.
 
-   But : que le simulateur et les playtests mesurent le vrai jeu et pas ses failles.
-2. **Capacité ↔ revenus (M), en binôme avec la refonte des files.**
-   - Capacité confortable dans `computeDemand`.
-   - Visiteurs virtuels passés par un modèle agrégé, indépendant de la qualité graphique.
-   - Recettes de services plafonnées par la capacité.
-   - Rééquilibrer jusqu'à ce que le simulateur affiche des remboursements de 0,5 à 3 saisons pour **tout**.
+   Goal: have the simulator and playtests measure the real game and not its loopholes.
+2. **Capacity ↔ revenue (M), paired with the queue redesign.**
+   - Comfortable capacity in `computeDemand`.
+   - Virtual visitors routed through an aggregate model, independent of graphics quality.
+   - Service revenue capped by capacity.
+   - Rebalance until the simulator shows paybacks of 0.5 to 3 seasons for **everything**.
 
-   Ajouter au simulateur une vérification « jamais plus de X M€ sans rien à construire ».
-3. **Contrats de carte + critère d'étoile propre à chaque carte + bilan de saison noté (M).**
-   C'est le chantier qui répare le milieu et la fin de partie, la rejouabilité et l'identité des cartes (§2.1, §2.7,
-   §2.12). C'est le plus rentable pour le fun.
-4. **La neige qui compte (M)** : début de saison maigre, exposition, retenue collinaire, plan de damage. Val Mélèze et
-   Aiguille deviennent des puzzles différents de Petit Bois.
-5. **Décisions de construction narratives (M)** : offres d'investisseurs à arbitrer, événements avec construction et
-   échéance, étiquettes d'effet estimé pendant la pose (§2.9 à §2.11).
+   Add to the simulator a check "never more than X M€ with nothing to build".
+3. **Map contracts + star criterion specific to each map + graded season summary (M).**
+   This is the work item that repairs the mid-game and end-game, replayability and the identity of the maps (§2.1,
+   §2.7, §2.12). It is the most profitable for fun.
+4. **Snow that matters (M)**: lean season start, exposure, reservoir, grooming plan. Val Mélèze and Aiguille
+   Blanche become puzzles different from Le Petit Bois.
+5. **Narrative building decisions (M)**: investor offers to arbitrate, events with building and a deadline,
+   estimated-effect labels while placing (§2.9 to §2.11).
 
-Lien avec la refonte des remontées : les chantiers 2 et 3 dépendent du modèle de file retenu. Il faut décider ensemble
-de la **métrique de capacité** (montées par heure, attente moyenne), car elle doit servir trois choses : la demande
-(§2.2), le prix (§2.3) et les visiteurs virtuels (§2.5).
+Link with the lift redesign: work items 2 and 3 depend on the queue model chosen. We must decide together on the
+**capacity metric** (rides per hour, average wait), because it must serve three things: demand (§2.2), price (§2.3)
+and virtual visitors (§2.5).
