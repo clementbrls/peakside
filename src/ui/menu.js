@@ -152,7 +152,7 @@ export function showMainMenu(root, h) {
   const card = el('div', { class: 'panel menu-card' });
   wrap.append(card);
   // the game version, discreet, at the bottom of the screen (also in Settings > Credits)
-  wrap.append(el('div', { class: 'menu-version', text: `Peakside v${APP_VERSION}` }));
+  wrap.append(el('div', { class: 'menu-version', text: `Peakside ${t('ui.versionBeta', { v: APP_VERSION })}` }));
   root.append(wrap);
 
   function start(mapId) {

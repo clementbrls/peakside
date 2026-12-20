@@ -1,4 +1,4 @@
-// Peakside — save compatibility check (Node, CI). docs/ARCHITECTURE.md "Save compatibility (1.x)".
+// Peakside — save compatibility check (Node, CI). docs/ARCHITECTURE.md "Save compatibility (0.9 / 1.x)".
 // Usage: node tools/save-check.mjs            checks, exit code 1 on any FAIL
 //        node tools/save-check.mjs --update   rewrites tools/fixtures/saves/terrain.json (ONLY with a migration plan:
 //                                             a terrain change breaks every released save of that map)
@@ -53,7 +53,7 @@ for (const f of files) {
   if (!getMap(mapId)) { fail(`${f}: unknown map "${mapId}"`); continue; }
   if (S.isOutdatedState(env.state)) {
     fail(`${f}: OUTDATED — ${mapId} terrainVersion is ${getMap(mapId).terrainVersion}, the save has ${env.state.terrainVersion}. `
-      + 'Terrains are frozen in 1.x: revert the change or add a migration (docs/ARCHITECTURE.md "Save compatibility").');
+      + 'Terrains are frozen from 0.9 on: revert the change or add a migration (docs/ARCHITECTURE.md "Save compatibility").');
     continue;
   }
   const once = S.migrateState(clone(env.state));
@@ -123,7 +123,7 @@ for (const w of witnesses) {
   const same = fp.size === old.size && JSON.stringify(fp.homes) === JSON.stringify(old.homes) && worst <= 0.05;
   if (same) pass(`terrain ${key}: unchanged (max height difference ${worst.toFixed(2)} m)`);
   else fail(`terrain ${key}: CHANGED (size ${old.size} -> ${fp.size}, villages ${JSON.stringify(old.homes) === JSON.stringify(fp.homes) ? 'same' : 'moved'}, `
-    + `heights up to ${Number.isFinite(worst) ? worst.toFixed(2) : '?'} m). Terrains are frozen in 1.x: released saves would no longer fit `
+    + `heights up to ${Number.isFinite(worst) ? worst.toFixed(2) : '?'} m). Terrains are frozen from 0.9 on: released saves would no longer fit `
     + '(docs/ARCHITECTURE.md "Save compatibility").');
 }
 if (UPDATE) { fs.writeFileSync(TERRAIN_FILE, `${JSON.stringify(fresh, null, 1)}\n`); console.log(`wrote ${path.relative(process.cwd(), TERRAIN_FILE)}`); }

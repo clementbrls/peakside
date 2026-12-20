@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       # released saves must keep loading: witness saves of every map migrate, terrains unchanged (docs/ARCHITECTURE.md
-      # "Save compatibility (1.x)")
+      # "Save compatibility (0.9 / 1.x)")
       - name: Save compatibility
         run: node tools/save-check.mjs
       # balance targets of the aggregate model (< 1 s); the tool prints FAIL lines without failing itself
