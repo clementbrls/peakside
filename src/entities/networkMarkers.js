@@ -413,6 +413,7 @@ export function focusItem(game, st, x, z, y, hot = false) {
 
 // ------------------------------------------------------------------ system
 const SZ_BADGE = 1.05, SZ_TARGET = 0.8, SZ_SECOND = 0.62, SZ_MISS = 0.62, SZ_DANGLE = 0.62;
+const SAT_ANGLES = [2.36, 1.75, 2.97, 1.15, 3.58];   // rim chips: upper-left first (the tick chip is bottom-right)
 const POP_TIME = 0.32;          // s, "click" bounce when an end snaps onto a new target
 const LINE_CAP = 480;           // footpath preview dots
 const HINT_R = 70;              // m: network points this close to a free cursor show a faint pastille (magnet hint)
@@ -444,6 +445,7 @@ export class NetworkMarkers {
     this._pool = [];                // sprites of the focus (badges, targets)
     this._used = 0;
     this._pops = [];                // per tool end: {key, t}
+    this._snapT = -1;               // time of the last snap sound (throttle)
     this._linesSig = '';
     this._touch = typeof matchMedia === 'function' && !!matchMedia('(pointer: coarse)').matches;
     this._m4 = new THREE.Matrix4();
@@ -467,7 +469,7 @@ export class NetworkMarkers {
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
     });
     this.lines = new THREE.InstancedMesh(this._dotGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }), LINE_CAP);
-    this.lines.count = 0; this.lines.frustumCulled = false; this.lines.renderOrder = 1003;
+    this.lines.count = 0; this.lines.frustumCulled = false; this.lines.renderOrder = 999;
     this.lines.setColorAt(0, this._c.set('#ffffff'));
     this.group.add(this.lines);
     const ev = this.game.events;
@@ -552,7 +554,7 @@ export class NetworkMarkers {
         p.key = it.key;
         if (it.key !== 'none') {
           p.t = 0;
-          if (it.hot) g.events?.emit?.('sfx', { name: 'snap' });
+          if (it.hot && this._time - this._snapT > 0.15) { this._snapT = this._time; g.events?.emit?.('sfx', { name: 'snap' }); }
         }
       }
       it.pop = p;
@@ -581,7 +583,7 @@ export class NetworkMarkers {
       it.x = st.path.ax; it.z = st.path.az;
     }
     const p = this._pops[0] || (this._pops[0] = { key: it.key, t: POP_TIME });
-    if (p.key !== it.key) { p.key = it.key; if (it.key !== 'none') { p.t = 0; g.events?.emit?.('sfx', { name: 'snap' }); } }
+    if (p.key !== it.key) { p.key = it.key; if (it.key !== 'none') { p.t = 0; if (this._time - this._snapT > 0.15) { this._snapT = this._time; g.events?.emit?.('sfx', { name: 'snap' }); } } }
     it.pop = p;
     this._toolFocus = [it];
   }
@@ -768,6 +770,16 @@ export class NetworkMarkers {
     return s;
   }
 
+  /** small chip on the rim of a badge of size `bs` centred like _sprite(x, y, z), at angle `a` (screen plane) */
+  _satellite(tex, x, y, z, bs, a) {
+    const e = this.game.camera.matrixWorld.elements;   // columns: camera right (0..2), up (4..6)
+    const r = bs * 0.5, cs = Math.cos(a) * r, sn = Math.sin(a) * r;
+    const s = this._sprite(tex, x, y, z, bs * 0.42, 1, 1003);
+    s.position.x += e[0] * cs + e[4] * sn;
+    s.position.y += e[1] * cs + e[5] * sn - (bs * 0.42 - bs) * 0.5;   // same centre height as the badge
+    s.position.z += e[2] * cs + e[6] * sn;
+  }
+
   /** world size of a billboard at (x,y,z) for a constant-ish screen size */
   _size(x, y, z, k) {
     const cam = this.game.camera.position;
@@ -781,21 +793,29 @@ export class NetworkMarkers {
     for (const it of focus || []) {
       if (it.pop && it.pop.t < POP_TIME) it.pop.t += dt;
       const pop = it.pop && it.pop.t < POP_TIME ? 1 + 0.45 * Math.sin(Math.PI * (it.pop.t / POP_TIME)) : 1;
-      // targets first (under the badge)
+      const by = Number.isFinite(it.y) ? it.y : T.heightAt(it.x, it.z);
+      const bs = it.badge ? this._size(it.x, by, it.z, SZ_BADGE) : 0;
+      // targets: a pastille on their own spot, or, when they sit right under the badge, a small chip on its
+      // upper-left rim (several pistes arriving at one station read as a row of coloured chips)
+      let slot = 0;
       for (const tg of it.targets) {
         if (!tg.walk && tg.primary && it.badge) continue;   // merged with the end: the badge shows it
+        if (it.badge && Math.hypot(tg.x - it.x, tg.z - it.z) < bs * 0.75) {
+          if (tg.primary) continue;                          // the badge already shows it
+          if (slot < SAT_ANGLES.length) this._satellite(this._pastille(tg.kind, tg.color), it.x, by, it.z, bs * pop, SAT_ANGLES[slot++]);
+          continue;
+        }
         const y = T.heightAt(tg.x, tg.z);
         const k = tg.primary ? SZ_TARGET * pop : SZ_SECOND;
-        this._sprite(this._pastille(tg.kind, tg.color), tg.x, y, tg.z, this._size(tg.x, y, tg.z, k), tg.primary ? 1 : 0.8, 1001);
+        this._sprite(this._pastille(tg.kind, tg.color), tg.x, y, tg.z, this._size(tg.x, y, tg.z, k), tg.primary ? 1 : 0.85, 1001);
       }
       if (it.miss) {
         const y = T.heightAt(it.miss.x, it.miss.z);
         this._sprite(this._pastille(it.miss.kind, it.miss.color), it.miss.x, y, it.miss.z, this._size(it.miss.x, y, it.miss.z, SZ_MISS), 0.55, 1001);
       }
       if (it.badge) {
-        const y = Number.isFinite(it.y) ? it.y : T.heightAt(it.x, it.z);
         const breathe = it.badge.kind === 'dead' || it.badge.kind === 'open' ? 1 + 0.05 * Math.sin(tm * 4) : 1;
-        this._sprite(this._texFor(it.badge), it.x, y, it.z, this._size(it.x, y, it.z, SZ_BADGE * pop * breathe), 1, 1002);
+        this._sprite(this._texFor(it.badge), it.x, by, it.z, bs * pop * breathe, 1, 1002);
       }
     }
     const hints = this._hintPoints();
@@ -803,7 +823,7 @@ export class NetworkMarkers {
       for (const p of hints) {
         if ((focus || []).some((it) => Math.hypot(it.x - p.x, it.z - p.z) < 3 || it.targets.some((tg) => Math.hypot(tg.x - p.x, tg.z - p.z) < 3))) continue;
         const y = T.heightAt(p.x, p.z);
-        this._sprite(this._pastille(p.kind, p.color), p.x, y, p.z, this._size(p.x, y, p.z, SZ_SECOND * 0.9), 0.55 * (1 - 0.6 * p.d / HINT_R), 1000);
+        this._sprite(this._pastille(p.kind, p.color), p.x, y, p.z, this._size(p.x, y, p.z, SZ_SECOND * 0.9), 0.8 * (1 - 0.5 * p.d / HINT_R), 1000);
       }
     }
     for (let i = this._used; i < this._pool.length; i++) this._pool[i].visible = false;
