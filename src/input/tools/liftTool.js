@@ -540,7 +540,6 @@ export class LiftTool {
     }
     const p = this._snap(hit);
     this._curPt = p;
-    this.game.networkMarkers?.setCursorHint?.(p.kind ? null : p.x, p.z);
     if (!this.a) {
       this._drawGhost(p, null, null);
       this._refreshTip();

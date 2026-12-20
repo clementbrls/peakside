@@ -1,8 +1,8 @@
 // Piste tool: point-by-point tracing with live preview (difficulty colours, cost, trees), snapping, width presets,
 // and an edit mode (activate('piste', {editId})) to move/add/remove control points of an existing piste.
-// Connection feedback (rule in sim/graph.js `findLink`), drawn by NetworkMarkers.setFocus: a badge on each end of
-// the preview with the pictogram of what it connects to (or a hollow ring / red dead-end bar), the targets lit up,
-// dotted footpaths for walks; the end under the cursor "clicks" onto its target.
+// Connection feedback (rule in sim/graph.js `findLink`), drawn by NetworkMarkers.setFocus: a tick (linked) or a
+// hollow ring (not yet) on each end of the preview, the object it connects to glowing in the scene, dotted
+// footpaths for walks; the end under the cursor "clicks" onto its target.
 //
 // Controls: click = add point; a click that SNAPS (station, piste, village) on the 2nd+ point finishes the piste;
 // right-click / Enter / double-click / "Finish" = finish; Backspace or Ctrl+Z (or "Undo") = remove the last
@@ -543,14 +543,12 @@ export class PisteTool {
     const g = this.game, T = g.terrain;
     const cur = this._cursorPt;
     // ghost + snap highlight
-    // cursor ring only when free: once snapped, the end badge (NetworkMarkers.setFocus) sits on the target
+    // cursor ring only when free: once snapped, the end marker (NetworkMarkers.setFocus) sits on the target
     this.snapRing.visible = false;
-    if (cur && !cur.kind) {
+    if (cur && !cur.kind && !(this.editId == null && this.points.length > 0)) {   // drawing: the end marker is the cursor
       this.ghost.visible = true;
       this.ghost.position.set(cur.x, T.heightAt(cur.x, cur.z) + 0.6, cur.z);
     } else this.ghost.visible = false;
-    // free cursor: the nearest stations / piste ends / village get a faint pastille (where the magnet would pull)
-    g.networkMarkers?.setCursorHint?.(cur && !cur.kind ? cur.x : null, cur ? cur.z : null);
 
     const pts = this._candidate();
     let res = null;
