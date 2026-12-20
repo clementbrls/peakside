@@ -19,7 +19,7 @@ export const GOOD_STARS = {
   stations: [[1, 3], [2, 3], [2, 4]],
 };
 /** lift rides per skier and per day (GDD: about 4 to 6), from season 2 (a network exists), good player */
-export const RIDES = [3.8, 6.3];
+export const RIDES = [3.8, 6.8]; // upper bound 6.3 -> 6.8 (Dec. 2026): skiers no longer loop "walk up 25 m, ski 26 m", that walking time became lift laps
 /** good player, from season 2: season mean share of the skiing time on crowded piste sections, at most (%) */
 export const CROWD_MAX = 20;
 
