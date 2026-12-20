@@ -304,7 +304,7 @@ export class BuildTool {
     let link = null;
     if (!this._isDeco && this.type !== 'home') {
       link = buildingLinkStatus(this.game, this.type, x, z, this.rot);
-      this.game.networkMarkers?.setBuildingFocus?.(link, x, z);   // badge + footpath on the map
+      this.game.networkMarkers?.setBuildingFocus?.(link, x, z);   // marker + glow + footpath on the map
     }
     this.cur = { x, z, pv, link };
     const gh = this._ghost;
