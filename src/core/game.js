@@ -29,6 +29,7 @@ import { LiftSystem } from '../entities/lifts.js';
 import { BuildingSystem } from '../entities/buildings.js';
 import { DecorationSystem } from '../entities/decorations.js';
 import { SnowGuns } from '../entities/snowGuns.js';
+import { SnowFences } from '../entities/snowFences.js';
 import { Graph } from '../sim/graph.js';
 import { SkierSystem } from '../sim/skiers.js';
 import { PatrolSystem } from '../sim/patrol.js';
@@ -103,6 +104,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.buildings = new BuildingSystem(game);
   game.decorations = new DecorationSystem(game);
   game.snowGuns = new SnowGuns(game);
+  game.snowFences = new SnowFences(game);
   game.graph = new Graph(game);
   game.skiers = new SkierSystem(game);
   game.patrol = new PatrolSystem(game);
@@ -128,7 +130,7 @@ export function createGame(mapIdOrState, opts = {}) {
   // init order matters: terrain first (everything samples it), then entities, sim, then input/UI
   const initOrder = [
     game.terrain, game.trees, game.cameraCtl, game.scenery, game.economy, game.weather, game.objectives,
-    game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.graph, game.skiers, game.patrol, game.helicopter, game.simulation,
+    game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.snowFences, game.graph, game.skiers, game.patrol, game.helicopter, game.simulation,
     game.audio, game.ui, game.tools,
   ];
   if (game.road) initOrder.splice(initOrder.indexOf(game.decorations) + 1, 0, game.road);
@@ -138,7 +140,7 @@ export function createGame(mapIdOrState, opts = {}) {
   game.zoneOverlay?.init();
   if (loaded) {
     // terrain & trees already replay state in init()
-    for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.economy, game.weather,
+    for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.snowFences, game.economy, game.weather,
       game.objectives, game.graph, game.skiers, game.patrol, game.helicopter, game.simulation, game.scenery, game.ui, game.road, game.rocks]) s?.rebuildFromState?.();
   }
 
@@ -170,6 +172,7 @@ export function createGame(mapIdOrState, opts = {}) {
     game.road?.tick(dt);
     game.rocks?.tick();
     game.snowGuns.tick(dt, simDt);
+    game.snowFences.tick(dt);
     game.scenery.update(dt, simDt);
     game.cameraCtl.update(dt);
     game.trees.update?.(); // tree levels of detail follow the camera
@@ -213,7 +216,7 @@ export function createGame(mapIdOrState, opts = {}) {
 
   game.dispose = () => {
     try { game.net?.dispose(); } catch (e) { console.error('[game] net dispose failed', e); }
-    const order = [game.tools, game.ui, game.audio, game.simulation, game.helicopter, game.patrol, game.skiers, game.graph, game.snowGuns, game.decorations,
+    const order = [game.tools, game.ui, game.audio, game.simulation, game.helicopter, game.patrol, game.skiers, game.graph, game.snowFences, game.snowGuns, game.decorations,
       game.buildings, game.lifts, game.pistes, game.objectives, game.weather, game.economy, game.scenery,
       game.cameraCtl, ...(game.zoneOverlay ? [game.zoneOverlay] : []), ...(game.road ? [game.road] : []), ...(game.rocks ? [game.rocks] : []), game.zones, game.trees, game.terrain];
     for (const s of order) {
