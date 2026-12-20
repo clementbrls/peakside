@@ -62,11 +62,6 @@ export default {
   'lift.throughput': 'Throughput',
   // network
   'lift.gender.carpet': 'm', 'lift.gender.tbar': 'm', 'lift.gender.chair2': 'm', 'lift.gender.chair4': 'm', 'lift.gender.chair6': 'm', 'lift.gender.gondola': 'm',
-  'lift.built.serves': '"{name}" built — it serves {serves} ✓',
-  'lift.built.serves.one': '1 run',
-  'lift.built.serves.many': '{n} runs',
-  'lift.built.noPiste': '"{name}" built — ⚠ no run starts at its top station: trace one from there',
-  'lift.built.noFeed': '⚠ Nothing arrives at the bottom station: move it near the Welcome Center or the end of a run.',
   'lift.tool.hintFirst': 'Click the bottom station, then the top one. Put the bottom near the village or the end of a run, the top near the start of a run.',
   'lift.tool.hintFirst@touch': 'Tap the bottom station spot, then the top one (tap it a 2nd time to build). Put the bottom near the village or the end of a run, the top near the start of a run.',
   'lift.tip.capacity': 'Capacity',

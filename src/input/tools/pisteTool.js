@@ -1,8 +1,8 @@
 // Piste tool: point-by-point tracing with live preview (difficulty colours, cost, trees), snapping, width presets,
 // and an edit mode (activate('piste', {editId})) to move/add/remove control points of an existing piste.
-// Connection feedback (rule in sim/graph.js `findLink`): coloured status rings + floating labels on the start and
-// end of the preview ("Start: arrival of Chairlift X ✓", "Isolated end…"), dotted would-be walk links, and
-// the walk circles of every network point (drawn by NetworkMarkers while this tool is active).
+// Connection feedback (rule in sim/graph.js `findLink`), drawn by NetworkMarkers.setFocus: a badge on each end of
+// the preview with the pictogram of what it connects to (or a hollow ring / red dead-end bar), the targets lit up,
+// dotted footpaths for walks; the end under the cursor "clicks" onto its target.
 //
 // Controls: click = add point; a click that SNAPS (station, piste, village) on the 2nd+ point finishes the piste;
 // right-click / Enter / double-click / "Finish" = finish; Backspace or Ctrl+Z (or "Undo") = remove the last
@@ -11,14 +11,14 @@
 // WheelSteps so one swipe does not run through every preset). activate({width}) = start with that width (pipette).
 // Edit mode: click a handle then click its new place.
 import * as THREE from 'three';
-import { PISTE, WALK_LINK_RADIUS, HOME_WALK_RADIUS } from '../../config/balance.js';
+import { PISTE } from '../../config/balance.js';
 import { t, onLangChange } from '../../core/i18n.js';
 import { gapText } from '../../ui/goal.js';
 import { el, fmtMoney } from '../../ui/dom.js';
 import { seg, fmtAlt, fmtAltRange, fmtMeters } from '../../ui/kit.js';
 import { DIFF_COLORS } from '../../entities/pistes.js';
 import { ensureUndo } from '../../core/undo.js';
-import { linkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
+import { linkStatus } from '../../entities/networkMarkers.js';
 import { dispM } from '../../world/altitude.js';
 import { uiPx, uiZoom } from '../../ui/uiScale.js';
 import { WheelSteps } from '../wheel.js';
@@ -28,7 +28,6 @@ const MAX_DOTS = 128;
 const MAX_CHEV = 160;       // preview direction chevrons
 const CHEV_SPACING = 16;    // metres between chevrons
 const DOUBLE_CLICK_MS = 350;
-const SNAP_COLORS = { liftTop: '#ffb84a', liftBottom: '#ffb84a', pisteStart: '#6c8cff', pisteEnd: '#6c8cff', piste: '#6c8cff', home: '#4fae7b' };
 const RED = new THREE.Color('#ff3b3b');
 const PRESETS = PISTE.WIDTH_PRESETS || [10, 16, 24, 34];
 
@@ -111,7 +110,6 @@ export class PisteTool {
 
   deactivate() {
     this._active = false;
-    this.game.networkMarkers?.setHover(null);
     window.removeEventListener('wheel', this._onWheel, { capture: true });
     if (this._offLang) { this._offLang(); this._offLang = null; }
     if (!this._built) return;
@@ -119,7 +117,6 @@ export class PisteTool {
     this.bar.style.display = 'none';
     this.tip.style.display = 'none';
     this._hideEnds();
-    this.game.networkMarkers?.setPreviewLinks?.(null);
     if (this.editId != null && !this._exitEmitted) {
       this._exitEmitted = true;
       if (this.game.state.pistes.some((p) => p.id === this.editId)) this.game.events.emit('select', { kind: 'piste', id: this.editId });
@@ -135,7 +132,6 @@ export class PisteTool {
     window.removeEventListener('wheel', this._onWheel, { capture: true });
     this._offUndo?.(); this._offUndo = null;
     this.bar.remove(); this.tip.remove();
-    for (const tag of this.endTags || []) tag.remove();
     this.group.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     this.dots?.dispose?.();
     this.chev?.dispose?.();
@@ -186,14 +182,7 @@ export class PisteTool {
       color: '#ffffff', transparent: true, opacity: 0.92, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     }), MAX_CHEV);
     this.chev.frustumCulled = false; this.chev.count = 0; this.chev.renderOrder = 999; this.chev.visible = false;
-    // connection status rings on the start / end of the preview
-    const stGeo = new THREE.RingGeometry(2.3, 3.3, 32); stGeo.rotateX(-Math.PI / 2);
-    this.endRings = [0, 1].map(() => {
-      const m = new THREE.Mesh(stGeo, basic('#3f9a68', { opacity: 0.95 }));
-      m.renderOrder = 1001; m.visible = false;
-      return m;
-    });
-    this.group.add(this.ribbon, this.chev, this.ghost, this.snapRing, this.dots, ...this.endRings);
+    this.group.add(this.ribbon, this.chev, this.ghost, this.snapRing, this.dots);
 
     // ---- DOM: tooltip + options bar
     const root = g.uiRoot || document.getElementById('ui') || document.body;
@@ -221,7 +210,6 @@ export class PisteTool {
 
     // phones (style.css): one line, a tap shows it whole; hidden once the first point is placed
     this.hintEl = el('div', { class: 'pc-hint', style: { fontSize: '12px', fontWeight: '700', color: 'var(--muted)', textAlign: 'center', maxWidth: '620px' }, onclick: () => this.hintEl.classList.toggle('pc-open') });
-    this.ruleEl = el('div', { class: 'pc-rule' });
     this.widthLabel = el('span', { style: { fontWeight: '800', fontSize: '13px', minWidth: '84px' } });
     this.widthSeg = seg(PRESETS.map((w) => ({ id: w, label: String(w) })), this.width, (w) => { this._setWidth(w); document.activeElement?.blur?.(); });
     this.widthSeg.classList.add('pc-width');
@@ -239,10 +227,8 @@ export class PisteTool {
         display: 'none', flexDirection: 'column', gap: '6px', alignItems: 'center', padding: '8px 12px',
         maxWidth: 'calc(100vw - 16px)',
       },
-    }, [this.hintEl, this.ruleEl, row]);
-    // floating status labels on the start / end of the preview (positioned every frame in update)
-    this.endTags = [0, 1].map(() => el('div', { class: 'pc-tag', style: { display: 'none' } }));
-    root.append(this.bar, this.tip, ...this.endTags);
+    }, [this.hintEl, row]);
+    root.append(this.bar, this.tip);
 
     const steps = new WheelSteps(50);
     this._onWheel = (e) => {
@@ -260,7 +246,6 @@ export class PisteTool {
     const edit = this.editId != null;
     this.widthLabel.textContent = `${t('piste.width')} : ${dispM(this.width)} m`;
     [...this.widthSeg.children].forEach((b, i) => { b.textContent = t(`piste.width.${PRESETS[i]}`); b.title = `${dispM(PRESETS[i])} m`; });
-    this.ruleEl.textContent = t('piste.rule', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
     this._syncUndo();
     this.btnFinish.textContent = edit ? t('piste.apply') : t('piste.finish');
     this.btnCancel.textContent = t('piste.cancel');
@@ -375,7 +360,6 @@ export class PisteTool {
     if (!this._active) return;
     this._undoAcc += dt;
     if (this._undoAcc >= 0.5) { this._undoAcc = 0; this._syncUndo(); }
-    this._placeEndTags();
     const c = this.game.camera.position;
     const sig = c.x + c.y * 3.1 + c.z * 7.3;
     if (this._dotsDirty || sig !== this._camSig) {
@@ -385,7 +369,6 @@ export class PisteTool {
     // keep the helper rings at a constant on-screen size
     if (this.ghost.visible) this._scaleAt(this.ghost, 0.012, 0.9, 5);
     if (this.snapRing.visible) this._scaleAt(this.snapRing, 0.006, 0.9, 3);
-    for (const r of this.endRings) if (r.visible) this._scaleAt(r, 0.006, 0.9, 3.5);
   }
 
   // ------------------------------------------------------------------ draw mode
@@ -560,19 +543,14 @@ export class PisteTool {
     const g = this.game, T = g.terrain;
     const cur = this._cursorPt;
     // ghost + snap highlight
-    if (cur) {
+    // cursor ring only when free: once snapped, the end badge (NetworkMarkers.setFocus) sits on the target
+    this.snapRing.visible = false;
+    if (cur && !cur.kind) {
       this.ghost.visible = true;
       this.ghost.position.set(cur.x, T.heightAt(cur.x, cur.z) + 0.6, cur.z);
-      if (cur.kind) {
-        this.snapRing.visible = true;
-        this.snapRing.position.set(cur.x, T.heightAt(cur.x, cur.z) + 0.6, cur.z);
-        this.snapRing.material.color.set(SNAP_COLORS[cur.kind] || '#6c8cff');
-      } else this.snapRing.visible = false;
-    } else { this.ghost.visible = false; this.snapRing.visible = false; }
-
-    // magnet: highlight the network marker under the snapped cursor
-    const mk = g.networkMarkers;
-    if (mk) mk.setHover(cur && cur.kind ? mk.markerKey(cur.kind, cur.ref) : null);
+    } else this.ghost.visible = false;
+    // free cursor: the nearest stations / piste ends / village get a faint pastille (where the magnet would pull)
+    g.networkMarkers?.setCursorHint?.(cur && !cur.kind ? cur.x : null, cur ? cur.z : null);
 
     const pts = this._candidate();
     let res = null;
@@ -598,57 +576,51 @@ export class PisteTool {
     if (!this._built) return;
     this._ends = [null, null];
     this._linkKey = '';
-    for (const r of this.endRings) r.visible = false;
-    for (const tag of this.endTags) tag.style.display = 'none';
+    this.game.networkMarkers?.setFocus?.(null);
   }
 
-  /** evaluates the connection rule at the start (top) and end (bottom) of the preview; cached on positions + graph */
+  /**
+   * Evaluates the connection rule at the start (top) and end (bottom) of the preview (cached on positions + graph)
+   * and hands both ends to NetworkMarkers, which draws what each one connects to. Before the first point, a
+   * snapped cursor shows what that first point would connect to.
+   */
   _updateEnds(res) {
-    const g = this.game;
-    if (!res || !(res.n >= 2)) { this._hideEnds(); g.networkMarkers?.setPreviewLinks?.(null); return; }
+    const g = this.game, mk = g.networkMarkers;
+    const cur = this._cursorPt;
+    if (!res || !(res.n >= 2)) {
+      this._ends = [null, null];
+      if (cur && cur.kind && this.points.length === 0 && this.editId == null) {
+        // first point on a station / piste / village: a lift bottom or a piste end is where a run usually arrives
+        const role = cur.kind === 'liftBottom' || cur.kind === 'pisteEnd' ? 'end' : 'start';
+        const key = `c,${role},${Math.round(cur.x * 2)},${Math.round(cur.z * 2)},${g.graph?.version ?? 0}`;
+        if (key !== this._linkKey) {
+          this._linkKey = key;
+          const y = g.terrain.heightAt(cur.x, cur.z);
+          this._curSt = { st: linkStatus(g, role, cur.x, cur.z, { y }), x: cur.x, z: cur.z, y, hot: true };
+        }
+        mk?.setFocus?.([this._curSt]);
+      } else { this._linkKey = ''; mk?.setFocus?.(null); }
+      return;
+    }
     const P = res.polyline, k = (res.n - 1) * 3;
     const sx = P[0], sz = P[2], ex = P[k], ez = P[k + 2];
     const key = `${Math.round(sx * 2)},${Math.round(sz * 2)},${Math.round(ex * 2)},${Math.round(ez * 2)},${g.graph?.version ?? 0},${g.state.lifts.length},${g.state.pistes.length}`;
     if (key !== this._linkKey) {
       this._linkKey = key;
       const ign = this.editId != null ? this.editId : undefined;
-      const s = linkStatus(g, 'start', sx, sz, { ignorePiste: ign, y: P[1] });
-      const e = linkStatus(g, 'end', ex, ez, { ignorePiste: ign, y: P[k + 1] });
-      s.x = sx; s.z = sz; s.y = P[1]; e.x = ex; e.z = ez; e.y = P[k + 1];
-      this._ends = [s, e];
-      g.networkMarkers?.setPreviewLinks?.([s.path, e.path].filter(Boolean));
+      this._ends = [
+        { st: linkStatus(g, 'start', sx, sz, { ignorePiste: ign, y: P[1] }), x: sx, z: sz, y: P[1] },
+        { st: linkStatus(g, 'end', ex, ez, { ignorePiste: ign, y: P[k + 1] }), x: ex, z: ez, y: P[k + 1] },
+      ];
     }
-    const T = g.terrain;
-    this._ends.forEach((st, i) => {
-      const ring = this.endRings[i], tag = this.endTags[i];
-      ring.visible = true;
-      ring.position.set(st.x, T.heightAt(st.x, st.z) + 0.7, st.z);
-      ring.material.color.set(LEVEL_COLORS[st.level]);
-      if (tag.textContent !== st.text) tag.textContent = st.text;
-      const cls = `pc-tag pc-${st.level}`;
-      if (tag.className !== cls) tag.className = cls;
-    });
-    this._placeEndTags();
-  }
-
-  /** screen-space position of the two status labels (above their point) */
-  _placeEndTags() {
-    if (!this._built) return;
-    const g = this.game, cam = g.camera, dom = g.renderer.domElement;
-    const W = dom.clientWidth, H = dom.clientHeight;
-    const v = this._v;
-    for (let i = 0; i < 2; i++) {
-      const st = this._ends[i], tag = this.endTags[i];
-      if (!st) { if (tag.style.display !== 'none') tag.style.display = 'none'; continue; }
-      v.set(st.x, g.terrain.heightAt(st.x, st.z) + 2, st.z).project(cam);
-      const show = v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
-      if (show) {
-        const px = Math.round((v.x * 0.5 + 0.5) * W), py = Math.round((-v.y * 0.5 + 0.5) * H);
-        tag.style.transform = `translate(${px}px, ${py}px) translate(-50%, calc(-100% - 16px))`;   // above: the cursor tooltip sits below-right
-      }
-      const disp = show ? '' : 'none';
-      if (tag.style.display !== disp) tag.style.display = disp;
-    }
+    // the end under the cursor: the last point while drawing (the first one if the run was drawn bottom-up),
+    // the held handle when editing
+    let hot = -1;
+    if (this.editId == null) { if (cur && this.points.length > 0) hot = res.reversed ? 0 : 1; }
+    else if (this.handle >= 0) hot = this.handle === 0 ? 0 : this.handle === this.points.length - 1 ? 1 : -1;
+    this._ends[0].hot = hot === 0;
+    this._ends[1].hot = hot === 1;
+    mk?.setFocus?.(this._ends);
   }
 
   _drawRibbon(res) {

@@ -600,16 +600,12 @@ export class LiftSystem {
     }
   }
 
-  /** toast explaining how the new lift is wired into the network */
+  /** short toast for a new lift */
   _builtToast(rec, a, b) {
+    // how it is wired is shown on the map (dangling-end pastilles on an unserved bottom / a top with no run)
     const g = this.game;
-    const served = pistesServedAt(g, b.x, b.z).length;
-    const fed = liftBottomLink(g, a.x, a.z, rec.id);
-    let text;
-    if (served > 0) text = t('lift.built.serves', { name: rec.name, serves: t(served === 1 ? 'lift.built.serves.one' : 'lift.built.serves.many', { n: served }) });
-    else text = t('lift.built.noPiste', { name: rec.name });
-    if (!fed) text += ` ${t('lift.built.noFeed')}`;
-    return { text, kind: served > 0 && fed ? 'good' : 'info' };
+    const ok = pistesServedAt(g, b.x, b.z).length > 0 && !!liftBottomLink(g, a.x, a.z, rec.id);
+    return { text: t('lift.built', { name: rec.name }), kind: ok ? 'good' : 'info' };
   }
 
   /** patch: { name?: string, open?: boolean } */

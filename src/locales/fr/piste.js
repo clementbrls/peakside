@@ -86,7 +86,6 @@ export default {
   'piste.snap.pisteEnd': 'Arrivée d’une piste',
   'piste.tip.reversed': '↕ Tracé retourné : on descend toujours du haut vers le bas',
   // règle de connexion (voir sim/graph.js findLink) : rôle start/end (piste), bottom/top (remontée)
-  'piste.rule': 'Les skieurs marchent jusqu’à {r} m (cercles ; {home} m autour du village) : partez de l’arrivée d’une remontée, finissez près d’une remontée, d’une piste ou du village.',
   'piste.net.village': 'le village',
   'piste.net.walk': '(à pied {m} m)',
   'piste.net.notLive.in': 'pas encore relié au village',
@@ -135,14 +134,6 @@ export default {
   'piste.net.short.home': 'départ depuis {village}',
   'piste.net.short.pisteStart': 'à côté du départ de la piste {name}',
   'piste.net.short.liftBottom': 'à côté du bas {of}',
-  'piste.net.needs.pisteStart': 'Cette piste a besoin d’une remontée qui arrive à son départ',
-  'piste.net.needs.pisteEnd': 'Cette piste doit finir près d’une remontée, d’une piste ou du village',
-  'piste.net.needs.liftTop': 'Cette remontée a besoin d’une piste qui part de sa gare du haut',
-  'piste.net.needs.liftBottom': 'Cette remontée a besoin d’une piste ou du village près de sa gare du bas',
-  'piste.net.flag.unreachable': 'Inaccessible',
-  'piste.net.flag.deadEnd': 'Sans issue',
-  'piste.net.flag.liftUnserved': 'Gare non desservie',
-  'piste.net.flag.liftNoPiste': 'Aucune piste',
   // comment réparer
   'piste.fix.start': 'Faites arriver une remontée à moins de {r} m de son départ (ou partez du village, {home} m).',
   'piste.fix.startChain': 'Ce qui arrive à son départ n’est pas encore relié au village : reliez d’abord cette remontée ou cette piste.',
@@ -151,12 +142,6 @@ export default {
   'piste.fix.liftBottom': 'Placez sa gare du bas à moins de {r} m de l’arrivée d’une piste, ou à moins de {home} m du village.',
   'piste.fix.liftTop': 'Tracez une piste qui part à moins de {r} m de sa gare du haut.',
   // toasts de construction
-  'piste.created.ok': 'Piste « {name} » ouverte aux skieurs ✓ — {start} · {end}',
-  'piste.created.noStart': 'Piste « {name} » créée, mais personne ne peut y accéder : {fix}',
-  'piste.created.deadEnd': 'Piste « {name} » créée, mais elle est sans issue : {fix}',
-  'piste.created.linked': 'Piste « {name} » créée — {link} ✓',
-  'piste.created.noLift': 'Piste « {name} » créée — ⚠ pas encore desservie : construisez une remontée qui arrive à son départ',
-  'piste.created.endWarn': '⚠ Son arrivée n’est reliée à rien.',
   'piste.toast.startShort': 'départ {link}',
   'piste.toast.endShort': 'arrivée {link}',
   // largeurs prédéfinies

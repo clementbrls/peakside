@@ -86,7 +86,6 @@ export default {
   'piste.snap.pisteEnd': 'End of a run',
   'piste.tip.reversed': '↕ Trace flipped: runs always go downhill',
   // connection rule (see sim/graph.js findLink): roles start/end (run), bottom/top (lift)
-  'piste.rule': 'Skiers walk up to {r} m (circles; {home} m around the village): start at a lift exit, end near a lift, a run or the village.',
   'piste.net.village': 'the village',
   'piste.net.walk': '({m} m on foot)',
   'piste.net.notLive.in': 'not connected to the village yet',
@@ -135,14 +134,6 @@ export default {
   'piste.net.short.home': 'starts from {village}',
   'piste.net.short.pisteStart': 'next to the start of run {name}',
   'piste.net.short.liftBottom': 'next to the bottom of {of}',
-  'piste.net.needs.pisteStart': 'This run needs a lift arriving at its start',
-  'piste.net.needs.pisteEnd': 'This run must end near a lift, a run or the village',
-  'piste.net.needs.liftTop': 'This lift needs a run starting at its top station',
-  'piste.net.needs.liftBottom': 'This lift needs a run or the village near its bottom station',
-  'piste.net.flag.unreachable': 'Unreachable',
-  'piste.net.flag.deadEnd': 'Dead end',
-  'piste.net.flag.liftUnserved': 'Not served',
-  'piste.net.flag.liftNoPiste': 'No run',
   // how to fix
   'piste.fix.start': 'Bring a lift exit within {r} m of its start (or start from the village, {home} m).',
   'piste.fix.startChain': 'What arrives at its start is not connected to the village yet: connect that lift or run first.',
@@ -151,12 +142,6 @@ export default {
   'piste.fix.liftBottom': 'Put its bottom station within {r} m of the end of a run, or within {home} m of the village.',
   'piste.fix.liftTop': 'Draw a run starting within {r} m of its top station.',
   // build toasts
-  'piste.created.ok': 'Run "{name}" is open to skiers ✓ — {start} · {end}',
-  'piste.created.noStart': 'Run "{name}" built, but nobody can reach it: {fix}',
-  'piste.created.deadEnd': 'Run "{name}" built, but it is a dead end: {fix}',
-  'piste.created.linked': 'Run "{name}" created — {link} ✓',
-  'piste.created.noLift': 'Run "{name}" created — ⚠ not served yet: build a lift that arrives at its start',
-  'piste.created.endWarn': '⚠ Its end is not connected to anything.',
   'piste.toast.startShort': 'start {link}',
   'piste.toast.endShort': 'end {link}',
   // width presets

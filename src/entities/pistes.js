@@ -1,7 +1,7 @@
 // Pistes: centerline spline, difficulty analysis, validation/cost, ribbon rendering, poles, start signs.
 // Contract: docs/ARCHITECTURE.md "Pistes". Per-frame hook is `tick(dt, simDt)`; `update(id, patch)` edits data.
 import * as THREE from 'three';
-import { PISTE, BUILDINGS, PATROL, PISTE_EXTRAS, WALK_LINK_RADIUS, HOME_WALK_RADIUS, waitMinutes } from '../config/balance.js';
+import { PISTE, BUILDINGS, PATROL, PISTE_EXTRAS, waitMinutes } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
@@ -591,16 +591,10 @@ export class PisteSystem {
     return p.id;
   }
 
-  /** toast explaining how the new piste is wired into the network (same rule as the graph: see networkMarkers) */
+  /** short toast for a new piste: how it is wired is shown on the map (badges on its ends, dangling-end pastilles) */
   _createdToast(p) {
     const c = pisteConnection(this.game, p.id);
-    const strip = (s) => (s || '').replace(/^⚠\s*/, '').replace(/\s*✓$/, '');
-    if (c.ok) {
-      return { text: t('piste.created.ok', { name: p.name, start: strip(c.start?.text), end: strip(c.end?.text) }), kind: 'good' };
-    }
-    const fix = t(c.fixKey || 'piste.fix.start', { r: dispM(WALK_LINK_RADIUS), home: dispM(HOME_WALK_RADIUS) });
-    if (!c.reachable) return { text: t('piste.created.noStart', { name: p.name, fix }), kind: 'info' };
-    return { text: t('piste.created.deadEnd', { name: p.name, fix }), kind: 'bad' };
+    return { text: t('piste.created', { name: p.name }), kind: c.ok ? 'good' : 'info' };
   }
 
   _cleanPoints(points) {

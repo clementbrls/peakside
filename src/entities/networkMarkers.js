@@ -1,21 +1,25 @@
-// Network markers: billboard sprites that show every connection point of the ski network while the piste / lift
-// tool is active (lift bottoms/tops, piste starts/ends, the village) with their WALK CIRCLES (WALK_LINK_RADIUS,
-// HOME_WALK_RADIUS around villages), a pulsing glow on points that still need a connection, dotted footprints for
-// every walk link of the graph (always on, subtle), dotted "would-be" walk links for the tool previews, and
-// always-on labelled warnings above pistes / lifts that are unreachable or dead ends.
+// Network markers: how the ski network is wired, shown with pictograms instead of sentences or range circles.
+//   - Tools (piste / lift / building): setFocus() draws, for each end of the piece being drawn or placed, a badge
+//     with the pictogram of what that end connects to (lift bottom / top, piste start / end / line, village) ringed
+//     in the level colour (green = connected, orange = connected to something not served yet), a hollow dashed
+//     ring when nothing feeds it, a red bar when it leads nowhere; the targets it is linked to light up with their
+//     own pastille (lift blue, village green, piste colour) and a dotted footpath when the link is a walk; the end
+//     under the cursor "clicks" (bounce + sound) when it snaps onto a new target. The graph walk links are drawn
+//     as faint footprints while a tool is active.
+//   - Select tool: the same badges and footpaths for the selected piste / lift.
+//   - Always: a small pastille on every dangling end (open ring = nothing brings skiers, red bar = dead end).
 // Also exports the "link" helpers (who is attached to a given point, as a readable status) used by the tools, the
 // info panel and the entity systems for tooltips and post-build toasts. The rule itself lives in sim/graph.js
 // (`findLink`), so what is shown is exactly what the skiers do.
 //
-// Instantiated by PisteSystem.init() as `game.networkMarkers`.
-//   markers.setHover(key|null)        highlight one marker (keys: 'home:<id>', 'lb:<id>', 'lt:<id>', 'ps:<id>', 'pe:<id>')
-//   markers.markerKey(kind, ref)      key for a snap result of PisteSystem.snapPoint()
-//   markers.hovered()                 -> the hovered marker record {key, kind, id, x, z, needs} or null
-//   markers.setPreviewLinks(list)     dotted would-be walk links [{ax, az, bx, bz, level:'ok'|'warn'|'bad'}] (or null)
-//   markers.refresh()                 rebuild marker/warning sprites from the game state
+// Instantiated by PisteSystem.init() as `game.networkMarkers` (not in headless runs).
+//   markers.setFocus([{st, x, z, y?, hot?}] | null)  ends of the tool preview (st = linkStatus() result)
+//   markers.setBuildingFocus(st | null)              building being placed (st = buildingLinkStatus() result)
+//   markers.setPreviewLinks(list)                    extra dotted links [{ax, az, bx, bz, level}] (or null)
+//   markers.refresh()                                rebuild the dangling-end pastilles / footprints
 import * as THREE from 'three';
 import { HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDINGS, QUEUE } from '../config/balance.js';
-import { t, onLangChange } from '../core/i18n.js';
+import { t } from '../core/i18n.js';
 import { fmtWait } from '../ui/kit.js';
 import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
 import { dispM } from '../world/altitude.js';
@@ -23,12 +27,9 @@ import { uiPx } from '../ui/uiScale.js';
 
 const COL_LIFT = '#4a86e8';
 const COL_HOME = '#4fae7b';
-const COL_HOVER = '#ffd23f';
-const COL_GLOW = '#ff9f1a';
 export const LEVEL_COLORS = { ok: '#3f9a68', warn: '#e08a1e', bad: '#d94c4a' };
 const PATH_SPACING = 3.2;     // m between footprint dots
 const PATH_DOT = 0.55;        // footprint dot radius (m)
-const PREVIEW_CAP = 320;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -54,27 +55,6 @@ export function homeAnchor(game, x, z) {
   let best = all[0], bd = Infinity;
   for (const h of all) { const d = Math.hypot(h.x - x, h.z - z); if (d < bd) { bd = d; best = h; } }
   return best;
-}
-
-function liftEnds(game) {
-  const out = [];
-  for (const l of game.state.lifts || []) {
-    const rt = game.lifts?.getRuntime?.(l.id);
-    if (!rt) continue;
-    out.push({ id: l.id, name: l.name, type: l.type, ax: rt.ax, az: rt.az, bx: rt.bx, bz: rt.bz });
-  }
-  return out;
-}
-
-function pisteEnds(game) {
-  const out = [];
-  for (const p of game.state.pistes || []) {
-    const rt = game.pistes?.getRuntime?.(p.id);
-    if (!rt || !(rt.n >= 2)) continue;
-    const P = rt.polyline, n = rt.n;
-    out.push({ id: p.id, name: p.name, difficulty: rt.difficulty | 0, sx: P[0], sz: P[2], ex: P[(n - 1) * 3], ez: P[(n - 1) * 3 + 2] });
-  }
-  return out;
 }
 
 /** UI role -> graph role */
@@ -186,7 +166,7 @@ export function linkStatus(game, role, x, z, opts = {}) {
   else if (!link && r.near && r.near.dist < (r.near.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS) * 2) {
     path = { ax: x, az: z, bx: r.near.x, bz: r.near.z, level: 'bad' };   // shows how far it is
   }
-  return { ...d, link, near: r.near, path };
+  return { ...d, link, near: r.near, path, candidates: r.candidates, role };
 }
 
 /**
@@ -272,6 +252,14 @@ export function shortLink(link) {
 }
 
 // ------------------------------------------------------------------ textures
+// Visual vocabulary (no text, no range rings):
+//   pastille  = disc in the colour of what it stands for (lift blue, village green, piste colour) + white pictogram
+//   end badge = the pastille of what the end connects to + an outer ring in the level colour + a small chip
+//               (tick = connected, "!" = connected to something that is not served / does not lead home yet)
+//   open end  = hollow dashed orange ring: nothing brings skiers here
+//   dead end  = red disc with a white bar: skiers arriving here would be stuck
+//   footpath  = dotted line on the ground in the target's colour: the connection relies on a short walk
+//               (red dots = the closest point, too far or too steep to walk to)
 function mkCanvas(w = 128, h = w) {
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -284,137 +272,182 @@ function toTexture(cv) {
   return tex;
 }
 
-function ringBase(ctx, r = 46, lw = 11) {
-  ctx.fillStyle = 'rgba(255,255,255,0.42)';
-  ctx.beginPath(); ctx.arc(64, 64, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw;
-  ctx.beginPath(); ctx.arc(64, 64, r, 0, Math.PI * 2); ctx.stroke();
+function disc(ctx, x, y, r, fill) {
+  ctx.fillStyle = fill;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 }
 
-function makeTextures() {
-  const T = {};
-  const white = (ctx) => { ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#ffffff'; };
-  const arrow = (up) => {
-    const [cv, ctx] = mkCanvas(); ringBase(ctx); white(ctx);
-    const s = up ? -1 : 1;
-    ctx.beginPath(); ctx.moveTo(64, 64 + s * 24); ctx.lineTo(44, 64 - s * 2); ctx.lineTo(84, 64 - s * 2); ctx.closePath(); ctx.fill();
-    ctx.fillRect(58, up ? 64 : 40, 12, 24);
-    return toTexture(cv);
-  };
-  T.liftBottom = arrow(true);
-  T.liftTop = arrow(false);
-  { // piste start: ring + play triangle pointing down
-    const [cv, ctx] = mkCanvas(); ringBase(ctx); white(ctx);
-    ctx.beginPath(); ctx.moveTo(64, 84); ctx.lineTo(46, 48); ctx.lineTo(82, 48); ctx.closePath(); ctx.fill();
-    T.pisteStart = toTexture(cv);
+/** white pictogram of a network point kind, drawn in a 128 px box centred on (64, 64) (fits a radius of ~32) */
+function drawGlyph(ctx, kind) {
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#ffffff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const tri = (a, b, c) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.closePath(); ctx.fill(); };
+  switch (kind) {
+    case 'liftBottom':   // boarding: arrow going up from the ground line
+      tri([64, 30], [41, 56], [87, 56]); ctx.fillRect(56, 54, 16, 26); ctx.fillRect(38, 84, 52, 10);
+      break;
+    case 'liftTop':      // arrival: arrow reaching the top line
+      ctx.fillRect(38, 32, 52, 10); tri([64, 48], [41, 74], [87, 74]); ctx.fillRect(56, 72, 16, 22);
+      break;
+    case 'pisteStart':   // start gate: bar + triangle pointing downhill
+      ctx.fillRect(38, 32, 52, 10); tri([42, 50], [86, 50], [64, 92]);
+      break;
+    case 'pisteEnd':     // finish flag
+      ctx.fillRect(46, 32, 9, 62); tri([55, 32], [90, 46], [55, 60]);
+      break;
+    case 'piste':        // junction: two runs merging into one
+      ctx.lineWidth = 12;
+      ctx.beginPath(); ctx.moveTo(40, 34); ctx.lineTo(64, 62); ctx.lineTo(88, 34); ctx.moveTo(64, 62); ctx.lineTo(64, 94); ctx.stroke();
+      break;
+    case 'home':         // village
+      ctx.beginPath(); ctx.moveTo(64, 30); ctx.lineTo(94, 58); ctx.lineTo(84, 58); ctx.lineTo(84, 92); ctx.lineTo(44, 92);
+      ctx.lineTo(44, 58); ctx.lineTo(34, 58); ctx.closePath(); ctx.fill();
+      break;
+    default: break;
   }
-  { // piste end: ring + flag
-    const [cv, ctx] = mkCanvas(); ringBase(ctx); white(ctx);
-    ctx.fillRect(52, 38, 7, 52);
-    ctx.beginPath(); ctx.moveTo(59, 38); ctx.lineTo(86, 49); ctx.lineTo(59, 60); ctx.closePath(); ctx.fill();
-    T.pisteEnd = toTexture(cv);
-  }
-  { // home: double ring + house
-    const [cv, ctx] = mkCanvas(); ringBase(ctx, 54, 9); white(ctx);
-    ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(64, 64, 41, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(64, 38); ctx.lineTo(90, 62); ctx.lineTo(80, 62); ctx.lineTo(80, 88); ctx.lineTo(48, 88); ctx.lineTo(48, 62); ctx.lineTo(38, 62); ctx.closePath(); ctx.fill();
-    T.home = toTexture(cv);
-  }
-  { // glow
-    const [cv, ctx] = mkCanvas();
-    const g = ctx.createRadialGradient(64, 64, 20, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(0.75, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
-    T.glow = toTexture(cv);
-  }
-  return T;
 }
 
-const WARN_W = 384, WARN_H = 96;
-/** labelled warning pill: icon disc + short text ("Inaccessible", "Sans issue"...) */
-function makeWarnTexture(kind, text) {
-  const [cv, ctx] = mkCanvas(WARN_W, WARN_H);
-  const col = kind === 'dead' ? LEVEL_COLORS.bad : LEVEL_COLORS.warn;
-  let font = 40;
-  ctx.font = `800 ${font}px Nunito, system-ui, sans-serif`;
-  while (ctx.measureText(text).width > WARN_W - 120 && font > 22) { font -= 2; ctx.font = `800 ${font}px Nunito, system-ui, sans-serif`; }
-  const tw = Math.min(WARN_W - 120, ctx.measureText(text).width);
-  const w = tw + 112, x0 = (WARN_W - w) / 2, h = 76, y0 = (WARN_H - h) / 2, r = h / 2;
-  ctx.beginPath();
-  ctx.moveTo(x0 + r, y0); ctx.lineTo(x0 + w - r, y0); ctx.arc(x0 + w - r, y0 + r, r, -Math.PI / 2, Math.PI / 2);
-  ctx.lineTo(x0 + r, y0 + h); ctx.arc(x0 + r, y0 + r, r, Math.PI / 2, Math.PI * 1.5); ctx.closePath();
-  ctx.fillStyle = col; ctx.fill();
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6; ctx.stroke();
-  // icon: "!" (unreachable) or a no-entry bar (dead end)
-  const cx = x0 + r + 2, cy = WARN_H / 2;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(cx, cy, 25, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = col;
-  if (kind === 'dead') ctx.fillRect(cx - 15, cy - 5, 30, 10);
-  else {
-    ctx.beginPath(); ctx.moveTo(cx - 5, cy - 17); ctx.lineTo(cx + 5, cy - 17); ctx.lineTo(cx + 3, cy + 5); ctx.lineTo(cx - 3, cy + 5); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx, cy + 13, 4.5, 0, Math.PI * 2); ctx.fill();
+const BADGE = 160;   // badge canvas size (px)
+
+/** end badge: what the end connects to (pastille) + level ring + chip */
+function makeBadgeTexture(kind, color, level) {
+  const [cv, ctx] = mkCanvas(BADGE);
+  const c = BADGE / 2, lc = LEVEL_COLORS[level] || LEVEL_COLORS.ok;
+  disc(ctx, c, c, 76, '#ffffff');
+  disc(ctx, c, c, 71, lc);
+  disc(ctx, c, c, 57, color);
+  ctx.save(); ctx.translate(c, c); ctx.scale(1.25, 1.25); ctx.translate(-64, -64); drawGlyph(ctx, kind); ctx.restore();
+  // chip (bottom-right): tick or "!"
+  const x = 128, y = 126;
+  disc(ctx, x, y, 28, '#ffffff');
+  disc(ctx, x, y, 23, lc);
+  ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#ffffff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (level === 'ok') {
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(x - 11, y + 1); ctx.lineTo(x - 3, y + 9); ctx.lineTo(x + 11, y - 8); ctx.stroke();
+  } else {
+    ctx.fillRect(x - 4, y - 14, 8, 17);
+    disc(ctx, x, y + 10, 4.5, '#ffffff');
   }
-  ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  ctx.fillText(text, cx + 36, cy + 2, WARN_W - 120);
   return toTexture(cv);
 }
 
-/** draped ring ribbons (walk circles) in one geometry */
-function ringGeometry(circles, heightAt) {
-  let nv = 0, ni = 0;
-  const segsOf = (c) => (c.r > 60 ? 96 : 48);
-  for (const c of circles) { const s = segsOf(c); nv += (s + 1) * 2; ni += s * 6; }
-  const pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
-  const cc = new THREE.Color();
-  let v = 0, k = 0;
-  for (const c of circles) {
-    const s = segsOf(c), hw = c.w / 2;
-    cc.set(c.color);
-    const base = v;
-    for (let i = 0; i <= s; i++) {
-      const a = (i / s) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      for (const rr of [c.r - hw, c.r + hw]) {
-        const x = c.x + ca * rr, z = c.z + sa * rr;
-        pos[v * 3] = x; pos[v * 3 + 1] = heightAt(x, z) + 0.7; pos[v * 3 + 2] = z;
-        col[v * 3] = cc.r; col[v * 3 + 1] = cc.g; col[v * 3 + 2] = cc.b;
-        v++;
-      }
+/** open end: hollow dashed ring (nothing feeds this point) */
+function makeOpenTexture() {
+  const [cv, ctx] = mkCanvas(BADGE);
+  const c = BADGE / 2;
+  disc(ctx, c, c, 62, 'rgba(255,255,255,0.6)');
+  ctx.lineWidth = 11; ctx.strokeStyle = LEVEL_COLORS.warn; ctx.setLineDash([19, 13]);
+  ctx.beginPath(); ctx.arc(c, c, 55, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  disc(ctx, c, c, 13, LEVEL_COLORS.warn);
+  return toTexture(cv);
+}
+
+/** dead end: red disc + white bar (no way on from here) */
+function makeDeadTexture() {
+  const [cv, ctx] = mkCanvas(BADGE);
+  const c = BADGE / 2;
+  disc(ctx, c, c, 66, '#ffffff');
+  disc(ctx, c, c, 60, LEVEL_COLORS.bad);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(c - 32, c - 9, 64, 18, 9) : ctx.rect(c - 32, c - 9, 64, 18); ctx.fill();
+  return toTexture(cv);
+}
+
+/** pastille of a target point: coloured disc + white pictogram */
+function makePastilleTexture(kind, color) {
+  const [cv, ctx] = mkCanvas(128);
+  disc(ctx, 64, 64, 54, '#ffffff');
+  disc(ctx, 64, 64, 47, color);
+  drawGlyph(ctx, kind);
+  return toTexture(cv);
+}
+
+// ------------------------------------------------------------------ focus model (pure: no rendering)
+/** kinds worth showing as "this end connects to ..." for each end role (same order of preference as findLink) */
+const USEFUL = {
+  start: ['liftTop', 'pisteEnd', 'piste', 'home'],
+  end: ['liftBottom', 'piste', 'pisteStart', 'home'],
+  bottom: ['pisteEnd', 'piste', 'home'],
+  top: ['pisteStart', 'piste', 'home'],
+};
+const MAX_TARGETS = 4;          // per end
+const PISTE_KINDS = new Set(['pisteStart', 'pisteEnd', 'piste']);
+
+/**
+ * Builds what to draw for one end of a piece from its linkStatus() result: the badge, the targets it is connected
+ * to (all the network points the graph links it with, useful kinds only, primary first) and, when there is none,
+ * the closest point that is out of reach.
+ * @returns {{x,z,y,hot,key,level,badge:{kind,color,level}|{kind:'open'|'dead'}, targets:Array, miss:object|null}}
+ */
+export function focusItem(game, st, x, z, y, hot = false) {
+  const colorOf = (c) => (c.kind === 'home' ? COL_HOME : PISTE_KINDS.has(c.kind)
+    ? (game.pistes?.difficultyColor?.(c.difficulty) || '#6c8cff') : COL_LIFT);
+  const item = { x, z, y, hot, key: 'none', level: st.level, badge: null, targets: [], miss: null };
+  const link = st.link;
+  if (link) {
+    item.key = `${link.kind}:${link.id}`;
+    item.badge = { kind: link.kind, color: colorOf(link), level: st.level };
+    const useful = USEFUL[st.role] || [];
+    const seen = new Set();
+    for (const c of [link, ...(st.candidates || [])]) {
+      if (c !== link && !useful.includes(c.kind)) continue;
+      const k = PISTE_KINDS.has(c.kind) ? `p${c.id}` : `${c.kind}${c.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      item.targets.push({
+        kind: c.kind, id: c.id, x: c.x, z: c.z, color: colorOf(c), primary: c === link,
+        walk: !!c.walk && c.dist > LINK_RULE.merge,
+      });
+      if (item.targets.length >= MAX_TARGETS) break;
     }
-    for (let i = 0; i < s; i++) {
-      const a = base + i * 2;
-      idx[k++] = a; idx[k++] = a + 1; idx[k++] = a + 3; idx[k++] = a; idx[k++] = a + 3; idx[k++] = a + 2;
+  } else {
+    item.badge = { kind: OUT_ROLES.has(st.role) ? 'dead' : 'open' };
+    const n = st.near;
+    if (n && n.dist < (n.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS) * 2) {
+      item.miss = { kind: n.kind, x: n.x, z: n.z, color: colorOf(n) };
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  return geo;
+  return item;
 }
 
 // ------------------------------------------------------------------ system
+const SZ_BADGE = 1.05, SZ_TARGET = 0.8, SZ_SECOND = 0.62, SZ_MISS = 0.62, SZ_DANGLE = 0.62;
+const SAT_ANGLES = [2.36, 1.75, 2.97, 1.15, 3.58];   // rim chips: upper-left first (the tick chip is bottom-right)
+const POP_TIME = 0.32;          // s, "click" bounce when an end snaps onto a new target
+const LINE_CAP = 480;           // footpath preview dots
+const HINT_R = 70;              // m: network points this close to a free cursor show a faint pastille (magnet hint)
+const HINT_MAX = 3;
+
 export class NetworkMarkers {
   constructor(game) {
     this.game = game;
     this.group = new THREE.Group();
     this.group.name = 'network-markers';
-    this.mode = 'off';              // 'off' | 'piste' | 'lift'
-    this.markers = new Map();       // key -> record
-    this.warnings = new Map();      // 'piste:id' | 'pisteEnd:id' | 'lift:id' | 'liftTop:id' -> { sprite, x, z, phase, kind }
-    this._hoverKey = null;
+    this.mode = 'off';              // 'off' | 'piste' | 'lift' | 'build'
+    this.warnings = new Map();      // 'piste:id' | 'pisteEnd:id' | 'lift:id' | 'liftTop:id' | 'building:id' -> {sprite,x,z,phase,kind}
     this._time = 0;
-    this._dirty = true;
     this._warnDirty = true;
     this._pathsDirty = true;
     this._offs = [];
     this._tex = null;
-    this._warnTex = null;
+    this._texCache = new Map();     // badge / pastille textures by kind + colour + level
     this._built = false;
-    this.zones = null;              // walk circles (tool modes)
-    this.paths = null;              // footprint dots of the graph walk links (always on)
+    this.paths = null;              // footprint dots of the graph walk links (tool modes only)
     this._pathCap = 0;
-    this.preview = null;            // would-be walk links of the tool preview
+    this.lines = null;              // footpaths of the focused ends (tool previews, selection)
+    this._toolFocus = null;         // [focus items] from the active tool
+    this._selFocus = null;          // [focus items] of the selected piste / lift
+    this._sel = null;               // {kind, id}
+    this._selKey = '';
+    this._extraLines = null;        // setPreviewLinks() (legacy)
+    this._hint = null;              // free tool cursor {x, z}: faint pastilles on the nearest network points
+    this._pool = [];                // sprites of the focus (badges, targets)
+    this._used = 0;
+    this._pops = [];                // per tool end: {key, t}
+    this._snapT = -1;               // time of the last snap sound (throttle)
+    this._linesSig = '';
+    this._touch = typeof matchMedia === 'function' && !!matchMedia('(pointer: coarse)').matches;
     this._m4 = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
@@ -425,36 +458,31 @@ export class NetworkMarkers {
   init() {
     if (this._built) return;
     this._built = true;
-    this._tex = makeTextures();
-    this._makeWarnTextures();
+    this._tex = { open: makeOpenTexture(), dead: makeDeadTexture() };
     this.queues = new QueueLabels(this.game);
     this.queues.init();
     this.game.scene.add(this.group);
     this._dotGeo = new THREE.CircleGeometry(1, 8);
     this._dotGeo.rotateX(-Math.PI / 2);
     this._pathMat = new THREE.MeshBasicMaterial({
-      color: '#6f7fa6', transparent: true, opacity: 0.5, depthWrite: false,
+      color: '#6f7fa6', transparent: true, opacity: 0.75, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
     });
-    this._zoneMat = new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-    });
-    this.preview = new THREE.InstancedMesh(this._dotGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }), PREVIEW_CAP);
-    this.preview.count = 0; this.preview.frustumCulled = false; this.preview.renderOrder = 1003;
-    this.preview.setColorAt(0, this._c.set('#ffffff'));
-    this.group.add(this.preview);
+    this.lines = new THREE.InstancedMesh(this._dotGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }), LINE_CAP);
+    this.lines.count = 0; this.lines.frustumCulled = false; this.lines.renderOrder = 999;
+    this.lines.setColorAt(0, this._c.set('#ffffff'));
+    this.group.add(this.lines);
     const ev = this.game.events;
-    const dirty = () => { this._dirty = true; };
+    const net = () => { this._warnDirty = true; this._pathsDirty = true; this._selKey = ''; };
     this._offs.push(
       ev.on('tool:changed', (e) => this._setMode(e && e.id)),
-      ev.on('pistes:changed', () => { dirty(); this._pruneWarnings(); }),
-      ev.on('lifts:changed', () => { dirty(); this._pruneWarnings(); }),
-      ev.on('buildings:changed', dirty),
-      ev.on('terrain:changed', () => { dirty(); this._warnDirty = true; this._pathsDirty = true; }),
-      ev.on('network:rebuilt', () => { this._dirty = true; this._warnDirty = true; this._pathsDirty = true; }),
-      ev.on('game:loaded', () => { this._dirty = true; this._warnDirty = true; this._pathsDirty = true; }),
-      onLangChange(() => { this._makeWarnTextures(); this._warnDirty = true; }),
+      ev.on('pistes:changed', () => { this._pruneWarnings(); this._selKey = ''; }),
+      ev.on('lifts:changed', () => { this._pruneWarnings(); this._selKey = ''; }),
+      ev.on('buildings:changed', () => { this._selKey = ''; }),
+      ev.on('terrain:changed', net),
+      ev.on('network:rebuilt', net),
+      ev.on('game:loaded', net),
+      ev.on('select', (s) => { this._sel = s && (s.kind === 'piste' || s.kind === 'lift') ? { kind: s.kind, id: s.id } : null; this._selKey = ''; }),
     );
     this._setMode(this.game.tools?.active);
   }
@@ -467,44 +495,36 @@ export class NetworkMarkers {
     for (const off of this._offs) off();
     this._offs.length = 0;
     this.queues?.dispose(); this.queues = null;
-    this._clearMarkers();
+    for (const s of this._pool) this._killSprite(s);
+    this._pool.length = 0;
     for (const w of this.warnings.values()) this._killSprite(w.sprite);
     this.warnings.clear();
-    this._setZones(null);
     if (this.paths) { this.paths.removeFromParent(); this.paths.dispose(); this.paths = null; }
-    if (this.preview) { this.preview.removeFromParent(); this.preview.material.dispose(); this.preview.dispose(); this.preview = null; }
-    this._dotGeo?.dispose(); this._pathMat?.dispose(); this._zoneMat?.dispose();
+    if (this.lines) { this.lines.removeFromParent(); this.lines.material.dispose(); this.lines.dispose(); this.lines = null; }
+    this._dotGeo?.dispose(); this._pathMat?.dispose();
     this.group.removeFromParent();
     for (const tx of Object.values(this._tex || {})) tx.dispose();
-    for (const tx of Object.values(this._warnTex || {})) tx.dispose();
-    this._tex = null; this._warnTex = null;
+    for (const tx of this._texCache.values()) tx.dispose();
+    this._texCache.clear();
+    this._tex = null;
     this._built = false;
   }
 
   /** force a rebuild at the next tick (also called after loading a game) */
-  refresh() { this._dirty = true; this._warnDirty = true; this._pathsDirty = true; }
+  refresh() { this._warnDirty = true; this._pathsDirty = true; this._selKey = ''; }
 
   _setMode(id) {
     this.mode = id === 'piste' || id === 'lift' ? id : id === 'building' || id === 'lodging' ? 'build' : 'off';
-    this._hoverKey = null;
-    this._dirty = true;
-    if (this.mode === 'off') this.setPreviewLinks(null);
-    if (this._pathMat) this._pathMat.opacity = this.mode === 'off' ? 0.5 : 0.85;
+    this._toolFocus = null;
+    this._extraLines = null;
+    this._hint = null;
+    this._pops.length = 0;
+    this.queues?.setHidden(this.mode !== 'off');   // tools: only what the piece connects to
+    this._linesSig = '';
+    this._selKey = '';
   }
 
-  _makeWarnTextures() {
-    for (const tx of Object.values(this._warnTex || {})) tx.dispose();
-    this._warnTex = {
-      piste: makeWarnTexture('warn', t('piste.net.flag.unreachable')),
-      pisteEnd: makeWarnTexture('dead', t('piste.net.flag.deadEnd')),
-      lift: makeWarnTexture('warn', t('piste.net.flag.liftUnserved')),
-      liftTop: makeWarnTexture('dead', t('piste.net.flag.liftNoPiste')),
-      building: makeWarnTexture('warn', t('building.net.flag.unlinked')),
-    };
-    for (const w of this.warnings.values()) w.sprite.material.map = this._warnTex[w.kind];
-  }
-
-  // ------------------------------------------------------------------ hover API
+  // ------------------------------------------------------------------ legacy hover API (the focus replaces it)
   markerKey(kind, ref) {
     if (kind === 'home') return `home:${ref}`;
     if (kind === 'liftBottom') return `lb:${ref}`;
@@ -514,47 +534,139 @@ export class NetworkMarkers {
     return null;
   }
 
-  setHover(key) { this._hoverKey = key || null; }
+  setHover() {}
+  hovered() { return null; }
 
-  /** @returns {{key,kind,id,x,z,needs}|null} */
-  hovered() { return this._hoverKey ? (this.markers.get(this._hoverKey) || null) : null; }
-
-  // ------------------------------------------------------------------ preview walk links (tools)
+  // ------------------------------------------------------------------ focus API (tools)
   /**
-   * Dotted would-be walk links drawn on top of everything (tool previews). Cheap: one InstancedMesh, call it on
-   * every pointer move. @param {Array<{ax:number,az:number,bx:number,bz:number,level?:'ok'|'warn'|'bad'}>|null} list
+   * What the piece being drawn / placed connects to, end by end. Call it whenever the preview moves (cheap: the
+   * expensive part, linkStatus(), is done by the tool and cached there).
+   * @param {Array<{st:object, x:number, z:number, y?:number, hot?:boolean}>|null} ends st = linkStatus() result;
+   *   hot = the end under the cursor (it "clicks" with a sound when it snaps onto a new target)
    */
-  setPreviewLinks(list) {
-    const m = this.preview;
-    if (!m) return;
-    if (!list || !list.length) { if (m.count) { m.count = 0; m.instanceMatrix.needsUpdate = true; } return; }
-    const T = this.game.terrain, cam = this.game.camera.position;
-    let c = 0;
-    for (const l of list) {
-      if (!l) continue;
-      const len = Math.hypot(l.bx - l.ax, l.bz - l.az);
-      if (len < 2) continue;
-      const mx = (l.ax + l.bx) / 2, mz = (l.az + l.bz) / 2;
-      const d = Math.hypot(cam.x - mx, cam.y - T.heightAt(mx, mz), cam.z - mz);
-      const r = clamp(d * 0.0035, 0.6, 3.2);
-      const n = Math.min(60, Math.max(2, Math.floor(len / (r * 3.2))));
-      this._c.set(LEVEL_COLORS[l.level] || LEVEL_COLORS.ok);
-      for (let i = 0; i <= n && c < PREVIEW_CAP; i++) {
-        const f = i / n, x = l.ax + (l.bx - l.ax) * f, z = l.az + (l.bz - l.az) * f;
-        this._v.set(x, T.heightAt(x, z) + 0.9, z);
-        this._s.set(r, 1, r);
-        this._m4.compose(this._v, this._q.identity(), this._s);
-        m.setMatrixAt(c, this._m4);
-        m.setColorAt(c, this._c);
-        c++;
+  setFocus(ends) {
+    if (!ends || !ends.length) { this._toolFocus = null; this._pops.length = 0; return; }
+    const g = this.game;
+    this._toolFocus = ends.map((e, i) => {
+      const it = focusItem(g, e.st, e.x, e.z, e.y, !!e.hot);
+      const p = this._pops[i] || (this._pops[i] = { key: it.key, t: POP_TIME });
+      if (p.key !== it.key) {
+        p.key = it.key;
+        if (it.key !== 'none') {
+          p.t = 0;
+          if (it.hot && this._time - this._snapT > 0.15) { this._snapT = this._time; g.events?.emit?.('sfx', { name: 'snap' }); }
+        }
       }
-    }
-    m.count = c;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      it.pop = p;
+      return it;
+    });
+    this._pops.length = ends.length;
   }
 
-  // ------------------------------------------------------------------ footpaths (graph walk links, always on)
+  /**
+   * A building being placed at (bx, bz): badge of what brings skiers to it (village, lift, piste) + footpath; a
+   * hollow ring when nothing does. @param {object|null} st buildingLinkStatus() result
+   */
+  setBuildingFocus(st, bx, bz) {
+    if (!st) { this._toolFocus = null; return; }
+    const link = st.link, g = this.game;
+    const col = (c) => (c.kind === 'home' ? COL_HOME : PISTE_KINDS.has(c.kind) ? g.pistes?.difficultyColor?.(c.difficulty) || '#6c8cff' : COL_LIFT);
+    const it = { x: bx ?? 0, z: bz ?? 0, hot: true, key: 'none', level: st.level, badge: { kind: 'open' }, targets: [], miss: null };
+    if (link) {
+      // the badge sits on the footprint edge facing what brings skiers in (the village: on the building itself)
+      if (link.kind !== 'home' && Number.isFinite(link.fx)) { it.x = link.fx; it.z = link.fz; }
+      it.key = `${link.kind}:${link.id}`;
+      it.badge = { kind: link.kind, color: col(link), level: st.level };
+      if (link.kind !== 'home') it.targets.push({ kind: link.kind, id: link.id, x: link.x, z: link.z, color: col(link), primary: true, walk: link.dist > 2 });
+    } else if (st.path && st.near) {
+      it.miss = { kind: st.near.kind, x: st.near.x, z: st.near.z, color: col(st.near) };
+      it.x = st.path.ax; it.z = st.path.az;
+    }
+    const p = this._pops[0] || (this._pops[0] = { key: it.key, t: POP_TIME });
+    if (p.key !== it.key) { p.key = it.key; if (it.key !== 'none') { p.t = 0; if (this._time - this._snapT > 0.15) { this._snapT = this._time; g.events?.emit?.('sfx', { name: 'snap' }); } } }
+    it.pop = p;
+    this._toolFocus = [it];
+  }
+
+  /** free tool cursor at (x, z) (null = none): the few network points nearby get a faint pastille */
+  setCursorHint(x, z) { this._hint = x == null ? null : { x, z }; }
+
+  /** network points within HINT_R of the hint cursor, nearest first (lift stations, piste starts / ends, villages) */
+  _hintPoints() {
+    const h = this._hint, g = this.game;
+    if (!h || this.mode === 'off') return null;
+    const out = [];
+    const add = (kind, x, z, color) => { const d = Math.hypot(x - h.x, z - h.z); if (d < HINT_R) out.push({ kind, x, z, color, d }); };
+    for (const l of g.state.lifts || []) {
+      const rt = g.lifts?.getRuntime?.(l.id);
+      if (rt) { add('liftBottom', rt.ax, rt.az, COL_LIFT); add('liftTop', rt.bx, rt.bz, COL_LIFT); }
+    }
+    for (const p of g.state.pistes || []) {
+      const rt = g.pistes?.getRuntime?.(p.id);
+      if (!rt || !(rt.n >= 2)) continue;
+      const P = rt.polyline, k = (rt.n - 1) * 3, col = g.pistes.difficultyColor(rt.difficulty);
+      add('pisteStart', P[0], P[2], col); add('pisteEnd', P[k], P[k + 2], col);
+    }
+    for (const a of homeAnchors(g)) add('home', a.x, a.z, COL_HOME);
+    out.sort((a, b) => a.d - b.d);
+    return out.slice(0, HINT_MAX);
+  }
+
+  /** legacy: dotted would-be walk links [{ax, az, bx, bz, level}] (or null) */
+  setPreviewLinks(list) { this._extraLines = list && list.length ? list : null; this._linesSig = ''; }
+
+  // ------------------------------------------------------------------ selection focus (select tool)
+  _refreshSelection() {
+    const g = this.game, s = this._sel;
+    const key = s ? `${s.kind}:${s.id}:${g.graph?.version ?? 0}:${g.state.pistes.length}:${g.state.lifts.length}` : '';
+    if (key === this._selKey) return;
+    this._selKey = key;
+    this._selFocus = null;
+    if (!s) return;
+    if (s.kind === 'piste') {
+      const rt = g.pistes?.getRuntime?.(s.id);
+      if (!rt || !(rt.n >= 2)) return;
+      const P = rt.polyline, k = (rt.n - 1) * 3;
+      this._selFocus = [
+        focusItem(g, linkStatus(g, 'start', P[0], P[2], { ignorePiste: s.id, y: P[1] }), P[0], P[2], P[1]),
+        focusItem(g, linkStatus(g, 'end', P[k], P[k + 2], { ignorePiste: s.id, y: P[k + 1] }), P[k], P[k + 2], P[k + 1]),
+      ];
+    } else {
+      const rt = g.lifts?.getRuntime?.(s.id);
+      if (!rt) return;
+      this._selFocus = [
+        focusItem(g, linkStatus(g, 'bottom', rt.ax, rt.az, { ignoreLift: s.id, y: rt.ay }), rt.ax, rt.az, rt.ay),
+        focusItem(g, linkStatus(g, 'top', rt.bx, rt.bz, { ignoreLift: s.id, y: rt.by }), rt.bx, rt.bz, rt.by),
+      ];
+    }
+    for (const it of this._selFocus) it.pop = { key: it.key, t: POP_TIME };
+  }
+
+  _focus() {
+    if (this.mode !== 'off') return this._toolFocus;
+    const tool = this.game.tools?.active;
+    if (tool && tool !== 'select') return null;
+    this._refreshSelection();
+    return this._selFocus;
+  }
+
+  // ------------------------------------------------------------------ textures (lazy, cached)
+  _texFor(b) {
+    if (b.kind === 'open' || b.kind === 'dead') return this._tex[b.kind];
+    const key = `b|${b.kind}|${b.color}|${b.level}`;
+    let tx = this._texCache.get(key);
+    if (!tx) { tx = makeBadgeTexture(b.kind, b.color, b.level); this._texCache.set(key, tx); }
+    return tx;
+  }
+
+  _pastille(kind, color) {
+    const key = `p|${kind}|${color}`;
+    let tx = this._texCache.get(key);
+    if (!tx) { tx = makePastilleTexture(kind, color); this._texCache.set(key, tx); }
+    return tx;
+  }
+
+  // ------------------------------------------------------------------ footpaths (graph walk links, tool modes)
   _rebuildPaths() {
     this._pathsDirty = false;
     const g = this.game, gr = g.graph, T = g.terrain;
@@ -586,24 +698,46 @@ export class NetworkMarkers {
     this.paths.instanceMatrix.needsUpdate = true;
   }
 
-  // ------------------------------------------------------------------ walk circles (tool modes)
-  _setZones(geo) {
-    if (this.zones) { this.zones.removeFromParent(); this.zones.geometry.dispose(); this.zones = null; }
-    if (!geo) return;
-    this.zones = new THREE.Mesh(geo, this._zoneMat);
-    this.zones.frustumCulled = false; this.zones.renderOrder = 997;
-    this.group.add(this.zones);
-  }
-
-  _rebuildZones(list) {
-    if (this.mode === 'off' || !list.length) { this._setZones(null); return; }
-    const T = this.game.terrain;
-    const circles = list.map((d) => ({
-      x: d.x, z: d.z, color: d.color,
-      r: d.kind === 'home' ? HOME_WALK_RADIUS : WALK_LINK_RADIUS,
-      w: d.kind === 'home' ? 2.4 : 1.4,
-    }));
-    this._setZones(ringGeometry(circles, (x, z) => T.heightAt(x, z)));
+  // ------------------------------------------------------------------ focus footpaths (dotted, on top)
+  _drawLines(focus) {
+    const m = this.lines;
+    if (!m) return;
+    const T = this.game.terrain, cam = this.game.camera.position;
+    const segs = [];
+    for (const it of focus || []) {
+      for (const tg of it.targets) if (tg.walk) segs.push([it.x, it.z, tg.x, tg.z, tg.color, tg.primary ? 1 : 0.7]);
+      if (it.miss) segs.push([it.x, it.z, it.miss.x, it.miss.z, LEVEL_COLORS.bad, 0.8]);
+    }
+    for (const l of this._extraLines || []) if (l) segs.push([l.ax, l.az, l.bx, l.bz, LEVEL_COLORS[l.level] || LEVEL_COLORS.ok, 1]);
+    // dot size follows the camera distance: rebuild only when the segments or the zoom change noticeably
+    let sig = '';
+    for (const s of segs) sig += `${s[0] | 0},${s[1] | 0},${s[2] | 0},${s[3] | 0},${s[4]};`;
+    const zoom = segs.length ? Math.round(Math.log(Math.hypot(cam.x - segs[0][0], cam.y - T.heightAt(segs[0][0], segs[0][1]), cam.z - segs[0][1]) + 1) * 8) : 0;
+    sig += zoom;
+    if (sig === this._linesSig) return;
+    this._linesSig = sig;
+    let c = 0;
+    for (const [ax, az, bx, bz, col, k] of segs) {
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 2) continue;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      const d = Math.hypot(cam.x - mx, cam.y - T.heightAt(mx, mz), cam.z - mz);
+      const r = clamp(d * 0.005, 0.8, 4.5) * k * (this._touch ? 1.2 : 1);
+      const n = Math.min(60, Math.max(2, Math.floor(len / (r * 3.4))));
+      this._c.set(col);
+      for (let i = 1; i < n && c < LINE_CAP; i++) {   // ends left free: the badge / pastille sit there
+        const f = i / n, x = ax + (bx - ax) * f, z = az + (bz - az) * f;
+        this._v.set(x, T.heightAt(x, z) + 0.9, z);
+        this._s.set(r, 1, r);
+        this._m4.compose(this._v, this._q.identity(), this._s);
+        m.setMatrixAt(c, this._m4);
+        m.setColorAt(c, this._c);
+        c++;
+      }
+    }
+    m.count = c;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ sprites
@@ -622,66 +756,80 @@ export class NetworkMarkers {
     s.material.dispose();
   }
 
-  _clearMarkers() {
-    for (const m of this.markers.values()) { this._killSprite(m.sprite); this._killSprite(m.glow); }
-    this.markers.clear();
+  /** next sprite of the focus pool, set up for this frame */
+  _sprite(tex, x, y, z, size, opacity, order) {
+    let s = this._pool[this._used];
+    if (!s) { s = this._mkSprite(tex, '#ffffff', order); this._pool.push(s); }
+    this._used++;
+    s.visible = true;
+    if (s.material.map !== tex) { s.material.map = tex; s.material.needsUpdate = true; }
+    s.material.opacity = opacity;
+    s.renderOrder = order;
+    s.scale.set(size, size, 1);
+    s.position.set(x, y + 1.2 + size * 0.5, z);
+    return s;
   }
 
-  // ------------------------------------------------------------------ rebuild
-  _collect() {
-    const g = this.game, T = g.terrain;
-    const list = [];
-    const add = (key, kind, id, x, z, color, base, needs) => list.push({ key, kind, id, x, z, y: T.heightAt(x, z), color, base, needs });
-    const lifts = liftEnds(g), pistes = pisteEnds(g);
-    const lift = this.mode === 'lift';
-    for (const home of homeAnchors(g)) add(`home:${home.id}`, 'home', home.id, home.x, home.z, COL_HOME, 1.9, null);
-    for (const l of lifts) {
-      let needsB = null, needsT = null;
-      if (this.mode === 'piste') {
-        if (!liftBottomLink(g, l.ax, l.az, l.id)) needsB = 'piste.net.needs.liftBottom';
-        if (!liftTopLink(g, l.bx, l.bz, l.id)) needsT = 'piste.net.needs.liftTop';
-      }
-      add(`lb:${l.id}`, 'liftBottom', l.id, l.ax, l.az, COL_LIFT, 1, needsB);
-      add(`lt:${l.id}`, 'liftTop', l.id, l.bx, l.bz, COL_LIFT, 1, needsT);
-    }
-    for (const p of pistes) {
-      const col = g.pistes.difficultyColor(p.difficulty);
-      let needsS = null, needsE = null;
-      if (lift) {
-        if (!pisteStartLink(g, p.sx, p.sz, p.id)) needsS = 'piste.net.needs.pisteStart';
-        if (!pisteEndLink(g, p.ex, p.ez, p.id)) needsE = 'piste.net.needs.pisteEnd';
-      }
-      add(`ps:${p.id}`, 'pisteStart', p.id, p.sx, p.sz, col, 1, needsS);
-      add(`pe:${p.id}`, 'pisteEnd', p.id, p.ex, p.ez, col, 1, needsE);
-    }
-    return list;
+  /** small chip on the rim of a badge of size `bs` centred like _sprite(x, y, z), at angle `a` (screen plane) */
+  _satellite(tex, x, y, z, bs, a) {
+    const e = this.game.camera.matrixWorld.elements;   // columns: camera right (0..2), up (4..6)
+    const r = bs * 0.5, cs = Math.cos(a) * r, sn = Math.sin(a) * r;
+    const s = this._sprite(tex, x, y, z, bs * 0.42, 1, 1003);
+    s.position.x += e[0] * cs + e[4] * sn;
+    s.position.y += e[1] * cs + e[5] * sn - (bs * 0.42 - bs) * 0.5;   // same centre height as the badge
+    s.position.z += e[2] * cs + e[6] * sn;
   }
 
-  _rebuild() {
-    this._dirty = false;
-    if (this.mode === 'off') { this._clearMarkers(); this._setZones(null); return; }
-    const list = this._collect();
-    this._rebuildZones(list);
-    const seen = new Set();
-    for (const d of list) {
-      seen.add(d.key);
-      let m = this.markers.get(d.key);
-      if (!m) {
-        m = { sprite: this._mkSprite(this._tex[d.kind], d.color, 1002), glow: null, phase: (this.markers.size * 0.9) % 6.28 };
-        this.markers.set(d.key, m);
-      }
-      Object.assign(m, { key: d.key, kind: d.kind, id: d.id, x: d.x, z: d.z, y: d.y, color: d.color, base: d.base, needs: d.needs });
-      m.sprite.material.map = this._tex[d.kind];
-      if (d.needs && !m.glow) m.glow = this._mkSprite(this._tex.glow, COL_GLOW, 1001);
-      else if (!d.needs && m.glow) { this._killSprite(m.glow); m.glow = null; }
-    }
-    for (const [k, m] of [...this.markers]) {
-      if (!seen.has(k)) { this._killSprite(m.sprite); this._killSprite(m.glow); this.markers.delete(k); }
-    }
-    if (this._hoverKey && !this.markers.has(this._hoverKey)) this._hoverKey = null;
+  /** world size of a billboard at (x,y,z) for a constant-ish screen size */
+  _size(x, y, z, k) {
+    const cam = this.game.camera.position;
+    const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z);
+    return clamp(d * 0.048, 4.5, 72) * k * (this._touch ? 1.25 : 1);
   }
 
-  // ------------------------------------------------------------------ warnings (always on)
+  _drawFocus(focus, dt) {
+    this._used = 0;
+    const T = this.game.terrain, tm = this._time;
+    for (const it of focus || []) {
+      if (it.pop && it.pop.t < POP_TIME) it.pop.t += dt;
+      const pop = it.pop && it.pop.t < POP_TIME ? 1 + 0.45 * Math.sin(Math.PI * (it.pop.t / POP_TIME)) : 1;
+      const by = Number.isFinite(it.y) ? it.y : T.heightAt(it.x, it.z);
+      const bs = it.badge ? this._size(it.x, by, it.z, SZ_BADGE) : 0;
+      // targets: a pastille on their own spot, or, when they sit right under the badge, a small chip on its
+      // upper-left rim (several pistes arriving at one station read as a row of coloured chips)
+      let slot = 0;
+      for (const tg of it.targets) {
+        if (!tg.walk && tg.primary && it.badge) continue;   // merged with the end: the badge shows it
+        if (it.badge && Math.hypot(tg.x - it.x, tg.z - it.z) < bs * 0.75) {
+          if (tg.primary) continue;                          // the badge already shows it
+          if (slot < SAT_ANGLES.length) this._satellite(this._pastille(tg.kind, tg.color), it.x, by, it.z, bs * pop, SAT_ANGLES[slot++]);
+          continue;
+        }
+        const y = T.heightAt(tg.x, tg.z);
+        const k = tg.primary ? SZ_TARGET * pop : SZ_SECOND;
+        this._sprite(this._pastille(tg.kind, tg.color), tg.x, y, tg.z, this._size(tg.x, y, tg.z, k), tg.primary ? 1 : 0.85, 1001);
+      }
+      if (it.miss) {
+        const y = T.heightAt(it.miss.x, it.miss.z);
+        this._sprite(this._pastille(it.miss.kind, it.miss.color), it.miss.x, y, it.miss.z, this._size(it.miss.x, y, it.miss.z, SZ_MISS), 0.55, 1001);
+      }
+      if (it.badge) {
+        const breathe = it.badge.kind === 'dead' || it.badge.kind === 'open' ? 1 + 0.05 * Math.sin(tm * 4) : 1;
+        this._sprite(this._texFor(it.badge), it.x, by, it.z, bs * pop * breathe, 1, 1002);
+      }
+    }
+    const hints = this._hintPoints();
+    if (hints) {
+      for (const p of hints) {
+        if ((focus || []).some((it) => Math.hypot(it.x - p.x, it.z - p.z) < 3 || it.targets.some((tg) => Math.hypot(tg.x - p.x, tg.z - p.z) < 3))) continue;
+        const y = T.heightAt(p.x, p.z);
+        this._sprite(this._pastille(p.kind, p.color), p.x, y, p.z, this._size(p.x, y, p.z, SZ_SECOND * 0.9), 0.8 * (1 - 0.5 * p.d / HINT_R), 1000);
+      }
+    }
+    for (let i = this._used; i < this._pool.length; i++) this._pool[i].visible = false;
+  }
+
+  // ------------------------------------------------------------------ dangling ends (always on)
   _pruneWarnings() {
     const s = this.game.state;
     for (const [k, w] of [...this.warnings]) {
@@ -707,32 +855,33 @@ export class NetworkMarkers {
       const rt = g.pistes.getRuntime(p.id);
       if (!rt || !(rt.n >= 1)) continue;
       const s = pStat(p.id);
-      if (!s.reachable) want.set(`piste:${p.id}`, { kind: 'piste', x: rt.polyline[0], z: rt.polyline[2] });
-      if (!s.returns) { const k = (rt.n - 1) * 3; want.set(`pisteEnd:${p.id}`, { kind: 'pisteEnd', x: rt.polyline[k], z: rt.polyline[k + 2] }); }
+      if (!s.reachable) want.set(`piste:${p.id}`, { kind: 'piste', x: rt.polyline[0], z: rt.polyline[2], sel: `piste:${p.id}` });
+      if (!s.returns) { const k = (rt.n - 1) * 3; want.set(`pisteEnd:${p.id}`, { kind: 'pisteEnd', x: rt.polyline[k], z: rt.polyline[k + 2], sel: `piste:${p.id}` }); }
     }
     for (const l of g.state.lifts) {
       const rt = g.lifts.getRuntime(l.id);
       if (!rt) continue;
       const s = lStat(l.id);
-      if (!s.reachable) want.set(`lift:${l.id}`, { kind: 'lift', x: rt.ax, z: rt.az });
-      if (!s.returns) want.set(`liftTop:${l.id}`, { kind: 'liftTop', x: rt.bx, z: rt.bz });
+      if (!s.reachable) want.set(`lift:${l.id}`, { kind: 'lift', x: rt.ax, z: rt.az, sel: `lift:${l.id}` });
+      if (!s.returns) want.set(`liftTop:${l.id}`, { kind: 'liftTop', x: rt.bx, z: rt.bz, sel: `lift:${l.id}` });
     }
     for (const b of g.state.buildings) {
       if (b.type === 'home' || !BUILDINGS[b.type]) continue;
-      if (gr.isConnected('building', b.id) === false) want.set(`building:${b.id}`, { kind: 'building', x: b.x, z: b.z, yOff: 6 + (BUILDINGS[b.type].d || 8) * 0.5 });
+      if (gr.isConnected('building', b.id) === false) want.set(`building:${b.id}`, { kind: 'building', x: b.x, z: b.z, yOff: 4 + (BUILDINGS[b.type].d || 8) * 0.4 });
     }
     for (const [k, w] of [...this.warnings]) {
       if (!want.has(k)) { this._killSprite(w.sprite); this.warnings.delete(k); }
     }
     for (const [k, pos] of want) {
       let w = this.warnings.get(k);
+      const dead = pos.kind === 'pisteEnd' || pos.kind === 'liftTop';
       if (!w) {
-        const sprite = this._mkSprite(this._warnTex[pos.kind], '#ffffff', 1000);
-        sprite.material.opacity = 1;
+        const sprite = this._mkSprite(dead ? this._tex.dead : this._tex.open, '#ffffff', 1000);
+        sprite.material.opacity = 0.95;
         w = { sprite, phase: this.warnings.size * 1.3, kind: pos.kind };
         this.warnings.set(k, w);
       }
-      w.x = pos.x; w.z = pos.z; w.yOff = pos.yOff || 0;
+      w.x = pos.x; w.z = pos.z; w.yOff = pos.yOff || 0; w.sel = pos.sel || null;
     }
   }
 
@@ -743,38 +892,22 @@ export class NetworkMarkers {
     this.queues?.tick(dt);
     if (this._warnDirty && this.game.graph) this._refreshWarnings();
     if (this._pathsDirty && this.game.graph) this._rebuildPaths();
-    if (this._dirty) this._rebuild();
-    const cam = this.game.camera.position, T = this.game.terrain;
-    const tm = this._time;
-    for (const m of this.markers.values()) {
-      const hover = m.key === this._hoverKey;
-      const d = Math.hypot(cam.x - m.x, cam.y - m.y, cam.z - m.z);
-      const pulse = 1 + 0.07 * Math.sin(tm * 3 + m.phase);
-      const s = clamp(d * 0.03, 3.2, 46) * m.base * (hover ? 1.55 : pulse);
-      m.sprite.scale.set(s, s, 1);
-      m.sprite.position.set(m.x, m.y + 2 + s * 0.15, m.z);
-      const mat = m.sprite.material;
-      mat.color.set(hover ? COL_HOVER : m.color);
-      mat.opacity = hover ? 1 : 0.82 + 0.1 * Math.sin(tm * 3 + m.phase);
-      if (m.glow) {
-        const gs = s * (1.9 + 0.55 * Math.sin(tm * 4 + m.phase));
-        m.glow.scale.set(gs, gs, 1);
-        m.glow.position.set(m.x, m.y + 2, m.z);
-        m.glow.material.opacity = 0.55 + 0.4 * Math.sin(tm * 4 + m.phase);
-      }
-    }
-    const aspect = WARN_W / WARN_H;
+    if (this.paths) this.paths.visible = this.mode !== 'off';
+    const focus = this._focus();
+    this._drawFocus(focus, dt);
+    this._drawLines(focus);
+    // dangling ends: a small pastille right on the end (hidden while that piece is focused: its badge says it)
+    const T = this.game.terrain, tm = this._time;
+    const selKey = this.mode === 'off' && this._sel ? `${this._sel.kind}:${this._sel.id}` : null;
     for (const w of this.warnings.values()) {
-      const y = T.heightAt(w.x, w.z);
-      const d = Math.hypot(cam.x - w.x, cam.y - y, cam.z - w.z);
-      const s = clamp(d * 0.022, 2.6, 22);
-      w.sprite.scale.set(s * aspect, s, 1);
-      w.sprite.position.set(w.x, y + 7 + (w.yOff || 0) + s * 0.5 + 0.5 * Math.sin(tm * 2.4 + w.phase), w.z);
+      const y = T.heightAt(w.x, w.z) + (w.yOff || 0);
+      const s = this._size(w.x, y, w.z, SZ_DANGLE);
+      w.sprite.visible = !(selKey && w.sel === selKey);
+      w.sprite.scale.set(s, s, 1);
+      w.sprite.position.set(w.x, y + 1 + s * 0.5 + 0.25 * Math.sin(tm * 2.4 + w.phase), w.z);
     }
   }
 }
-
-
 
 // ------------------------------------------------------------------ queue labels (DOM, positioned every frame)
 const QL_KEY = 'peakside.queueLabels';
@@ -817,10 +950,16 @@ export class QueueLabels {
     this.items.clear();
   }
 
+  /** hide temporarily (tool modes) without touching the player's setting */
+  setHidden(h) {
+    this.hidden = !!h;
+    if (this.root) this.root.style.display = this.enabled && !this.hidden ? '' : 'none';
+  }
+
   setEnabled(on) {
     this.enabled = !!on;
     try { localStorage.setItem(QL_KEY, this.enabled ? '1' : '0'); } catch (e) { /* ignore */ }
-    if (this.root) this.root.style.display = this.enabled ? '' : 'none';
+    if (this.root) this.root.style.display = this.enabled && !this.hidden ? '' : 'none';
     this._acc = 99;
     this.game.events.emit('queues:toggled', { on: this.enabled });
   }
@@ -857,7 +996,7 @@ export class QueueLabels {
   }
 
   tick(dt) {
-    if (!this.root || !this.enabled) return;
+    if (!this.root || !this.enabled || this.hidden) return;
     this._acc += dt;
     if (this._acc >= 0.5) { this._acc = 0; this._sync(); }
     const g = this.game, cam = g.camera, W = g.renderer.domElement.clientWidth, H = g.renderer.domElement.clientHeight;
