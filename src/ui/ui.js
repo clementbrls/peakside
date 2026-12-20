@@ -48,7 +48,7 @@ export class UISystem {
     this.root = el('div', { class: 'game-ui' });
     (game.uiRoot || document.getElementById('ui') || document.body).append(this.root);
     // the night-report preference is persisted separately from saves
-    if (game.state.options) game.state.options.nightReport = getSettings().nightReport;
+    if (game.state.options) { const gs = getSettings(); game.state.options.nightReport = gs.nightReport; game.state.options.nightPause = gs.nightPause; }
     this.journal = game.journal = new Journal(game);
     this.toasts = new Toasts(game, this.root);
     this.hud = new Hud(game, this.root);

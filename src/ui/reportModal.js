@@ -1,6 +1,7 @@
 // Night report (every evening, can be disabled) and season report (`season:end`).
-// Both freeze the clock while open (game.ui.hold) and advance the calendar through
-// game.simulation.startNextDay() / startNextSeason().
+// The night report is a corner card that never blocks: the next week starts by itself (simulation._auto) and the card
+// stays on screen, folded, until the player closes it (its detail modal and the season report freeze the clock). With
+// the option `nightPause` (settings: "Pause at the weekly report") the card waits for "Continue" instead.
 import { localDec } from '../core/numfmt.js';
 import { el, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
@@ -29,7 +30,7 @@ export class ReportModal {
     this._offs = [
       game.events.on('night:report', (r) => this._onNight(r)),
       game.events.on('season:end', (r) => this._onSeason(r)),
-      game.events.on('day:start', () => this._dismissCard()),
+      game.events.on('day:start', () => this._onDayStart()),
       onLangChange(() => this._relangCard()),   // the language changed (settings) while the night card is up
     ];
     this.card = null;
@@ -58,7 +59,8 @@ export class ReportModal {
   // ------------------------------------------------------------------ night card (non-modal, auto-continues)
   _showNightCard(r) {
     this._dismissCard();
-    const g = this.game, T = 6, C = 2 * Math.PI * 18;
+    const g = this.game, T = TIME.REPORT_SECONDS, C = 2 * Math.PI * 18;
+    const pause = this._pauses(), guest = !!g.net?.isGuest;
     const net = Math.round(r.net || 0), mood = r.mood || 0;
     const num = el('span', { class: 'nc-num', text: String(T) });
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -74,11 +76,12 @@ export class ReportModal {
     const dates = fmtWeekDates(r.day);
     const root = el('div', { class: `panel night-card ${net >= 0 ? 'good' : 'bad'}`, role: 'status' }, [
       el('div', { class: 'nc-head' }, [
-        el('div', { class: 'nc-ringbox', title: t('fx.night.next') }, [svg, num]),
+        pause || guest ? null : el('div', { class: 'nc-ringbox', title: t('fx.night.next') }, [svg, num]),
         el('div', { class: 'nc-titles' }, [
           el('div', { class: 'nc-title', text: t('fx.night.title', { week: r.day, day: r.day }) }),
           el('div', { class: 'nc-sub', text: t('panel.report.sub', { season: r.season, week: r.day, day: r.day, dates }) }),
         ]),
+        el('button', { class: 'icon-btn nc-x', type: 'button', 'aria-label': t('panel.close'), title: t('panel.close'), html: '&times;', onclick: () => { g.events.emit('sfx', { name: 'click' }); this._dismissCard(); } }),
       ]),
       el('div', { class: 'nc-net', text: fmtMoney(net, { sign: true }) }),
       el('div', { class: 'nc-stats' }, [
@@ -89,22 +92,42 @@ export class ReportModal {
       ...this._cardSummary(r),
       el('div', { class: 'nc-btns' }, [
         el('button', { class: 'btn', type: 'button', text: t('fx.night.detail'), onclick: () => this._cardDetail(r) }),
-        el('button', { class: 'btn btn-primary', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
+        guest ? null : el('button', { class: 'btn btn-primary nc-go', type: 'button', text: `${t('fx.night.skip')} ›`, onclick: () => { g.events.emit('sfx', { name: 'click' }); this._cardDone(); } }),
       ]),
     ]);
-    const card = { root, r, left: T, hover: false, timer: 0 };
-    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') card.hover = true; });
-    root.addEventListener('pointerleave', () => { card.hover = false; });
-    card.timer = setInterval(() => {
-      if (card.hover || card.stay || modalCount() > 0 || document.hidden) return;
-      card.left -= 0.1;
-      if (card.left <= 0) { this._cardDone(); return; }
-      prog.setAttribute('stroke-dashoffset', (C * (1 - card.left / T)).toFixed(2));
-      const n = String(Math.ceil(card.left));
-      if (num.textContent !== n) num.textContent = n;
-    }, 100);
+    const card = { root, r, left: T, timer: 0, mode: pause ? 'pause' : 'auto', stay: pause };
+    // auto mode: the ring mirrors the simulation's own countdown (it is what starts the next week); nothing here can
+    // delay it, a held card or a hovered pointer included
+    if (!pause && !guest) {
+      card.timer = setInterval(() => {
+        const left = g.simulation?.autoLeft ?? -1;
+        if (left < 0) return;
+        card.left = left;
+        prog.setAttribute('stroke-dashoffset', (C * (1 - Math.min(1, left / T))).toFixed(2));
+        const n = String(Math.ceil(left));
+        if (num.textContent !== n) num.textContent = n;
+      }, 100);
+    }
     this.card = card;
     this.parent.append(root);
+    if (g.state.time.phase !== 'night') this._settleCard(card);   // re-opened after the week began: straight to the folded form
+  }
+
+  /** wait for "Continue" at the weekly report? (host / solo only: a guest follows the host's clock) */
+  _pauses() { const g = this.game; return !!g.state.options?.nightPause && !g.net?.isGuest; }
+
+  /** the next week began: an auto card folds (no countdown, no Continue) and stays until closed; a held one goes */
+  _onDayStart() {
+    const c = this.card;
+    if (!c) return;
+    if (c.mode === 'auto') this._settleCard(c); else this._dismissCard();
+  }
+
+  _settleCard(c) {
+    clearInterval(c.timer);
+    c.stay = false;
+    c.root.classList.add('past');
+    c.root.classList.remove('aside');
   }
 
   /** rebuilds the night card in the new language, keeping its countdown and its "held" state */
@@ -119,7 +142,7 @@ export class ReportModal {
     if (!n) return;
     n.left = c.left;
     n.root.style.animation = 'none';
-    if (c.stay) this._holdCard(n);
+    if (c.root.classList.contains('aside')) this._holdCard(n);
   }
 
   /** the short report's two feedback lines: top complaint (with "Montre-moi" when it has a place) and top compliment */
@@ -168,7 +191,7 @@ export class ReportModal {
   /** the player went to look at a place: the card waits for "Continuer" (no countdown) on the left, out of the
    *  way of the info panel that opened on the right */
   _holdCard(c) {
-    c.stay = true;
+    if (c.mode === 'pause') c.stay = true;
     c.root.classList.add('aside');
   }
 
@@ -183,9 +206,10 @@ export class ReportModal {
 
   /** the countdown ended (or "Continuer"): next day, unless the season report is on its way */
   _cardDone() {
-    if (!this.card) return;
-    this._dismissCard();
-    if (this.queue.some((q) => q.type === 'season') || this.current) return;
+    const c = this.card;
+    if (!c) return;
+    if (this.queue.some((q) => q.type === 'season') || this.current) { this._dismissCard(); return; }
+    if (c.mode === 'pause') this._dismissCard();   // an auto card folds when day:start comes
     this._startNextDay();
   }
 
@@ -379,7 +403,7 @@ export class ReportModal {
       nodes.push(detBtn, detBox);
       const seasonEndPending = this.queue.some((q) => q.type === 'season');
       const btn = el('button', {
-        class: 'btn btn-primary btn-big', text: seasonEndPending ? t('panel.report.seasonReport') : t('panel.report.next'),
+        class: 'btn btn-primary btn-big', text: seasonEndPending ? t('panel.report.seasonReport') : t(g.state.time.phase === 'night' ? 'panel.report.next' : 'panel.close'),
         onclick: () => {
           btn.disabled = true;
           g.events.emit('sfx', { name: 'click' });
@@ -462,7 +486,7 @@ export class ReportModal {
   netClose() {
     for (const id of this._timers) clearTimeout(id);
     this._timers.length = 0;
-    this._dismissCard();
+    if (this.card?.mode !== 'auto') this._dismissCard();
     this.queue.length = 0;
     if (this.current) { const c = this.current; this.current = null; c.close(); }
   }

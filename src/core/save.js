@@ -136,26 +136,27 @@ export function autosaveNow(game, opts = {}) {
 export function autosaveSlotOf(game) { return game.net ? 'mp' : autoSlotOf(game.state); }
 
 // ------------------------------------------------------------------ settings
-const SETTINGS_DEFAULT = { nightReport: true, uiScale: 1 };
+const SETTINGS_DEFAULT = { nightReport: true, nightPause: false, uiScale: 1 };
 
 /**
  * Persisted preferences: language (i18n), quality, volumes (audio.js key) and the night-report toggle.
- * @returns {{lang:string, quality:string|null, volume:object|null, nightReport:boolean}}
+ * @returns {{lang:string, quality:string|null, volume:object|null, nightReport:boolean, nightPause:boolean}}
  */
 export function getSettings() {
   const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
   const q = lsGet(QUALITY_KEY);
-  return { lang: getLang(), quality: q === 'low' || q === 'medium' || q === 'high' ? q : null, volume: lsJson(VOLUME_KEY), nightReport: !!own.nightReport, uiScale: +own.uiScale || 1 };
+  return { lang: getLang(), quality: q === 'low' || q === 'medium' || q === 'high' ? q : null, volume: lsJson(VOLUME_KEY), nightReport: !!own.nightReport, nightPause: !!own.nightPause, uiScale: +own.uiScale || 1 };
 }
 
-/** @param {{lang?:string, quality?:string, volume?:object, nightReport?:boolean, uiScale?:number}} patch */
+/** @param {{lang?:string, quality?:string, volume?:object, nightReport?:boolean, nightPause?:boolean, uiScale?:number}} patch */
 export function setSettings(patch) {
   if (patch.lang && LANGS.includes(patch.lang)) setLang(patch.lang);
   if (patch.quality) lsSet(QUALITY_KEY, patch.quality);
   if (patch.volume) lsSet(VOLUME_KEY, JSON.stringify(Object.assign(lsJson(VOLUME_KEY) || {}, patch.volume)));
-  if (patch.nightReport !== undefined || patch.uiScale !== undefined) {
+  if (patch.nightReport !== undefined || patch.nightPause !== undefined || patch.uiScale !== undefined) {
     const own = Object.assign({}, SETTINGS_DEFAULT, lsJson(SETTINGS_KEY) || {});
     if (patch.nightReport !== undefined) own.nightReport = !!patch.nightReport;
+    if (patch.nightPause !== undefined) own.nightPause = !!patch.nightPause;
     if (patch.uiScale !== undefined) own.uiScale = +patch.uiScale || 1;
     lsSet(SETTINGS_KEY, JSON.stringify(own));
   }

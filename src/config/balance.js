@@ -13,6 +13,7 @@ export const TIME = {
   LAST_RIDE_MIN: 16 * 60 + 30, // lifts stop boarding
   ARRIVAL_START_MIN: 8 * 60,
   ARRIVAL_END_MIN: 13 * 60,    // arrivals spread, ~70% before 11:00
+  REPORT_SECONDS: 6,           // the week report card is up this long before the next week starts by itself (unless "pause at the report")
   NIGHT_SECONDS: 4,            // short night animation before the week report
   SPEEDS: [0, 1, 2, 4],        // pause, x1, x2, x4
   SEASON_WEEKS: 20,            // early December -> late April
