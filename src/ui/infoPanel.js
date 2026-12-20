@@ -4,7 +4,7 @@ import { el, clear, panel, fmtMoney, fmtNumber } from './dom.js';
 import { icon } from './icons.js';
 import { bar, kv, toggle, fmtAlt, fmtAltRange, fmtWait, fmtKm, fmtMeters, fmtPct, faceSvg, moodColor, cached, clamp01, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { t, hasKey, onLangChange } from '../core/i18n.js';
-import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor, BUILDING_UPGRADES, buildingCapacity, upgradeUpkeep, PISTE_EXTRAS, liftFlow } from '../config/balance.js';
+import { PISTE, LIFTS, BUILDINGS, DECORATIONS, LODGING, PATROL, TIME, INVESTORS, FIT, WALK_LINK_RADIUS, HOME_WALK_RADIUS, QUEUE, CROWD, waitMinutes, buildingUpkeep, staffOf, liftFleetFactor, BUILDING_UPGRADES, buildingCapacity, upgradeUpkeep, PISTE_EXTRAS, liftFlow } from '../config/balance.js';
 import { pisteConnection, liftConnection, buildingLinkStatus } from '../entities/networkMarkers.js';
 import { dispM } from '../world/altitude.js';
 import { pisteExposure } from './compass.js';
@@ -180,6 +180,10 @@ function pisteView(g, id) {
   const kLen = kv(t('panel.piste.length')), kWidth = kv(t('panel.piste.width')), kArea = kv(t('panel.piste.area'));
   const kAlt = kv(t('building.tip.altitude')); // top -> bottom (vertical drop)
   const kSnow = kv(t('panel.piste.snow')), kPass = kv(t('panel.piste.passes'));
+  // crowding (CROWD, skiers.js pisteCrowd): quiet / busy / crowded + skiers on it now; hint to widen when crowded today
+  const kCrowd = kv(t('panel.piste.crowd'));
+  const crowdHint = el('div', { class: 'hint' });
+  crowdHint.hidden = true;
   const kExpo = kv(t('panel.piste.exposure')); // the side its slopes face: north keeps the snow, south loses it
   let expoOf = null;
   const qBar = bar({ className: 'quality' });
@@ -239,6 +243,7 @@ function pisteView(g, id) {
     warn,
     conn,
     kvs([kAlt, kLen, kWidth, kArea]),
+    kvs([kCrowd]), crowdHint,
     widthRow,
     quality,
     kvs([kSnow, kExpo]), snowBar.root, snowHint,
@@ -287,6 +292,15 @@ function pisteView(g, id) {
       }
       snowBar.set(depth / 100, depth < PISTE.CLOSE_BELOW_CM ? '#ee8c8a' : depth < PISTE.POOR_BELOW_CM ? '#f0c060' : '#9fc4ff');
       kPass.set(fmtNumber(g.pistes?.passesToday?.(p.id) ?? 0));
+      {
+        const cr = g.skiers?.pisteCrowd?.(p.id);
+        const lv = cr ? cr.level : 0;
+        const key = lv >= 1 ? 'crowded' : lv >= CROWD.BUSY ? 'busy' : 'quiet';
+        kCrowd.set(t('panel.piste.crowdNow', { level: t(`panel.piste.crowd.${key}`), n: fmtNumber(Math.round(cr ? cr.people : 0)) }));
+        kCrowd.val.style.color = key === 'crowded' ? 'var(--bad)' : key === 'busy' ? 'var(--warn)' : '';
+        crowdHint.hidden = !(cr && Math.max(lv, cr.dayMax) >= 1);
+        if (!crowdHint.hidden && !crowdHint.textContent) crowdHint.textContent = t('panel.piste.crowdHint');
+      }
       if (P !== expoOf) { // the polyline changes only when the piste is redrawn
         expoOf = P;
         const ex = pisteExposure(g.terrain, P);

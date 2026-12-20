@@ -8,6 +8,8 @@
 //   coverage  - every skier level has pistes it enjoys: from at least one base, and (perBase) from every base that
 //               has lifts (graph._homeReachL); green for beginners, blue for intermediates, red for experts
 //   capacity  - a lift that turns skiers away (balks + abandons) or keeps long lines is upgraded, else doubled
+//   crowding  - a piste crowded at peak (skiers.pisteCrowd, CROWD) is widened (its panel's slider), else gets a
+//               parallel piste of its colour from the lift above it
 //   services  - café, rental, restaurant, school, patrol, summit restaurant, by visitors per service (servicesPer)
 //   sector    - big maps, from ★3: once the lifts around the village are many, a long link (gondola once unlocked, else
 //               a long chair) to new ground, then chairs and pistes around its top, a restaurant up there
@@ -24,12 +26,13 @@ export const PROFILE = {
   actions: 6,            // purchases per week at most
   actEvery: 1,           // plays every n weeks (1 = every week)
   reserveWeeks: 2,       // weeks of running costs kept in cash
-  order: ['missions', 'returns', 'coverage', 'capacity', 'services', 'sector', 'growth'],
+  order: ['missions', 'returns', 'coverage', 'capacity', 'crowding', 'services', 'sector', 'growth'],
   perBase: true,         // coverage from every base with lifts (not only somewhere)
   levels: [0, 1, 2, 3],  // levels the coverage step serves
   upgrades: true,        // capacity: upgrade / double saturated lifts
   saturation: 0.12,      // (balks + abandons) / rides that counts as saturated
   longWait: 14,          // mean wait (s-sim) that counts as saturated
+  widenAt: 1.3,          // crowding step: a piste whose busiest level of the day reached this is widened (1 = crowded)
   servicesPer: { cafe: 220, rental: 380, restaurant: 260, school: 450, summitRestaurant: 700 },
   servicesMax: { cafe: 4, rental: 3, restaurant: 4, school: 2, summitRestaurant: 2 },
   patrol: true,          // patrol posts (★2) / centre (★3)
@@ -304,6 +307,13 @@ function saturatedLifts(ctx, P) {
   return out.sort((a, b) => b.turned - a.turned);
 }
 
+/** pistes crowded yesterday (CROWD level >= P.widenAt), the most crowded first */
+function crowdedPistes(ctx, P) {
+  const d = ctx.day?.pistes;
+  if (!d) return [];
+  return [...d.values()].filter((x) => x.crowd >= P.widenAt).sort((a, b) => b.crowd - a.crowd);
+}
+
 const STEPS = {
   missions(ctx, P, budget) {
     const cur = ctx.game.objectives.currentMission();
@@ -381,6 +391,37 @@ const STEPS = {
       const L = ctx.plan.lifts().find((l) => l.id === st.id);
       const base = L && ctx.plan.bases().find((b) => b.id === L.base);
       if (base && liftWithPiste(ctx, P, budget, base, Math.max(0, Math.min(2, Math.round((L.by - L.ay) / L.len / 0.15) - 1)), 2, `double L${st.id}`)) return 'built';
+    }
+    return null;
+  },
+
+  crowding(ctx, P, budget) {
+    if (!(P.widenAt > 0)) return null;
+    const g = ctx.game, s = ctx.state;
+    ctx.memory.crowdTried ||= {};
+    for (const c of crowdedPistes(ctx, P)) {
+      const p = s.pistes.find((x) => x.id === c.id);
+      if (!p) continue;
+      const key = `${p.id}:${s.time.season}:${s.time.day}`;
+      if (ctx.memory.crowdTried[key]) continue;
+      ctx.memory.crowdTried[key] = true;
+      const w0 = p.width || PISTE.WIDTH_DEFAULT;
+      // as wide as the crowding asks (the density goes down as 1 / width), in steps the ground may refuse
+      for (const k of [Math.min(2.2, c.crowd * 1.05), 1.5, 1.25]) {
+        const w = Math.min(PISTE.WIDTH_MAX, Math.round(w0 * k));
+        if (w < w0 + 2) continue;
+        const res = g.pistes.previewEdit(p.id, p.points, w);
+        if (!res || !res.valid) continue;
+        if (!afford(ctx, P, budget, res.cost || 0, 2, `widen P${p.id}`)) return null;
+        if (ctx.setPiste(p.id, { width: w }, `crowded ${c.crowd.toFixed(1)}: ${w0} -> ${w} m`)) return 'built';
+      }
+      // cannot be widened (rocks, trees on a steep side, other pistes): a parallel piste of its colour from the lift above
+      const rt = g.pistes.getRuntime(p.id), p0 = p.points[0];
+      const up = ctx.plan.lifts().map((L) => ({ L, d: Math.hypot(L.bx - p0.x, L.bz - p0.z) })).filter((x) => x.d < 60).sort((a, b) => a.d - b.d)[0];
+      if (rt && up) {
+        const alt = ctx.plan.pisteFrom(up.L, rt.difficulty | 0, { to: 'any', budget: 140, avoidDup: true });
+        if (alt && alt.difficulty === (rt.difficulty | 0) && buildIf(ctx, P, budget, alt, 2, `parallel to crowded P${p.id}`)) return 'built';
+      }
     }
     return null;
   },

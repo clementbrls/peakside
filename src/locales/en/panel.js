@@ -197,6 +197,7 @@ export default {
   'panel.advice.noSchool': 'Beginners want lessons: build a ski school near the village.',
   'panel.advice.schoolFar': 'The ski school is poorly linked: move it closer to the village.',
   'panel.advice.badSnow': 'Poor snow on {name}: keep grooming on and wait for fresh snow.',
+  'panel.advice.crowdedPiste': '{name} is crowded: widen it in its panel, or add a parallel piste.',
   'panel.advice.badSnowMaking': 'Poor snow on {name}: switch on snowmaking in its panel.',
   'panel.advice.badSnowGroom': 'Poor snow: switch grooming on for {name}.',
   'panel.advice.pisteDryDown': '{name} is closed for lack of snow, but skiers ride {lift} down instead ({n} this week): no problem. Snowmaking would reopen it.',
@@ -214,6 +215,8 @@ export default {
   'panel.undo': 'Undo', 'panel.undo.none': 'Nothing to undo (60 s max after building)',
   'panel.undo.done': 'Construction undone (+{amount})', 'panel.undo.hint': 'Undo the last construction (Ctrl+Z) — {s} s left',
   'panel.piste.widthSet': 'Run width', 'panel.piste.widthCost': 'Widening cost: {cost} (no refund when narrower)',
+  'panel.piste.crowd': 'Crowding', 'panel.piste.crowd.quiet': 'Quiet', 'panel.piste.crowd.busy': 'Busy', 'panel.piste.crowd.crowded': 'Crowded',
+  'panel.piste.crowdNow': '{level} · {n} skiers', 'panel.piste.crowdHint': 'Too many skiers for its width: widen it (slider above) or add a parallel piste.',
   'panel.lift.upgrade': 'Upgrade…', 'panel.lift.upgradeHint': 'Same spot, queue kept. Cost = new price − 50% of the old lift.',
   'panel.lift.upgradeLocked': 'required', 'panel.lift.move': 'Move stations',
 

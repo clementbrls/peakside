@@ -91,6 +91,31 @@ export const PISTE = {
   SKI_SPEED: [8, 10.5, 13, 14.5],
 };
 
+// ---- Piste crowding (Dec. 2026, docs/GDD.md "Crowded pistes"). The width of a piste is its capacity: every piste is
+// cut in BIN-metre sections and the skiers on each section are counted every PERIOD (time-averaged, weighted by the
+// people each agent stands for, SKIER.SIM_AGENTS: never by the skiers drawn, so it does not depend on the graphics
+// quality). crowding = people x COMFORT_M2 / (section length x width): 1 = the section starts to feel busy. Over 1 the
+// skiers slow down, enjoy the run less, choose another piste when they can and say "Crowded piste: <name>"; the
+// injury risk already grows with the skiers per metre (PATROL.RISK_CROWD, now / width). Widening a piste (its info
+// panel) or adding a parallel one is the fix.
+// Calibration: a real blue run feels comfortable at ~1 skier per 100-200 m2. The game compresses the day (skiers ski
+// ~5 x faster than they ride and wait, TRAVEL), so a full lift spreads its skiers ~2-3 x thinner on the snow than in
+// reality: the threshold is set where a busy single 16 m piste under a chair4 / chair6 at peak goes over 1 (a chair4
+// boards 5 skiers/s, ~40-50 m/s on a blue: ~150 game m2 per skier) and a resort whose lifts each feed 2+ pistes stays
+// under it (tools/playtest metric `crowd`: share of the skiing time on a crowded section).
+export const CROWD = {
+  BIN: 40,                 // game m: length of a counted section
+  PERIOD: 1,               // s-sim between two counts (the skiers' time on each section over the period)
+  COMFORT_M2: 190,         // game m2 of piste per skier at which a section reads busy (crowding 1)
+  FULL: 2.2,               // crowding at which every effect below is full (linear from 1)
+  SLOW: 0.3,               // speed lost at full crowding
+  MOOD: -1.6,              // mood per whole run at full crowding (scaled by the share of the run and the excess)
+  COMPLAIN: 0.3,           // mean excess (0..1) over a run from which the skier complains (named piste)
+  AVOID: 0.6,              // choice: weight of a piste x (1 - AVOID x its excess) (they go elsewhere when they can)
+  BUSY: 0.75,              // info panel: crowding from which a piste reads "busy" (>= 1: "crowded")
+  EMA_TAU: 6,              // s-sim: smoothing of the piste level shown in the panel / used for the choice
+};
+
 // ---- Time model of a ski day (Dec. 2026, docs/GDD.md "Rhythm of a ski day"). A round is 240 s at x1 and a
 // skier stays ~170 s on the resort. With the first scales (2 / 2 / 2) a lap (line + ride + run + the walk between them)
 // took ~95 s on Le Petit Bois: ~1.7 lift rides a day (measured, tools/laps-check.js), 40 % of the day on a lift, 16 %

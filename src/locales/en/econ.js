@@ -65,6 +65,7 @@ export default {
   'econ.complaint.expensiveFood': 'Meals too expensive',
   'econ.complaint.stuck': 'Stranded: had to walk back',
   'econ.complaint.badSnow': 'Poor snow quality',
+  'econ.complaint.crowded': 'Crowded piste: {name}',
   'econ.complaint.crowded': 'Pistes too crowded',
   'econ.complaint.closed': 'Too many closed pistes',
   'econ.compliment.greatPiste': 'Great piste: {name}',

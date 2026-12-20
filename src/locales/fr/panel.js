@@ -210,6 +210,7 @@ export default {
   'panel.advice.noSchool': 'Les débutants veulent apprendre : construisez une école de ski près du village.',
   'panel.advice.schoolFar': 'L’école de ski est mal reliée : rapprochez-la du village.',
   'panel.advice.badSnow': 'Neige de mauvaise qualité sur {name} : gardez le damage activé et attendez de la neige fraîche.',
+  'panel.advice.crowdedPiste': '{name} est bondée : élargissez-la dans son panneau, ou ajoutez une piste parallèle.',
   'panel.advice.badSnowMaking': 'Neige de mauvaise qualité sur {name} : activez la neige de culture dans son panneau.',
   'panel.advice.badSnowGroom': 'Neige de mauvaise qualité : activez le damage sur {name}.',
   'panel.advice.pisteDryDown': '{name} est fermée faute de neige, mais les skieurs redescendent par {lift} ({n} cette semaine) : pas de souci. La neige de culture la rouvrirait.',
@@ -227,6 +228,8 @@ export default {
   'panel.undo': 'Défaire', 'panel.undo.none': 'Rien à annuler (60 s max après une construction)',
   'panel.undo.done': 'Construction annulée (+{amount})', 'panel.undo.hint': 'Annuler la dernière construction (Ctrl+Z) — encore {s} s',
   'panel.piste.widthSet': 'Largeur de la piste', 'panel.piste.widthCost': 'Coût de l’élargissement : {cost} (pas de remboursement si plus étroite)',
+  'panel.piste.crowd': 'Affluence', 'panel.piste.crowd.quiet': 'Calme', 'panel.piste.crowd.busy': 'Fréquentée', 'panel.piste.crowd.crowded': 'Bondée',
+  'panel.piste.crowdNow': '{level} · {n} skieurs', 'panel.piste.crowdHint': 'Trop de skieurs pour sa largeur : élargissez-la (curseur ci-dessus) ou ajoutez une piste parallèle.',
   'panel.lift.upgrade': 'Améliorer…', 'panel.lift.upgradeHint': 'Même emplacement, files conservées. Coût = prix neuf − 50 % de l’ancienne remontée.',
   'panel.lift.upgradeLocked': 'requises', 'panel.lift.move': 'Déplacer les gares',
 

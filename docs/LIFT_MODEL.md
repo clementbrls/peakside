@@ -215,6 +215,7 @@ travel time.
     and skied back to it; on the automatic players' resorts, skiers looped "walk back up 25 m, ski the same 26 m"
     for hours (it counted as runs, gave mood and piled them up). Joining a run on foot from where you stand is still
     chosen when it leads to real skiing.
+  - Crowded run (§ GDD "Crowded pistes", `CROWD`): `× (1 − AVOID·excess)` with the run's smoothed crowding.
 - **Mixed node** (intermediate station): `MIXED_LIFT = 0.35` means that about 75 % of skiers keep descending and
   25 % redo the top. It is tuned with telemetry (§5, step 9).
 - **Link** (lift with no run of its own at its top: `!trap && !(vSki > 0) && vLink > 0`): its trip is spread over

@@ -53,8 +53,14 @@ export class BotContext {
       const rt = g.buildings.getRuntime(b.id);
       if (rt) blds.set(b.id, { id: b.id, type: b.type, visits: rt.visitsToday || 0, revenue: rt.revenueToday || 0, capacity: rt.capacity || 0 });
     }
+    // piste crowding of the day (CROWD): the busiest level each piste reached (1 = crowded), complaints naming it
+    const pistes = new Map(), cmp = s.stats.today.complaints || {};
+    for (const p of s.pistes) {
+      const c = g.skiers.pisteCrowd?.(p.id);
+      if (c) pistes.set(p.id, { id: p.id, width: p.width, crowd: c.dayMax, complaints: cmp['crowded:' + p.id] || 0 });
+    }
     const f = g.skiers.flow;
-    this.day = { lifts, blds, agents: f.gone, balks: f.balks, abandons: f.abandons, nothing: f.lvNothing, runs: f.gone ? f.runs / f.gone : 0 };
+    this.day = { lifts, blds, pistes, agents: f.gone, balks: f.balks, abandons: f.abandons, nothing: f.lvNothing, runs: f.gone ? f.runs / f.gone : 0 };
   }
 
   // ------------------------------------------------------------------ money

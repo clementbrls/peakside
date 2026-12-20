@@ -20,6 +20,8 @@ export const GOOD_STARS = {
 };
 /** lift rides per skier and per day (GDD: about 4 to 6), from season 2 (a network exists), good player */
 export const RIDES = [3.8, 6.3];
+/** good player, from season 2: season mean share of the skiing time on crowded piste sections, at most (%) */
+export const CROWD_MAX = 20;
 
 
 const by = (records, f) => records.filter(f);
@@ -101,6 +103,20 @@ export const TARGETS = [
       for (const r of by(records, (x) => x.strategy === 'good')) {
         for (const s of r.seasons.filter((x) => x.season >= 2)) {
           out.push({ scope: `${label(r)} S${s.season}`, pass: s.rides >= RIDES[0] && s.rides <= RIDES[1], value: s.rides.toFixed(2), expect: `${RIDES[0]}–${RIDES[1]}` });
+        }
+      }
+      return out;
+    },
+  },
+  {
+    // piste crowding (CROWD, docs/GDD.md "Crowded pistes"): a player who widens the crowded pistes keeps most of the
+    // skiing off crowded sections once the network exists (season mean of the week metric `crowd`)
+    id: 'good.crowding', title: `good player, from season 2: ≤ ${CROWD_MAX} % of the skiing time on crowded piste sections`, quick: false,
+    check(records) {
+      const out = [];
+      for (const r of by(records, (x) => x.strategy === 'good')) {
+        for (const s of r.seasons.filter((x) => x.season >= 2 && x.crowd != null)) {
+          out.push({ scope: `${label(r)} S${s.season}`, pass: s.crowd <= CROWD_MAX, value: `${s.crowd} %`, expect: `≤ ${CROWD_MAX} %` });
         }
       }
       return out;
