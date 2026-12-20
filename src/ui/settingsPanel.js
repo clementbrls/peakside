@@ -96,6 +96,7 @@ export function openSettings(parent, opts = {}) {
 
   function general() {
     const nr = game ? game.state.options?.nightReport !== false : getSettings().nightReport;
+    const np = game ? !!game.state.options?.nightPause : getSettings().nightPause;
     return [
       el('div', { class: 'set-row' }, [
         el('div', { class: 'set-lab', text: t('panel.settings.language') }),
@@ -108,6 +109,13 @@ export function openSettings(parent, opts = {}) {
         }, t('panel.settings.nightReport')),
       ]),
       el('div', { class: 'set-note', text: t('panel.settings.nightReportHint') }),
+      el('div', { class: 'set-row' }, [
+        toggle(np, (b) => {
+          setSettings({ nightPause: b });
+          if (game?.state?.options) game.state.options.nightPause = b;
+        }, t('panel.settings.nightPause')),
+      ]),
+      el('div', { class: 'set-note', text: t('panel.settings.nightPauseHint') }),
       // (the developer mode is not a setting: ?dev in the URL, src/ui/devMode.js)
     ];
   }

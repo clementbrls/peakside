@@ -190,7 +190,7 @@ export class Toolbar {
     return false;
   }
 
-  /** "Undo · 42 s" pill above the bar's right end, while the last construction can still be undone (Ctrl+Z works anyway) */
+  /** "Undo" pill above the bar's right end, while the last construction can still be undone (Ctrl+Z works anyway) */
   _syncUndo() {
     const p = this.undoPill;
     if (!p) return;
@@ -198,9 +198,9 @@ export class Toolbar {
     const show = left > 0 && !this.root.parentElement?.classList.contains('flyout-open') && !this._toolCardShown();
     if (p.hidden === show) p.hidden = !show;
     if (!show) return;
-    const s = `\u00b7 ${left} s`;
-    if (this.undoSec.textContent !== s) this.undoSec.textContent = s;
-    p.title = t('panel.undo.hint', { s: left });
+    // the time limit stays, but nothing ticks on screen: the pill just disappears when it runs out
+    const hint = t('panel.undo.hint');
+    if (p.title !== hint) p.title = hint;
     // wide screens: right-aligned with the (centred, variable-width) bar, just above it; phones: CSS (right edge)
     const pr = this.root.parentElement?.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
     const compact = isCompact();
@@ -334,9 +334,8 @@ export class Toolbar {
     parent.append(this.root);
 
     // undo: a pill above the bar's right end (its own child of .game-ui), only while something can be undone
-    this.undoSec = el('span', { class: 'up-sec' });
     this.undoPill = el('button', { class: 'undo-pill', type: 'button', hidden: true }, [
-      el('span', { class: 'up-ico', html: EXTRA_ICONS.undo }), el('span', { class: 'up-lab' }), this.undoSec,
+      el('span', { class: 'up-ico', html: EXTRA_ICONS.undo }), el('span', { class: 'up-lab' }),
     ]);
     this.undoPill.onclick = () => { ensureUndo(this.game).undo(); this._syncUndo(); };
     this.buttons.undo = this.undoPill;

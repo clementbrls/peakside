@@ -7,13 +7,14 @@
 // Icons keep a constant size on screen (sizeAttenuation = false) up close and shrink when the camera zooms out
 // (iconScale, applied in onBeforeRender: one multiply per visible icon); the pool is reused.
 import * as THREE from 'three';
-import { QUEUE, CHOICE } from '../config/balance.js';
+import { QUEUE, CHOICE, BUILDINGS } from '../config/balance.js';
 import { SKIER_STATE } from '../sim/skiers.js';
 
 const QUEUE_ON = QUEUE.ICON_ON;     // estimated wait (sim seconds) from which a lift gets the clock
 const QUEUE_OFF = QUEUE.ICON_OFF;   // ... and below which it goes away again (hysteresis)
 const SHUTTLE_FROM = 900;          // 15:00: the shuttle icon may appear over the lift that caused missed returns
 const FULL_ON = 0.85, FULL_OFF = 0.6;   // smoothed occupancy ratio of a building
+const FULL_ICON = { cold: 'fullCup', hunger: 'fullFork', gear: 'fullSki' };   // service pictogram of a full building (people otherwise)
 const ICON_SCALE = 0.05;      // ~5% of the screen height (camera closer than ICON_NEAR)
 const ICON_NEAR = 450;        // m: full size below this camera distance ...
 const ICON_MIN = 0.35;        // ... smaller further away, down to this fraction
@@ -62,7 +63,7 @@ function drawIcon(kind) {
   cv.width = cv.height = S;
   const c = cv.getContext('2d');
   const C = S / 2;
-  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#ffe4e2', '#e0605e'], full: ['#fff1d6', '#e08a1e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
+  const pal = { queue: ['#ffe4e2', '#e0605e'], queueCrit: ['#ffe4e2', '#e0605e'], shuttle: ['#e3eeff', '#4a86e8'], snow: ['#ffe4e2', '#e0605e'], full: ['#ffe4e2', '#e0605e'], fullCup: ['#ffe4e2', '#e0605e'], fullFork: ['#ffe4e2', '#e0605e'], fullSki: ['#ffe4e2', '#e0605e'], hurt: ['#fff', '#e0605e'], careFull: ['#ffe4e2', '#e0605e'], lost: ['#e3eeff', '#4a86e8'] }[kind];
   c.shadowColor = 'rgba(40,50,90,.35)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
   c.beginPath(); c.arc(C, C, 54, 0, Math.PI * 2); c.fillStyle = pal[0]; c.fill();
   c.shadowColor = 'transparent';
@@ -106,10 +107,40 @@ function drawIcon(kind) {
     c.strokeStyle = '#e0605e'; c.lineWidth = 9;
     c.beginPath(); c.moveTo(C - 34, C + 34); c.lineTo(C + 34, C - 34); c.stroke();
   } else {
-    for (const [dx, s] of [[-17, 1], [17, 1]]) {
-      c.beginPath(); c.arc(C + dx, C - 14, 11 * s, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc(C + dx, C + 30, 22, Math.PI * 1.1, Math.PI * 1.9); c.lineWidth = 12; c.stroke();
+    // "full" family: the building's own pictogram (cup / cutlery / skis, people for the rest) over a brimming red gauge
+    const cy = C - 11;   // pictogram centre (the gauge sits below it)
+    if (kind === 'fullCup') {
+      c.lineWidth = 8;
+      c.beginPath(); c.moveTo(C - 24, cy - 14); c.lineTo(C + 18, cy - 14); c.lineTo(C + 14, cy + 16); c.quadraticCurveTo(C + 12, cy + 24, C + 4, cy + 24);
+      c.lineTo(C - 10, cy + 24); c.quadraticCurveTo(C - 18, cy + 24, C - 20, cy + 16); c.closePath(); c.stroke();
+      c.beginPath(); c.arc(C + 19, cy - 1, 10, -Math.PI / 2, Math.PI / 2); c.stroke();   // handle
+      c.lineWidth = 6;
+      for (const dx of [-12, 2]) { c.beginPath(); c.moveTo(C + dx, cy - 24); c.quadraticCurveTo(C + dx + 6, cy - 30, C + dx, cy - 36); c.stroke(); }  // steam
+    } else if (kind === 'fullFork') {
+      c.lineWidth = 8;
+      c.beginPath(); c.moveTo(C - 20, cy - 30); c.lineTo(C - 20, cy - 8); c.moveTo(C - 30, cy - 30); c.lineTo(C - 30, cy - 8);
+      c.moveTo(C - 10, cy - 30); c.lineTo(C - 10, cy - 8); c.stroke();                                  // fork tines
+      c.beginPath(); c.moveTo(C - 30, cy - 8); c.quadraticCurveTo(C - 20, cy + 4, C - 10, cy - 8); c.stroke();
+      c.beginPath(); c.moveTo(C - 20, cy + 2); c.lineTo(C - 20, cy + 28); c.stroke();                   // fork handle
+      c.beginPath(); c.moveTo(C + 20, cy + 28); c.lineTo(C + 20, cy - 4); c.stroke();                   // knife handle
+      c.beginPath(); c.moveTo(C + 20, cy - 4); c.lineTo(C + 20, cy - 30); c.quadraticCurveTo(C + 32, cy - 22, C + 30, cy - 4); c.closePath(); c.fill(); c.stroke();
+    } else if (kind === 'fullSki') {
+      c.lineWidth = 9;
+      for (const dx of [-11, 11]) { c.beginPath(); c.moveTo(C + dx - 12, cy + 26); c.lineTo(C + dx + 10, cy - 24); c.stroke(); }
+      c.lineWidth = 7;
+      for (const dx of [-11, 11]) { c.beginPath(); c.moveTo(C + dx - 2, cy + 6); c.lineTo(C + dx + 22, cy + 2); c.stroke(); }
+    } else {
+      for (const dx of [-17, 17]) {
+        c.beginPath(); c.arc(C + dx, cy - 8, 10, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(C + dx, cy + 24, 20, Math.PI * 1.1, Math.PI * 1.9); c.lineWidth = 11; c.stroke();
+      }
     }
+    // gauge: brimming, with a small white tick at the rim to read as "at the limit"
+    c.lineWidth = 5;
+    c.beginPath(); c.roundRect(C - 34, C + 26, 68, 16, 8); c.fillStyle = '#fff'; c.fill(); c.stroke();
+    c.beginPath(); c.roundRect(C - 31, C + 29, 62, 10, 5); c.fillStyle = pal[1]; c.fill();
+    c.lineWidth = 3; c.strokeStyle = '#fff';
+    for (const dx of [-12, 2, 16]) { c.beginPath(); c.moveTo(C + dx, C + 30); c.lineTo(C + dx, C + 38); c.stroke(); }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -124,7 +155,7 @@ export class ProblemIcons {
     this.group.name = 'problemIcons';
     game.scene.add(this.group);
     this.mats = {};
-    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'hurt', 'careFull', 'lost']) {
+    for (const k of ['queue', 'queueCrit', 'shuttle', 'snow', 'full', 'fullCup', 'fullFork', 'fullSki', 'hurt', 'careFull', 'lost']) {
       const m = new THREE.SpriteMaterial({ map: drawIcon(k), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
       this.mats[k] = m;
     }
@@ -207,7 +238,7 @@ export class ProblemIcons {
       if (!f) { f = { ema: 0, on: false }; this._full.set(b.id, f); }
       f.ema += (rt.occupancy / rt.capacity - f.ema) * 0.35;
       if (f.on ? f.ema < FULL_OFF : f.ema >= FULL_ON) f.on = !f.on;
-      if (f.on) this._put('full', 'building', b.id, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
+      if (f.on) this._put(FULL_ICON[BUILDINGS[b.type]?.need] || 'full', 'building', b.id, b.x, terrain.heightAt(b.x, b.z) + BUILDING_UP, b.z);
     }
     // care buildings: every bed taken and casualties queuing
     if (g.patrol?.cares) {

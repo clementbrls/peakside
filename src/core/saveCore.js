@@ -103,7 +103,7 @@ export function migrateState(state) {
   for (const k of ['pistes', 'lifts', 'buildings', 'decorations', 'terrainEdits', 'removedTrees', 'loans']) {
     if (!Array.isArray(s[k])) s[k] = [];
   }
-  s.options = Object.assign({ nightReport: true }, s.options || {});
+  s.options = Object.assign({ nightReport: true, nightPause: false }, s.options || {});
   s.prices = Object.assign({ ticket: 18, foodMult: 1, lodgingMult: 1 }, s.prices || {});
   if (typeof s.prices.followAdvised !== 'boolean') s.prices.followAdvised = false;   // older saves keep the price the player chose
   s.missions = s.missions || {};

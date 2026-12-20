@@ -41,11 +41,22 @@ export class InvestorCard {
     const s = this.game.state;
     const weeks = Math.max(1, o.expires - ((s.time.season - 1) * TIME.SEASON_WEEKS + s.time.day));
     const min = this._min.has(o.n) || this._toolMin === o.n;
-    const key = `${o.n}|${o.type}|${o.guests}|${weeks}|${min}|${s.money >= this.inv.partnerCost(o.type)}`;
+    // affordability is NOT part of the key: it flips as the money moves, and rebuilding would replace the button under the pointer
+    const key = `${o.n}|${o.type}|${o.guests}|${weeks}|${min}`;
     if (force || key !== this._key) { this._key = key; this._build(o, weeks, min); }
+    this._syncShort();
+  }
+
+  /** "can't afford it yet" look of the partnership button, toggled in place */
+  _syncShort() {
+    const b = this._partnerBtn, o = this.inv?.offer;
+    if (!b || !o || !b.isConnected) return;
+    const g = this.game;
+    b.classList.toggle('inv-short', !g.state.sandbox && g.state.money < this.inv.partnerCost(o.type));
   }
 
   _build(o, weeks, min) {
+    this._partnerBtn = null;
     const g = this.game, inv = this.inv, def = BUILDINGS[o.type], r = this.root;
     r.hidden = false;
     r.className = `ev-card inv-card${min ? ' ev-min' : ''}`;
@@ -89,7 +100,7 @@ export class InvestorCard {
         el('b', { text: t('investor.deal.freeTitle') }),
         el('span', { text: t('investor.deal.freeText', { tax: fmtMoney(Math.round(tax * o.guests)) }) }),
       ]),
-      el('button', { class: `btn btn-primary inv-deal${!g.state.sandbox && g.state.money < cost ? ' inv-short' : ''}`, onclick: () => place('partner') }, [
+      this._partnerBtn = el('button', { class: 'btn btn-primary inv-deal', onclick: () => place('partner') }, [
         el('b', { text: t('investor.deal.partnerTitle', { cost: fmtMoney(cost) }) }),
         el('span', { text: t('investor.deal.partnerText', { share: fmtMoney(share) }) }),
       ]),

@@ -236,7 +236,6 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 .undo-pill:active { transform: scale(.96); }
 .up-ico { display: flex; color: var(--accent); }
 .up-ico .ico { width: 18px; height: 18px; }
-.up-sec { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .tb-menu { box-sizing: border-box;
   position: absolute; bottom: calc(100% + 14px); width: max-content; max-width: calc(calc(100vw / var(--ui-zoom, 1)) - 16px); padding: 10px 12px 12px;
@@ -1441,3 +1440,10 @@ html { -webkit-tap-highlight-color: transparent; }
 .ff-row .pos { color: var(--good); } .ff-row .neg { color: var(--bad); }
 .ff-row .ff-why { color: var(--muted); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 560px) { .ff-row { grid-template-columns: 50px 76px 1fr; } .ff-row .ff-why { grid-column: 1 / -1; } }
+
+/* weekly report card, folded once the next week has begun: stays until closed, no countdown, no Continue */
+.nc-x { position: absolute; top: 4px; right: 4px; font-size: 20px; padding: 0 7px; }
+.night-card.past .nc-ringbox, .night-card.past .nc-go, .night-card.past .nc-fb, .night-card.past .nc-stats { display: none; }
+.night-card.past { gap: 4px; padding: 8px 12px; width: 220px; opacity: .94; }
+.night-card.past .nc-net { font-size: 22px; }
+.night-card.past .nc-btns .btn { font-size: 12.5px; padding: 5px 8px; }

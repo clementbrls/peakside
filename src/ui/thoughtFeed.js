@@ -182,22 +182,41 @@ export class ThoughtFeed {
 
     const sig = arr.map((x) => `${x.gid}:${x.ids.size}`).join(';');
     if (sig === this._sig) { this._lines = arr; return; }
+    const forced = this._sig === '';   // list was wiped (journal mode, language, new game): start from scratch
     this._sig = sig;
     this._lines = arr;
-    this.list.replaceChildren();
+    if (forced && this._rows) { this._rows.clear(); this.list.replaceChildren(); }
+    // keyed update: a line keeps its node while it lives (text / count written in place), so a click that starts on a
+    // line is never lost to a rebuild when a new thought arrives between pointerdown and click
+    const rows = this._rows || (this._rows = new Map());
     if (!arr.length) {
-      this.list.append(el('li', { class: 'th-empty', text: t('feed.empty') }));
+      rows.clear();
+      this.list.replaceChildren(el('li', { class: 'th-empty', text: t('feed.empty') }));
       return;
     }
-    arr.forEach((gr) => {
+    const empty = this.list.querySelector('.th-empty');
+    if (empty) empty.remove();
+    const seen = new Set();
+    arr.forEach((gr, i) => {
       const n = gr.ids.size;
-      const btn = el('button', { class: `th-line ${gr.positive ? 'th-good' : 'th-bad'}`, type: 'button', title: t('feed.go'), onclick: () => this._go(this._lines.find((x) => x.gid === gr.gid) || gr) }, [
-        el('span', { class: 'th-dot' }),
-        el('span', { class: 'th-text', text: this._text(gr) }),
-        n > 1 ? el('span', { class: 'th-n', text: t('feed.count', { n }) }) : null,
-      ]);
-      this.list.append(el('li', null, btn));
+      let row = rows.get(gr.gid);
+      if (!row) {
+        const textN = el('span', { class: 'th-text' }), countN = el('span', { class: 'th-n' });
+        const btn = el('button', { class: 'th-line', type: 'button', title: t('feed.go'), onclick: () => this._go(this._lines.find((x) => x.gid === gr.gid) || gr) }, [el('span', { class: 'th-dot' }), textN, countN]);
+        row = { li: el('li', null, btn), btn, textN, countN, tone: '', text: '', cnt: '' };
+        rows.set(gr.gid, row);
+      }
+      seen.add(gr.gid);
+      const tone = `th-line ${gr.positive ? 'th-good' : 'th-bad'}`;
+      if (row.tone !== tone) { row.tone = tone; row.btn.className = tone; }
+      const text = this._text(gr);
+      if (row.text !== text) { row.text = text; row.textN.textContent = text; }
+      const cnt = n > 1 ? t('feed.count', { n }) : '';
+      if (row.cnt !== cnt) { row.cnt = cnt; row.countN.textContent = cnt; row.countN.hidden = !cnt; }
+      const at = this.list.children[i];
+      if (at !== row.li) this.list.insertBefore(row.li, at || null);
     });
+    for (const [gid, row] of rows) if (!seen.has(gid)) { row.li.remove(); rows.delete(gid); }
   }
 
   _findByName(name) {

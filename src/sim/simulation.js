@@ -103,6 +103,9 @@ export class Simulation {
     if (emit) g.events.emit('day:start', { season: st.time.season, day: st.time.day });
   }
 
+  /** real seconds left before the next week starts by itself (-1: waiting for the player / not at night) */
+  get autoLeft() { return this.game.state.time.phase === 'night' ? this._auto : -1; }
+
   /** multiplayer guest: the host runs the demand, the nights, the events and the season end */
   _guest() { const n = this.game.net; return !!(n && n.isGuest); }
 
@@ -133,7 +136,7 @@ export class Simulation {
       }
       this.dailyEvents.update(dt);
     } else if (t.phase === 'night') {
-      if (this._auto >= 0) {
+      if (this._auto >= 0 && !g.clock.hold) {   // a modal (full report, menu...) freezes the countdown
         this._auto -= dt;
         if (this._auto < 0) { this._auto = -1; this.startNextDay(); }
       }
@@ -159,7 +162,9 @@ export class Simulation {
       t.phase = 'offseason';
       g.events.emit('season:end', this._seasonSummary());
     } else {
-      this._auto = st.options && st.options.nightReport === false ? TIME.NIGHT_SECONDS : -1;
+      // no report: a short night; report shown: the card's countdown, unless the player asked to pause at the report
+      const o = st.options || {};
+      this._auto = o.nightReport === false ? TIME.NIGHT_SECONDS : o.nightPause ? -1 : TIME.REPORT_SECONDS;
     }
   }
 

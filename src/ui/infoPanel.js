@@ -411,28 +411,44 @@ function liftView(g, id) {
 
   // ---- upgrade in place / move stations
   const upBox = el('div', { class: 'upgrade-list', style: { display: 'none', flexDirection: 'column', gap: '6px' } });
+  // Buttons are built once per set of options and then only updated in place (text / disabled look): the money changes
+  // many times a second, and a node replaced between pointerdown and click loses the click.
+  let upSig = '', upRows = [];
   const renderUpgrades = () => {
-    clear(upBox);
     const opts = g.lifts?.upgradeOptions?.(id) || [];
-    upBox.append(el('div', { class: 'sw-sub', text: t('panel.lift.upgradeHint') }));
-    for (const o of opts) {
-      const d = LIFTS[o.type];
+    const sig = opts.map((o) => o.type).join('|');
+    if (sig !== upSig) {
+      upSig = sig;
+      clear(upBox);
+      upBox.append(el('div', { class: 'sw-sub', text: t('panel.lift.upgradeHint') }));
+      upRows = opts.map((o) => {
+        const nameN = el('span', { style: { fontWeight: '800' }, text: t(`ui.item.${o.type}`) });
+        const subN = el('span', { class: 'sw-sub', style: { fontWeight: '600' } });
+        const priceN = el('span', { style: { fontWeight: '800' } });
+        const b = el('button', { class: 'btn wide', type: 'button', style: { justifyContent: 'space-between', display: 'flex', gap: '8px', textAlign: 'left' } }, [
+          el('span', { style: { display: 'flex', flexDirection: 'column' } }, [nameN, subN]),
+          priceN,
+        ]);
+        b.dataset.type = o.type;
+        b.onclick = () => {
+          const cur = (g.lifts?.upgradeOptions?.(id) || []).find((x) => x.type === o.type) || o;
+          if (cur.locked) { g.events.emit('toast', { text: t('ui.requiresStars', { n: cur.stars }), kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
+          if (!cur.valid) { g.events.emit('toast', { text: cur.reason, kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
+          g.lifts.upgrade(id, o.type);
+        };
+        upBox.append(b);
+        return { type: o.type, b, subSet: cached(subN), priceSet: cached(priceN), op: '' };
+      });
+    }
+    for (const row of upRows) {
+      const o = opts.find((x) => x.type === row.type);
+      if (!o) continue;
       const disabled = o.locked || !o.valid || !o.affordable;
       const sub = o.locked ? `${o.stars}\u2605 ${t('panel.lift.upgradeLocked')}` : !o.valid ? o.reason : !o.affordable ? t('lift.reason.cantAfford') : `${Math.round(liftFlow(o.type) * 60)} / min`;
-      const b = el('button', { class: 'btn wide', type: 'button', style: { justifyContent: 'space-between', opacity: disabled ? '0.5' : '1', display: 'flex', gap: '8px', textAlign: 'left' } }, [
-        el('span', { style: { display: 'flex', flexDirection: 'column' } }, [
-          el('span', { style: { fontWeight: '800' }, text: t(`ui.item.${o.type}`) }),
-          el('span', { class: 'sw-sub', style: { fontWeight: '600' }, text: sub }),
-        ]),
-        el('span', { style: { fontWeight: '800' }, text: o.locked ? `\u2605${o.stars}` : fmtMoney(o.cost) }),
-      ]);
-      b.dataset.type = o.type;
-      b.onclick = () => {
-        if (o.locked) { g.events.emit('toast', { text: t('ui.requiresStars', { n: o.stars }), kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
-        if (!o.valid) { g.events.emit('toast', { text: o.reason, kind: 'bad' }); g.events.emit('sfx', { name: 'error' }); return; }
-        g.lifts.upgrade(id, o.type);
-      };
-      upBox.append(b);
+      row.subSet(sub);
+      row.priceSet(o.locked ? `\u2605${o.stars}` : fmtMoney(o.cost));
+      const op = disabled ? '0.5' : '1';
+      if (row.op !== op) { row.op = op; row.b.style.opacity = op; }
     }
   };
   let upOpen = false;
@@ -767,21 +783,35 @@ function upgradeBlock(g, id) {
     return fx.join(' · ');
   };
   let sig = '';
+  // cards are rebuilt only when the set of upgrades / owned flags changes; affordability is toggled in place
+  let btns = [];
   const render = () => {
     const b = findIn(g, 'buildings', id);
     if (!b) return;
     const opts = g.buildings?.upgradeOptions?.(id) || [];
-    const s2 = opts.map((o) => `${o.id}${o.owned ? 1 : 0}${o.affordable ? 1 : 0}`).join('|');
-    if (s2 === sig) return;
-    sig = s2;
-    list.replaceChildren(...opts.map((o) => el('div', { class: `upg-card${o.owned ? ' owned' : ''}` }, [
-      el('div', { class: 'upg-txt' }, [
-        el('span', { class: 'upg-name' }, [el('span', { html: icon('upgrade', 15) }), el('span', { text: t(`upg.${b.type}.${o.id}`) })]),
-        el('span', { class: 'upg-fx', text: fxText(o.def) }),
-      ]),
-      o.owned ? el('span', { class: 'upg-own', text: t('upg.owned') })
-        : el('button', { class: `btn btn-small${o.affordable ? ' btn-primary' : ''}`, type: 'button', text: t('upg.buy', { cost: fmtMoney(o.cost) }), onclick: () => { g.buildings?.upgrade?.(id, o.id); render(); } }),
-    ])));
+    const s2 = opts.map((o) => `${o.id}${o.owned ? 1 : 0}`).join('|');
+    if (s2 !== sig) {
+      sig = s2;
+      btns = [];
+      list.replaceChildren(...opts.map((o) => {
+        let btn = null;
+        if (!o.owned) {
+          btn = el('button', { class: 'btn btn-small', type: 'button', text: t('upg.buy', { cost: fmtMoney(o.cost) }), onclick: () => { g.buildings?.upgrade?.(id, o.id); render(); } });
+          btns.push({ id: o.id, btn });
+        }
+        return el('div', { class: `upg-card${o.owned ? ' owned' : ''}` }, [
+          el('div', { class: 'upg-txt' }, [
+            el('span', { class: 'upg-name' }, [el('span', { html: icon('upgrade', 15) }), el('span', { text: t(`upg.${b.type}.${o.id}`) })]),
+            el('span', { class: 'upg-fx', text: fxText(o.def) }),
+          ]),
+          o.owned ? el('span', { class: 'upg-own', text: t('upg.owned') }) : btn,
+        ]);
+      }));
+    }
+    for (const x of btns) {
+      const o = opts.find((q) => q.id === x.id);
+      if (o) x.btn.classList.toggle('btn-primary', !!o.affordable);
+    }
   };
   render();
   const offs = [g.events.on('money:changed', render), g.events.on('buildings:changed', render)];
