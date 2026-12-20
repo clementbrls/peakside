@@ -13,7 +13,7 @@
 //   WALK_LINK_RADIUS, and between a village and any point within HOME_WALK_RADIUS, if the walk climbs at most
 //   WALK_MAX_RISE. A piste works when its start is reachable from a village and its end leads back to one.
 import {
-  upgradeSum, PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE,
+  upgradeSum, PISTE, LIFTS, TIME, FIT, SKIER, BUILDINGS, HOME_WALK_RADIUS, WALK_LINK_RADIUS, BUILDING_ACCESS_RADIUS, WALK_MAX_RISE, WALK_RISE_COST,
   CHOICE, LEVEL_MIX, QUEUE, TRAVEL,
 } from '../config/balance.js';
 import { t, hasKey } from '../core/i18n.js';
@@ -588,8 +588,8 @@ export class Graph {
     const addWalk = (a, b, free) => {
       const d = Math.hypot(a.x - b.x, a.z - b.z);
       const rise = b.y - a.y;
-      if (free || rise <= MAX_WALK_RISE) this._addEdge('walk', a.id, b.id, d, d / SKIER.WALK_SPEED + Math.max(0, rise) * 1.2 / SKIER.WALK_SPEED);
-      if (free || -rise <= MAX_WALK_RISE) this._addEdge('walk', b.id, a.id, d, d / SKIER.WALK_SPEED + Math.max(0, -rise) * 1.2 / SKIER.WALK_SPEED);
+      if (free || rise <= MAX_WALK_RISE) this._addEdge('walk', a.id, b.id, d, d / SKIER.WALK_SPEED + Math.max(0, rise) * WALK_RISE_COST / SKIER.WALK_SPEED);
+      if (free || -rise <= MAX_WALK_RISE) this._addEdge('walk', b.id, a.id, d, d / SKIER.WALK_SPEED + Math.max(0, -rise) * WALK_RISE_COST / SKIER.WALK_SPEED);
     };
     const shares = (a, b) => a.owners.some((o) => b.owners.includes(o));
     const linked = new Set();

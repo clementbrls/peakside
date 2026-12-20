@@ -196,6 +196,9 @@ Noise  = 0.75 + 0.5·rng()
 weight = (U / RATE_REF)^SHARPNESS × (trap[L] ? 0.02 : 1) × (node with a compatible run ? MIXED_LIFT : 1)
 ```
 Starting constants: `WALK_AV = 1.5`, `WAIT_AV = 2.0`, `RATE_REF = 1.5`, `SHARPNESS = 1.5`, `MIXED_LIFT = 0.35`.
+The walk cost `cc` (and every walk edge of the graph routes and of the day plan's `planTree`) is the link's length
+plus `WALK_RISE_COST` (6, was 1.2) metres per metre it climbs: walking uphill in ski boots is costly, so a route that
+climbs to join a run half-way no longer beats the short flat walk to a lift bottom.
 `WAIT_AV` comes from a classic result of transport studies: waiting time is felt to be about twice as long as
 travel time.
 
@@ -203,6 +206,16 @@ travel time.
   - Anticipation: `× (0.6 + 0.4·min(1, (−dy + vDown[to][L]) / 150))`.
   - Run ending in a dead end for this level (`!exitOK[to][L]`): `× 0.05`. Skiers no longer go down into a cul-de-sac.
   - Run not yet skied today (last 8 runs in memory): `× (1 + 0.3·explore)`.
+  - Run reached **on foot** (Dec. 2026, a walk link or two before it in `_gather`):
+    `× clamp((−dy + vDown[to][L]) / WALK_JOIN_V, WALK_JOIN_MIN, 1)` with `WALK_JOIN_V = 30` m, `WALK_JOIN_MIN = 0.03`.
+    A run is worth walking to only for the skiing it gives. Before, the anticipation floor (0.6) made the flat tail of
+    a run that ends at the lift next door look as good as the lift: at Val Mélèze (player save, season 1 week 13)
+    a third of the skiers choosing on the spot at the Chalets d'Or walked 110 m to a junction of La Forêt to glide its last 64 m
+    (+0.7 m) into the Téléski du Plan, 70 m from the village, and skiers at that lift bottom walked to the junction
+    and skied back to it; on the automatic players' resorts, skiers looped "walk back up 25 m, ski the same 26 m"
+    for hours (it counted as runs, gave mood and piled them up). Joining a run on foot from where you stand is still
+    chosen when it leads to real skiing.
+  - Crowded run (§ GDD "Crowded pistes", `CROWD`): `× (1 − AVOID·excess)` with the run's smoothed crowding.
 - **Mixed node** (intermediate station): `MIXED_LIFT = 0.35` means that about 75 % of skiers keep descending and
   25 % redo the top. It is tuned with telemetry (§5, step 9).
 - **Link** (lift with no run of its own at its top: `!trap && !(vSki > 0) && vLink > 0`): its trip is spread over

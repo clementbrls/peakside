@@ -240,6 +240,13 @@ export function computeAdvice(game, opts = {}) {
     if (ungroomed) add('badSnowGroom', 'warn', 64, { name: nameOf(ungroomed) });
     else add(worstP && !worstP.snowmaking ? 'badSnowMaking' : 'badSnow', 'warn', 64, { name: nameOf(worstP) });
   }
+  // --- crowded pistes (CROWD): the most named one -> widen it (its panel) or add a parallel piste
+  {
+    let cid = 0, cn = 0;
+    for (const k in cmp) if (k.startsWith('crowded:') && cmp[k] > cn) { cn = cmp[k]; cid = +k.slice(8); }
+    const cp = cid ? st.pistes.find((p) => p.id === cid) : null;
+    if (cp && sig(cn)) add('crowdedPiste', 'warn', 65, { name: nameOf(cp) });
+  }
   if (sig(cmp.closed)) {
     const shut = st.lifts.find((l) => l.open === false);
     add(shut ? 'closedLift' : 'closed', 'info', 55, { name: nameOf(shut) });

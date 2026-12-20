@@ -5,7 +5,7 @@
 // Movement follows the navigation graph (src/sim/graph.js). Rendering = two InstancedMeshes (upright / seated).
 import * as THREE from 'three';
 import {
-  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, TRAVEL, PATROL, waitMinutes,
+  SKIER, FIT, CHOICE_WEIGHT, LEVEL_MIX, BUILDINGS, TIME, PISTE, QUEUE, CHOICE, TRAVEL, PATROL, CROWD, waitMinutes,
   upgradeSum, UPGRADE_COLD_TEMP,
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
@@ -147,6 +147,7 @@ class Agent {
     this.returning = false; this.missed = false; this.recentPistes.fill(0); this.rpI = 0;
     this.patience = 0; this.switchT = 0; this.perceived = 0; this.lapMood0 = 0; this.runLift = 0; this.rides = 0;
     this.qDown = false; this.downloads = 0; // in the line / on the ride DOWN of eLift (graph 'down' edge)
+    this.crowdX = 0; this.crowdT = 0;       // piste crowding met on the current piste segment: sum of excess x dt, time
     // day plan (first choice of the day, _planDay): target lift, path to it (this.path[pathI..pathN-1]), graph version
     this.planned = false; this.dest = 0; this.pathI = 0; this.pathN = 0; this.destVer = -1;
     // ski patrol: piste + position of the injury, time waited, patroller on the way (-1), reachability by a post
@@ -185,7 +186,9 @@ export class SkierSystem {
     // per-day flow telemetry (flowReport): real agents gone today, their rides, sectors seen, explorers
     this.flow = { gone: 0, rides: 0, seen2: 0, explorers: 0, explorersSeen2: 0, balks: 0, switches: 0, abandons: 0, homeRush: 0, missed: 0, shuttle: 0, downloads: 0, plans: 0, planFar: 0, planSki: 0,
       // where the skiers' day goes (agent-seconds by activity, flowReport / tools/autoplay.js) and pistes skied
-      runs: 0, tired: 0, lvFedUp: 0, lvBlocked: 0, lvNothing: 0, lvNoExit: 0, lvSad: 0, lvRush: 0, tSki: 0, tRide: 0, tQueue: 0, tWalk: 0, tIn: 0, tOther: 0 };
+      runs: 0, tired: 0, lvFedUp: 0, lvBlocked: 0, lvNothing: 0, lvNoExit: 0, lvSad: 0, lvRush: 0, tSki: 0, tRide: 0, tQueue: 0, tWalk: 0, tIn: 0, tOther: 0,
+      // piste crowding (CROWD): agent-seconds of skiing on a crowded section, and the excess summed over them
+      tCrowd: 0, tCrowdX: 0 };
     this._waitOf = (id, down) => { const r = this.game.lifts.getRuntime(id); return r ? (down ? r.downEma : r.waitEma) : 0; };
     this._hungerK = 1;
     this.dayPlan = true;      // day plan at the first choice of the day (_planDay); false = local choice only (A/B checks)
@@ -195,6 +198,9 @@ export class SkierSystem {
     this.injuryMul = 1;      // dev panel multiplier
     this._risk = new Map();  // pisteId -> risk factor (snow, grooming, nets, storm, crowding), refreshed every RISK_PERIOD
     this._riskT = 0;
+    // piste crowding (CROWD): per piste, skiers counted by section (time-averaged over CROWD.PERIOD), refreshed in update
+    this._crowd2 = new Map();  // pisteId -> {n, len, width, acc: Float32Array, x: Float32Array (excess 0..1), level, ema, dayMax, people}
+    this._crowdT = 0; this._crowdAcc = 0;
     this._duskT = 0; this._duskScan = 0; this._duskLeft = -1;   // end of day wait (nightReady)
   }
 
@@ -410,6 +416,8 @@ export class SkierSystem {
     if (this.active === 0) { this._acc = 0; this.unseen = 0; this.people = 0; }
     const f = this.flow;
     for (const k in f) f[k] = 0;
+    for (const c of this._crowd2.values()) { c.dayMax = 0; c.ema = 0; c.level = 0; c.people = 0; c.acc.fill(0); c.x.fill(0); }
+    this._crowdAcc = 0;
   }
 
   /** day end: everybody leaves (the mood of the day is the weighted mood of the agents: nobody is credited for free) */
@@ -522,6 +530,8 @@ export class SkierSystem {
       this._hungerK = mn >= L.from && mn < L.to ? L.hunger : 1; // lunch dip in the lines (LIFT_MODEL §3.2)
       this._riskT -= simDt;
       if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); }
+      this._crowdT -= simDt; this._crowdAcc += sdt;
+      if (this._crowdT <= 0) { this._crowdT = CROWD.PERIOD; this._refreshCrowd(); }
       for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
     } else if (simDt > 0) this.simClock += simDt;
     if (!this.game.headless) this._updateMeshes();
@@ -849,7 +859,17 @@ export class SkierSystem {
     const slope = -_dir.y / h;
     const fit = FIT[a.level][a.eDiff];
     const factor = clamp(0.45 + slope * 2, 0.35, 1.25) * (fit < 0 ? 0.75 : 1);
-    const vt = PISTE.SKI_SPEED[a.level] * TRAVEL.SKI_SPEED_SCALE * factor;
+    // crowding of the section (CROWD): the skier counts in it, and slows down when it is crowded
+    let cx = 0;
+    const cr = this._crowd2.get(a.ePiste);
+    if (cr) {
+      const i = Math.max(0, Math.min(cr.n - 1, (a.s / CROWD.BIN) | 0));
+      cr.acc[i] += a.w * dt;
+      cx = cr.x[i];
+      if (cx > 0) { a.crowdX += cx * dt; this.flow.tCrowd += dt; this.flow.tCrowdX += cx * dt; }
+    }
+    a.crowdT += dt;
+    const vt = PISTE.SKI_SPEED[a.level] * TRAVEL.SKI_SPEED_SCALE * factor * (1 - CROWD.SLOW * cx);
     a.v += (vt - a.v) * Math.min(1, dt * 1.4);
     const ds = a.v * dt;
     a.s += ds;
@@ -1236,6 +1256,9 @@ export class SkierSystem {
       if (e.kind === 'piste') {
         w = this._scorePiste(a, e, L);
         if (FIT[L][e.difficulty] >= 0) useful++;
+        // joining a piste on foot is only worth the skiing it gives (CHOICE.WALK_JOIN_V): never a walk to the flat
+        // tail of a piste that ends at the lift next door, nor a walk back up to ski the same 30 m again
+        if (this._cw[i] >= 0) w *= clamp((Math.max(0, -e.dy) + gr.vDownAt(e.to, L)) / CHOICE.WALK_JOIN_V, CHOICE.WALK_JOIN_MIN, 1);
       } else {
         w = this._scoreLift(a, e, L, this._cc[i], hasPiste, hasCarpet, minutes);
         const val = e.val;
@@ -1432,6 +1455,8 @@ export class SkierSystem {
     let w = CHOICE_WEIGHT[fit];
     if (e.pisteId === a.lastPiste && !(e.s0 > 0 && Math.abs(e.s0 - a.es1) < 1)) w *= 0.35;
     w *= 0.7 + 0.3 * this._pisteQuality(e.pisteId);
+    const cr = this._crowd2.get(e.pisteId);   // a crowded piste: another one when there is a choice (CROWD.AVOID)
+    if (cr && cr.ema > 1) w *= 1 - CROWD.AVOID * Math.min(1, (cr.ema - 1) / (CROWD.FULL - 1));
     w *= 0.6 + 0.4 * Math.min(1, (Math.max(0, -e.dy) + gr.vDownAt(e.to, L)) / 150);
     if (!gr.exitAt(e.to, L)) w *= 0.05;
     const rp = a.recentPistes;
@@ -1629,6 +1654,7 @@ export class SkierSystem {
       if (!rt) { this._backToNode(a); return; }
       a.eKind = E_PISTE; a.state = ST_SKI;
       a.ePiste = e.pisteId; a.es0 = e.s0; a.es1 = e.s1; a.eDiff = e.difficulty; a.s = e.s0;
+      a.crowdX = 0; a.crowdT = 0;
       a.v = 1.5;
       const hw = rt.width / 2;
       a.lat0 = (g.rng() * 2 - 1) * hw * 0.3;
@@ -1715,6 +1741,16 @@ export class SkierSystem {
       default: a.mood += M.runWayTooHard * frac; break;
     }
     a.mood += M.qualityFactor * (q - 0.5) * frac;
+    // crowding met on the way down (CROWD): less fun, and they say where
+    const crowd = a.crowdT > 0 ? a.crowdX / a.crowdT : 0;
+    a.crowdX = 0; a.crowdT = 0;
+    if (crowd > 0) {
+      a.mood += CROWD.MOOD * crowd * frac;
+      if (crowd >= CROWD.COMPLAIN && frac >= 0.25) {
+        this._note(a, 'complaints', 'crowded:' + id);
+        if (g.rng() < 0.5) this._think(a, 'crowded', false, { name: pname });
+      }
+    }
     if (frac < 0.4) { /* short segment of a longer run: no commentary */ } else if (fit <= -1) {
       this._think(a, 'tooHard', false, { diff: t(`skier.diff.${a.eDiff}`) });
       this._note(a, 'complaints', 'tooHard');
@@ -1829,6 +1865,65 @@ export class SkierSystem {
   /** jacket colour of a skier (THREE.Color, shared: do not modify) */
   colorOf(a) { return PALETTE[a.color] || PALETTE[0]; }
 
+  /**
+   * Piste crowding (CROWD), every CROWD.PERIOD: the people counted on each section over the period (accumulated by
+   * _stepSki, O(1) per skier and step) -> crowding = people x COMFORT_M2 / (section length x width) -> excess per
+   * section (0 under 1, 1 at FULL), read by the skiers until the next count. Per piste: `level` = crowding felt by
+   * its skiers (people-weighted mean over the sections), `ema` (smoothed, panel / choice), `dayMax`, `people` now.
+   */
+  _refreshCrowd() {
+    const g = this.game, C = CROWD, map = this._crowd2;
+    const el = this._crowdAcc;
+    this._crowdAcc = 0;
+    if (!(el > 0)) return;
+    const kEma = 1 - Math.exp(-el / C.EMA_TAU);
+    const live = this._crowdLive || (this._crowdLive = new Set());
+    live.clear();
+    for (const p of g.state.pistes) {
+      const rt = g.pistes.getRuntime(p.id);
+      if (!rt || !(rt.length > 0)) continue;
+      live.add(p.id);
+      const len = rt.length, width = Math.max(PISTE.WIDTH_MIN, rt.width || p.width || PISTE.WIDTH_DEFAULT);
+      const n = Math.max(1, Math.ceil(len / C.BIN));
+      let c = map.get(p.id);
+      if (!c || c.n !== n) {
+        c = { n, len, width, acc: new Float32Array(n), x: new Float32Array(n), level: 0, ema: c ? c.ema : 0, dayMax: c ? c.dayMax : 0, people: 0 };
+        map.set(p.id, c);
+        continue;   // sections changed: count again from now
+      }
+      c.len = len; c.width = width;
+      // people per section over the period, then the crowding of each section over it and its two neighbours (a
+      // ~3 x BIN window: the slow first metres after a lift and the run-out to the next one do not read as a jam alone)
+      const pp = c.acc;
+      for (let i = 0; i < n; i++) pp[i] /= el;
+      let sum = 0, sumC = 0;
+      for (let i = 0; i < n; i++) {
+        const people = pp[i];
+        const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
+        let pw = 0, lw = 0;
+        for (let j = i0; j <= i1; j++) { pw += pp[j]; lw += Math.max(C.BIN * 0.5, Math.min(C.BIN, len - j * C.BIN)); }
+        const k = pw > 0 ? pw * C.COMFORT_M2 / (lw * width) : 0;
+        c.x[i] = k > 1 ? Math.min(1, (k - 1) / (C.FULL - 1)) : 0;
+        if (people > 0) { sum += people; sumC += people * k; }
+      }
+      pp.fill(0);
+      c.people = sum;
+      c.level = sum > 0 ? sumC / sum : 0;
+      c.ema += (c.level - c.ema) * kEma;
+      if (c.ema > c.dayMax) c.dayMax = c.ema;
+    }
+    for (const id of map.keys()) if (!live.has(id)) map.delete(id);
+  }
+
+  /**
+   * Crowding of a piste for the info panel / advice: `level` = smoothed crowding its skiers feel (1 = busy limit,
+   * CROWD), `dayMax` = the highest of the day, `people` = skiers on it now (represented, not drawn). null = unknown.
+   */
+  pisteCrowd(id) {
+    const c = this._crowd2.get(id);
+    return c ? { level: c.ema, dayMax: c.dayMax, people: c.people } : null;
+  }
+
   /** per-piste risk factor (snow quality, grooming, safety nets, storm, crowding), refreshed every RISK_PERIOD */
   _refreshRisk() {
     const g = this.game, P = PATROL, R = this._risk;
@@ -1846,7 +1941,7 @@ export class SkierSystem {
       if (p.safetyNets) r *= P.NETS_FACTOR;
       const rt = g.pistes.getRuntime(p.id);
       const n = crowd.get(p.id) || 0;
-      if (rt && n > 1) r *= 1 + Math.min(1, P.RISK_CROWD * n / Math.max(1, rt.length / 100));
+      if (rt && n > 1) r *= 1 + Math.min(1, P.RISK_CROWD * n / Math.max(1, rt.length / 100) * PISTE.WIDTH_DEFAULT / Math.max(PISTE.WIDTH_MIN, rt.width || PISTE.WIDTH_DEFAULT));
       R.set(p.id, r);
     }
   }

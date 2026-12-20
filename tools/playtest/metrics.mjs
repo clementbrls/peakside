@@ -68,7 +68,11 @@ export class Metrics {
     const reachL = g.graph._homeReachL || [];
     const levelReach = [0, 1, 2, 3].map((L) => Math.round(Math.max(0, ...reachL.map((r) => r[L] || 0))));
     const villagesNoLevel = [0, 1, 2].map((L) => reachL.filter((r) => !(r[L] > 0)).length);
+    // piste crowding (CROWD): % of the skiing time spent on a crowded section, the mean excess there, the busiest piste
+    let crowdMax = 0;
+    for (const p of s.pistes || []) { const c = g.skiers.pisteCrowd?.(p.id); if (c && c.dayMax > crowdMax) crowdMax = c.dayMax; }
     this._day = {
+      crowd: f.tSki > 0 ? (100 * (f.tCrowd || 0)) / f.tSki : 0, crowdX: f.tCrowd > 0 ? f.tCrowdX / f.tCrowd : 0, crowdMax,
       agents: f.gone,
       runs: f.gone ? f.runs / f.gone : 0, rides: f.gone ? f.rides / f.gone : 0, seen2: f.gone ? f.seen2 / f.gone : 0,
       share: tot > 0 ? { ski: pct(f.tSki), ride: pct(f.tRide), queue: pct(f.tQueue), walk: pct(f.tWalk), inside: pct(f.tIn), other: pct(f.tOther) } : null,
@@ -104,6 +108,7 @@ export class Metrics {
       balks: d.balks || 0, abandons: d.abandons || 0, left: d.left || null,
       levelReach: d.levelReach || null, villagesNoLevel: d.villagesNoLevel || null,
       injuries: h.injuries || 0, missedReturns: h.missedReturns || 0,
+      crowd: r1(d.crowd), crowdX: r2(d.crowdX), crowdMax: r2(d.crowdMax),
       events: (s.stats.history.length && Array.isArray(h.events)) ? h.events.map((e) => e.id) : [],
       debt: Math.round(debt), loans: (s.loans || []).length,
       built, ...extra,
@@ -194,6 +199,9 @@ export function seasonRows(weeks) {
       visitors: sum((r) => r.visitors), avgVisitors: Math.round(avg((r) => r.visitors)), bestVisitors: Math.max(...rows.map((r) => r.visitors)),
       runs: r2(avg((r) => r.runs, withSkiers)), rides: r2(avg((r) => r.rides, withSkiers)), farRides: r1(avg((r) => r.farRides, withSkiers)), share,
       wait: r1(avg((r) => r.wait, withSkiers)), mood: r1(avg((r) => r.mood, withSkiers)),
+      // piste crowding: mean % of the skiing time on a crowded section, worst week, busiest piste of the season
+      crowd: r1(avg((r) => r.crowd, withSkiers)), crowdWorst: r1(Math.max(0, ...withSkiers.map((r) => r.crowd || 0))),
+      crowdMax: r2(Math.max(0, ...withSkiers.map((r) => r.crowdMax || 0))),
       balks: sum((r) => r.balks), balksPerAgent: agents ? r2(sum((r) => r.balks) / agents) : 0,
       left, leftShare: agents ? Object.fromEntries(Object.entries(left).map(([k, v]) => [k, r2(v / agents)])) : {},
       // lodging = tourist tax + partnership share (investors' hotels); missions = objective rewards; events = daily events

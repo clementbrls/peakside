@@ -68,6 +68,7 @@ export default {
   'econ.complaint.expensiveFood': 'Repas trop chers',
   'econ.complaint.stuck': 'Coincés : il a fallu rentrer à pied',
   'econ.complaint.badSnow': 'Neige de mauvaise qualité',
+  'econ.complaint.crowded': 'Piste bondée : {name}',
   'econ.complaint.crowded': 'Pistes trop encombrées',
   'econ.complaint.closed': 'Trop de pistes fermées',
   // ... et ce qu'ils ont aimé
