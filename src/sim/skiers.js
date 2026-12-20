@@ -1236,6 +1236,9 @@ export class SkierSystem {
       if (e.kind === 'piste') {
         w = this._scorePiste(a, e, L);
         if (FIT[L][e.difficulty] >= 0) useful++;
+        // joining a piste on foot is only worth the skiing it gives (CHOICE.WALK_JOIN_V): never a walk to the flat
+        // tail of a piste that ends at the lift next door, nor a walk back up to ski the same 30 m again
+        if (this._cw[i] >= 0) w *= clamp((Math.max(0, -e.dy) + gr.vDownAt(e.to, L)) / CHOICE.WALK_JOIN_V, CHOICE.WALK_JOIN_MIN, 1);
       } else {
         w = this._scoreLift(a, e, L, this._cc[i], hasPiste, hasCarpet, minutes);
         const val = e.val;

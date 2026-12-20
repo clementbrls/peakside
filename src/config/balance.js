@@ -240,6 +240,10 @@ export const BUILDING_MAX_HEIGHT_DELTA = 5;  // max terrain height difference un
 export const HOME_WALK_RADIUS = 110;         // village hub: lifts/pistes/buildings within this of a home connect to it
 export const WALK_LINK_RADIUS = 30;          // auto walk links between nearby nodes (also: piste end -> piste line junction)
 export const WALK_MAX_RISE = 12;             // a walk link never climbs more than this (m)
+// route cost of a walk link: its length + WALK_RISE_COST m per metre it climbs (boots, skis on the shoulder: Naismith's
+// rule says ~8 for a hiker). Was 1.2: a 12 m climb cost as much as 14 m on the flat, so walking up to join a piste
+// half-way looked as cheap as walking along the flat to the lift.
+export const WALK_RISE_COST = 6;
 // buildings follow the same rule: a network point within WALK_LINK_RADIUS of the building's footprint edge
 export const BUILDING_ACCESS_RADIUS = WALK_LINK_RADIUS;
 
@@ -328,6 +332,10 @@ export const CHOICE = {
   MORNING_END: 630, MORNING_UP: 0.3, RETURN_FROM: 840, RETURN_MARGIN: 10, RETURN_MARGIN_PCT: 0.2,
   PLAN_SLACK: 24,          // s-sim of slack on the way back under which a lift top loses its appeal (_planFactor)
   WALK_COST: 12,           // s-sim on foot that halve the weight of a candidate (local choice)
+  // a piste reached ON FOOT (local choice) weighs x clamp(V / WALK_JOIN_V, WALK_JOIN_MIN, 1), V = its vertical + the
+  // best compatible descent after it (graph.vDownAt): skiers no longer walk to the flat tail of a piste that ends at
+  // the lift next door, nor walk back up a junction to ski the same few metres again and again
+  WALK_JOIN_V: 30, WALK_JOIN_MIN: 0.03,
   FIRST_TIMERS: 0.5, CARPET_BOOST: 4, CONF_CARPET: 0.25, CONF_GREEN: 0.15, CONF_LESSON: 0.5,
   LUNCH: { from: 705, to: 795, hunger: 1.8 }, SHUTTLE_MOOD: -8, ACCESS_SHARE: 0.25,
   PLAN_NO_WAY_BACK: 0.01, // lift-model addition: weight x of a top from which the way home (needs a lift) can no longer fit before 16:30
