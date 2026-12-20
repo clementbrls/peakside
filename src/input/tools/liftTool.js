@@ -69,8 +69,7 @@ export class LiftTool {
     const editId = this.editId;
     this.editId = null; this.pts = null; this.held = -1;
     if (editId != null && (this.game.state.lifts || []).some((l) => l.id === editId)) this.game.events.emit('select', { kind: 'lift', id: editId });
-    this.game.networkMarkers?.setHover(null);
-    this.game.networkMarkers?.setPreviewLinks?.(null);
+    this.game.networkMarkers?.setFocus?.(null);
     this.a = null; this.cand = null; this.prev = null;
     this._offLang?.(); this._offLang = null;
     this._disposeGhost();
@@ -172,13 +171,11 @@ export class LiftTool {
     const capacity = this._row(t('lift.tip.capacity'), t('lift.tip.throughput', { n: thr }));
     const r = this.prev?.res;
     if ((!this.a && this.editId == null) || !r) {
-      g.networkMarkers?.setPreviewLinks?.(null);
+      this._focusCursor();
       const cp = this.a || this._curPt;
       if (cp && g.terrain) rows.push(this._row(t('building.tip.altitude'), fmtAlt(g.terrain.heightAt(cp.x, cp.z))));
       rows.push(capacity);
       rows.push(this._row(t('lift.tip.limits'), t('lift.tip.limitsVal', { len: dispM(def.maxLen), rise: dispM(def.maxRise) })));
-      const hov = g.networkMarkers?.hovered?.();
-      if (hov && hov.needs) rows.push(this._note(t(hov.needs), false));
       rows.push(el('div', { style: { color: '#7b86a6', marginTop: '3px' }, text: t(this.editId != null ? 'lift.tool.movePick' : this.a ? 'lift.tool.pickTop' : 'lift.tool.pickBottom') }));
     } else {
       const clamped = this.prev.clamped;
@@ -208,10 +205,13 @@ export class LiftTool {
       if (r.pylons.length) rows.push(this._row(t('lift.tip.pylons'), String(r.pylons.length)));
       const { bottom, top } = this.prev;
       const lopts = this.editId != null ? { ignoreLift: this.editId } : {};
-      const lb = linkStatus(g, 'bottom', bottom.x, bottom.z, lopts);
-      const lt = linkStatus(g, 'top', top.x, top.z, lopts);
-      g.networkMarkers?.setPreviewLinks?.([lb.path, lt.path].filter(Boolean));
-      rows.push(this._note(lb.text, lb.ok), this._note(lt.text, lt.ok));
+      // what each station connects to is drawn on the map (NetworkMarkers.setFocus): no sentence here
+      const hp = this.editId != null ? (this.held >= 0 ? this.pts?.[this.held] : null) : this._curPt;
+      const hotB = !!hp && Math.hypot(hp.x - bottom.x, hp.z - bottom.z) < Math.hypot(hp.x - top.x, hp.z - top.z);
+      g.networkMarkers?.setFocus?.([
+        { st: linkStatus(g, 'bottom', bottom.x, bottom.z, lopts), x: bottom.x, z: bottom.z, hot: !!hp && hotB },
+        { st: linkStatus(g, 'top', top.x, top.z, lopts), x: top.x, z: top.z, hot: !!hp && !hotB },
+      ]);
       if (clamped) rows.push(this._note(t('lift.tool.clamped', { max: dispM(def.maxLen), rise: dispM(def.maxRise) }), false));
       if (!r.valid) {
         rows.push(el('div', { style: { color: '#e0605e', marginTop: '3px', maxWidth: '300px', whiteSpace: 'normal' }, text: r.reason }));
@@ -223,6 +223,16 @@ export class LiftTool {
       }
     }
     this.tip.replaceChildren(...rows);
+  }
+
+  /** before the first station: what a station put on the snapped point would connect to (nothing when free) */
+  _focusCursor() {
+    const g = this.game, mk = g.networkMarkers;
+    const p = this.editId == null && !this.a ? this._curPt : null;
+    if (!mk) return;
+    if (!p || !p.kind) { mk.setFocus(null); return; }
+    const role = p.kind === 'pisteStart' ? 'top' : 'bottom';
+    mk.setFocus([{ st: linkStatus(g, role, p.x, p.z), x: p.x, z: p.z, hot: true }]);
   }
 
   _placeTip(ev) {
@@ -530,8 +540,7 @@ export class LiftTool {
     }
     const p = this._snap(hit);
     this._curPt = p;
-    const mk = this.game.networkMarkers;
-    if (mk) mk.setHover(p.kind ? mk.markerKey(p.kind, p.ref) : null);
+    this.game.networkMarkers?.setCursorHint?.(p.kind ? null : p.x, p.z);
     if (!this.a) {
       this._drawGhost(p, null, null);
       this._refreshTip();

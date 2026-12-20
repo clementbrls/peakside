@@ -14,7 +14,7 @@ import { fmtAlt } from '../../ui/kit.js';
 import { gapText } from '../../ui/goal.js';
 import { getBuildingModel, getDecorationModel } from '../../entities/meshes.js';
 import { createUndoButton, ensureUndo } from '../../core/undo.js';
-import { buildingLinkStatus, LEVEL_COLORS } from '../../entities/networkMarkers.js';
+import { buildingLinkStatus } from '../../entities/networkMarkers.js';
 import { dispM } from '../../world/altitude.js';
 import { uiPx, uiZoom } from '../../ui/uiScale.js';
 
@@ -134,7 +134,7 @@ export class BuildTool {
       this._ghost = this._plane = null;
     }
     this._tip?.remove(); this._tip = null;
-    this.game.networkMarkers?.setPreviewLinks(null);
+    this.game.networkMarkers?.setBuildingFocus?.(null);
     this._btnUndo?.dispose?.(); this._btnUndo = null;
     this._bar?.remove(); this._bar = null;
     this.cur = null;
@@ -276,11 +276,6 @@ export class BuildTool {
         if (def.stars) rows.push(this._row(t('building.tip.stars'), `${def.stars}★`, !s.sandbox && def.stars > s.stars));
         if (def.minAltitudeRatio) rows.push(this._row(t('building.tip.minAltitude'), `≥ ${fmtAlt(def.minAltitudeRatio * this.game.terrain.maxHeight)}`, pv.reason === 'altitude'));
       }
-      if (link) {
-        const ln = el('div', { class: 'bt-link', text: link.text });
-        ln.style.color = LEVEL_COLORS[link.level];
-        rows.push(ln);
-      }
       if (!pv.valid) rows.push(el('div', { class: 'bt-reason', text: t(`building.invalid.${pv.reason}`, { alt: fmtAlt((def.minAltitudeRatio || 0) * this.game.terrain.maxHeight), why: pv.landWhy || '' }) }));
       for (const r of rows) tip.append(r);
       tip.classList.toggle('bt-invalid', !pv.valid);
@@ -299,7 +294,7 @@ export class BuildTool {
 
   // ------------------------------------------------------------------ placement logic
   _moveTo(hit) {
-    if (!hit) { this.cur = null; if (this._ghost) this._ghost.visible = false; this.game.networkMarkers?.setPreviewLinks(null); this._refreshTip(); return; }
+    if (!hit) { this.cur = null; if (this._ghost) this._ghost.visible = false; this.game.networkMarkers?.setBuildingFocus?.(null); this._refreshTip(); return; }
     this._evaluate(hit.x, hit.z);
   }
 
@@ -309,7 +304,7 @@ export class BuildTool {
     let link = null;
     if (!this._isDeco && this.type !== 'home') {
       link = buildingLinkStatus(this.game, this.type, x, z, this.rot);
-      this.game.networkMarkers?.setPreviewLinks(link.path ? [link.path] : null);
+      this.game.networkMarkers?.setBuildingFocus?.(link, x, z);   // badge + footpath on the map
     }
     this.cur = { x, z, pv, link };
     const gh = this._ghost;

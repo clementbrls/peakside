@@ -67,11 +67,6 @@ export default {
   'lift.throughput': 'Débit',
   // réseau
   'lift.gender.carpet': 'm', 'lift.gender.tbar': 'm', 'lift.gender.chair2': 'm', 'lift.gender.chair4': 'm', 'lift.gender.chair6': 'm', 'lift.gender.gondola': 'f',
-  'lift.built.serves': '« {name} » construite — elle dessert {serves} ✓',
-  'lift.built.serves.one': '1 piste',
-  'lift.built.serves.many': '{n} pistes',
-  'lift.built.noPiste': '« {name} » construite — ⚠ aucune piste ne part de sa gare du haut : tracez-en une depuis là',
-  'lift.built.noFeed': '⚠ Rien n’arrive à la gare du bas : rapprochez-la de l’Accueil ou de l’arrivée d’une piste.',
   'lift.tool.hintFirst': 'Cliquez la gare du bas puis celle du haut. Placez le bas près du village ou de l’arrivée d’une piste, le haut près du départ d’une piste.',
   'lift.tool.hintFirst@touch': 'Touchez l’emplacement de la gare du bas, puis celui du haut (une 2e fois pour construire). Placez le bas près du village ou de l’arrivée d’une piste, le haut près du départ d’une piste.',
   'lift.tip.capacity': 'Capacité',

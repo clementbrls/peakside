@@ -123,7 +123,6 @@ export default {
   'building.net.pisteStart': 'Access: at the start of run {name}',
   'building.net.piste': 'Access: beside run {name}',
   'building.net.none': 'Isolated: no skier will come',
-  'building.net.flag.unlinked': 'Not linked',
   'building.net.title': 'Access',
   'building.net.fix': 'Skiers walk up to {r} m from the building’s edge (station, run start / end or run side), or {home} m around the village.',
 };

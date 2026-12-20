@@ -84,7 +84,7 @@ export class Sfx {
   }
 
   static get names() {
-    return ['click', 'build', 'cash', 'error', 'bell', 'demolish', 'toast', 'mission', 'morning', 'dusk', 'report', 'fanfare', 'whistle', 'alarm', 'rescue', 'heli'];
+    return ['click', 'snap', 'build', 'cash', 'error', 'bell', 'demolish', 'toast', 'mission', 'morning', 'dusk', 'report', 'fanfare', 'whistle', 'alarm', 'rescue', 'heli'];
   }
 
   /** ski patrol dispatch: two short whistle blasts */
@@ -118,6 +118,11 @@ export class Sfx {
   _fx_click(t) {
     this._tone(t, { f: 1500, f2: 1000, type: 'triangle', dur: 0.04, vol: 0.12, lp: 4000 });
     this._noise(t, { dur: 0.015, vol: 0.05, type: 'highpass', f: 5000 });
+  }
+  /** a tool end snapping onto a station / piste / village: soft two-note "click" */
+  _fx_snap(t) {
+    this._tone(t, { f: 880, f2: 900, type: 'sine', dur: 0.05, vol: 0.07, lp: 3000 });
+    this._tone(t + 0.045, { f: 1320, f2: 1340, type: 'sine', dur: 0.07, vol: 0.06, lp: 3000 });
   }
   _fx_build(t) {
     this._tone(t, { f: 170, f2: 62, dur: 0.16, vol: 0.4, lp: 600 });

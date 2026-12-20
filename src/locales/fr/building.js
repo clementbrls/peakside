@@ -123,7 +123,6 @@ export default {
   'building.net.pisteStart': 'Accès : au départ de la piste {name}',
   'building.net.piste': 'Accès : au bord de la piste {name}',
   'building.net.none': 'Isolé : aucun skieur ne viendra',
-  'building.net.flag.unlinked': 'Non relié',
   'building.net.title': 'Accès',
   'building.net.fix': 'Les skieurs marchent jusqu’à {r} m depuis le bord du bâtiment (gare, départ / arrivée ou bord de piste), ou {home} m autour du village.',
 };
