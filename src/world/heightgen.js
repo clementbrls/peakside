@@ -577,11 +577,11 @@ function designValley() {
  * (gondola top, summit restaurant) between the two southern valleys.
  */
 function designMassif() {
-  // summit crest: only shapes the top (steep tail so the valleys and arêtes define the lower mountain)
+  // summit crest: only shapes the top (steep tail so the valleys and ridges define the lower mountain)
   const crest = [[0, 0.05], [15, 0.7], [60, 0.85], [150, 0.75], [260, 0.75], [400, 0.9], [600, 1.2]];
   const crestN = [[0, 0.05], [15, 0.7], [60, 0.85], [150, 0.74], [260, 0.7], [400, 0.6], [560, 0.5], [640, 1.0]];
   const needle = [[0, 0.05], [10, 0.7], [35, 1.2], [80, 1.05], [150, 1.3], [230, 2.0]];
-  // arêtes and spurs: rounded crest, red/black flanks, steep tails
+  // ridges and spurs: rounded crest, red/black flanks, steep tails
   const arete = [[0, 0.03], [25, 0.3], [70, 0.55], [140, 0.62], [260, 0.7], [400, 1.1]];
   // central spur: broad flat-topped crest (plateau where the crest is level)
   const broad = [[0, 0.02], [90, 0.06], [170, 0.36], [280, 0.5], [420, 0.6], [560, 1.0]];
@@ -790,7 +790,7 @@ export function generateHeights(map) {
       out[i] = Math.max(0, out[i] * sm(VILLAGE_FLAT, VILLAGE_BLEND, d));
     }
   }
-  // 3b. secondary villages (several "pieds de pistes"): flat at the lowest ground of their flat disk
+  // 3b. secondary villages (several "base areas"): flat at the lowest ground of their flat disk
   const homes = getHomes(map).filter((h) => h !== map.home && (h.x !== map.home.x || h.z !== map.home.z));
   for (const h of homes) {
     const blend = VILLAGE_BLEND * 1.4; // wider blend: secondary villages sit on valley floors, not in a basin

@@ -26,14 +26,13 @@ Summary
 
 Data
 ----
-- Real relief of "Vallée inconnue" / "Uncharted Valley" and "Stations réelles" /
-  "Real Resorts" (public/terrain/*.bin, src/config/demZones.js): produced using
+- Real relief of "Uncharted Valley" and "Real Resorts" (public/terrain/*.bin, src/config/demZones.js): produced using
   Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space
   GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all
   rights reserved. The organisations in charge of the Copernicus programme by
   law or by delegation do not incur any liability for any use of the Copernicus
   WorldDEM-30.
-- Roads of "Stations réelles" / "Real Resorts" (src/config/resortRoads.js):
+- Roads of "Real Resorts" (src/config/resortRoads.js):
   derived from OpenStreetMap data, © OpenStreetMap contributors, available under
   the Open Database License (ODbL 1.0), https://www.openstreetmap.org/copyright.
   This derived database is offered under the ODbL.

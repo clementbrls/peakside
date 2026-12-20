@@ -2,9 +2,9 @@
 // GLO-30, assets built by tools/dem/build.mjs, loaded by src/world/dem.js) played as a 2/3 scale model in a 6.4 km map
 // (horizontal AND vertical: slopes, piste classes and balance unchanged; the UI shows real metres, src/world/altitude.js);
 // the game is placed on it here.
-//  - "Vallée inconnue" (maps.js entry with `procedural: true`, dem: 'zones'): the seed (state.mapSeed) picks one of the
+//  - "Uncharted Valley" (maps.js entry with `procedural: true`, dem: 'zones'): the seed (state.mapSeed) picks one of the
 //    pre-selected zones (src/config/demZones.js DEM_ZONES) and one of 8 orientations (4 quarter turns x mirror);
-//  - "Stations réelles" (dem: 'resorts'): state.mapSite picks a famous ski area (DEM_RESORTS, north up), bare: the
+//  - "Real Resorts" (dem: 'resorts'): state.mapSite picks a famous ski area (DEM_RESORTS, north up), bare: the
 //    start village sits at the resort's main base.
 // Same seed / site => same terrain, bit for bit, in every browser (the asset is integer data; the upsampling and
 // everything below use only + - * / sqrt and the helpers of src/world/detmath.js).
@@ -34,7 +34,7 @@ import { buildRoads } from './roads.js';
 import { glacierMask } from './glaciers.js';
 import { dhypot, dsin, dcos, dsmooth as sm, dclamp as clamp } from './detmath.js';
 
-/** true for the map entry generated from a seed ("Vallée inconnue") */
+/** true for the map entry generated from a seed ("Uncharted Valley") */
 export function isProcedural(map) {
   return !!(map && map.procedural);
 }

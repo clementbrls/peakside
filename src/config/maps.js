@@ -62,7 +62,7 @@ const AREAS = {
   ],
 };
 
-// Land of the real-terrain maps, see src/sim/zones.js and docs/GDD.md "Terrains". Building on land not owned yet buys
+// Land of the real-terrain maps, see src/sim/zones.js and docs/GDD.md "Land". Building on land not owned yet buys
 // the tiles under the construction; the price of a tile depends only on the place, never on the land already owned.
 const REAL_ZONES = {
   grid: 20,                        // 20 x 20 tiles of 320 m (480 m real)
@@ -218,7 +218,7 @@ export const MAPS = [
     areas: AREAS.troishameaux,
     seed: 7303,
     terrain: {
-      // Three valleys around the Roc des Trois (~800 m relief), one village each (several "pieds de pistes"):
+      // Three valleys around the Roc des Trois (~800 m relief), one village each (several "base areas"):
       // Saint-Ours (main valley, south, y 0), Le Villard (east valley, ~210 m), Les Arolles (high hamlet on the
       // north-west shelf, ~395 m). Col du Villard (~350 m) and the Balcon des Arolles link the valleys; the
       // Plan du Roc high bowl (~580 m, summit restaurant) is the hub with blue descents into all three valleys.
@@ -252,7 +252,7 @@ export const MAPS = [
     unlock: { map: 'valmeleze', stars: 2 },
   },
   {
-    // Vallée inconnue: REAL alpine relief (Copernicus DEM GLO-30, src/world/dem.js + procgen.js). The seed picks one of
+    // Uncharted Valley: REAL alpine relief (Copernicus DEM GLO-30, src/world/dem.js + procgen.js). The seed picks one of
     // the pre-selected 9.6 km windows of the Alps (src/config/demZones.js, built by tools/dem/build.mjs: playable
     // windows with a valley entering from one edge and gentle base sites) and one of 8 orientations, played as a 2/3
     // scale model (6.4 km map, displayScale 3/2: the UI shows real metres, src/world/altitude.js). The valley road enters
@@ -312,14 +312,14 @@ export const MAPS = [
       { rep: 84, km: 26, visitors: 2150 },
     ],
     unlock: null,                  // always available
-    // Land purchase (Cities: Skylines style), see src/sim/zones.js and docs/GDD.md "Terrains à acheter".
+    // Land purchase (Cities: Skylines style), see src/sim/zones.js and docs/GDD.md "Land".
     zones: REAL_ZONES,
   },
   {
-    // Stations réelles: the bare real terrain (Copernicus DEM, north up) of a famous ski area picked in the menu
+    // Real Resorts: the bare real terrain (Copernicus DEM, north up) of a famous ski area picked in the menu
     // (state.mapSite: Tignes, Val Thorens, Méribel, Courchevel, Val d'Isère, Les Arcs, La Plagne, Alpe d'Huez, Verbier,
     // Zermatt, Ax 3 Domaines, Grandvalira; src/config/demZones.js DEM_RESORTS). The start village sits at the resort's real main base, 1-2 other
-    // bases are placed like on "Vallée inconnue"; the player builds the whole resort. Same economy as "Vallée inconnue".
+    // bases are placed like on "Uncharted Valley"; the player builds the whole resort. Same economy as "Uncharted Valley".
     id: 'stations',
     nameKey: 'map.stations.name', descKey: 'map.stations.desc',
     difficulty: 2,
@@ -364,7 +364,7 @@ export function getMap(id) {
 
 /**
  * Base areas (villages / ticket offices) of a map. Maps may define `homes: [{x, z, rot, nameKey}]`
- * for several "pieds de pistes"; otherwise the single `home` is used. `home` always stays the primary one.
+ * for several "base areas"; otherwise the single `home` is used. `home` always stays the primary one.
  * @returns {{x:number, z:number, rot?:number, nameKey?:string}[]}
  */
 export function getHomes(map) {

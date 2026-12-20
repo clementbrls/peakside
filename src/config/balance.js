@@ -57,7 +57,7 @@ export const LEVEL_MIX = [0.3, 0.4, 0.2, 0.1]; // share of visitors by level
 
 // Piste difficulty = its hardest SUSTAINED passage ("the wall"), like real pistes: the steepest mean slope (rise/run)
 // over WALL_LEN metres of centerline (the whole piste if shorter). Calibrated on the real pistes of Tignes (OSM, on the
-// game's DEM terrain, docs/GDD.md "Couleur des pistes"): the old rule (85th percentile of 10 m windows, black > 60 %)
+// game's DEM terrain, docs/GDD.md "Piste colour"): the old rule (85th percentile of 10 m windows, black > 60 %)
 // came out about one colour easier than the official one.
 export const PISTE = {
   DIFFICULTY_THRESHOLDS: [0.25, 0.4, 0.5], // wall slope <=0.25 green, <=0.40 blue, <=0.50 red, else black
@@ -91,7 +91,7 @@ export const PISTE = {
   SKI_SPEED: [8, 10.5, 13, 14.5],
 };
 
-// ---- Time model of a ski day (Dec. 2026, docs/GDD.md "Rythme d'une journée de ski"). A round is 240 s at x1 and a
+// ---- Time model of a ski day (Dec. 2026, docs/GDD.md "Rhythm of a ski day"). A round is 240 s at x1 and a
 // skier stays ~170 s on the resort. With the first scales (2 / 2 / 2) a lap (line + ride + run + the walk between them)
 // took ~95 s on Le Petit Bois: ~1.7 lift rides a day (measured, tools/laps-check.js), 40 % of the day on a lift, 16 %
 // on foot. A real skier does 8-15 runs. The target is 4-6 lift rides per skier and per day on every map:
@@ -533,7 +533,7 @@ export const WEATHER = {
   // flat ground, full from ASPECT_FULL_SLOPE rise/run). Kept mild on purpose: a south face is a challenge, not a trap.
   ASPECT_NORTH_M: 70, ASPECT_SOUTH_M: 40, ASPECT_FULL_SLOPE: 0.35,
   NIGHT_COOLING: 5,            // nights are this much colder than the day (snowmaking runs at night)
-  // Real-terrain maps ("Vallée inconnue", "Stations réelles": map.climate, src/sim/snow.js): an Alpine climate on the
+  // Real-terrain maps ("Uncharted Valley", "Real Resorts": map.climate, src/sim/snow.js): an Alpine climate on the
   // REAL altitude, calibrated on typical natural-snow statistics (flat open ground; day 1 ~ early December: ~1000 m
   // 0-10 cm, 1500 m 35-50, 2000 m 70-100, 2500 m 110-150, 3000 m 150+; mid-season ~1000 m 10-40 and unreliable,
   // 1500 m 60-100, 2000 m 100-150, 2500 m 150-250). Same weather chain, snowfall, melt and aspect rules as above.
@@ -633,7 +633,7 @@ export const EVENTS = {
   },
 };
 
-// ---- Mid-price sinks (Dec. 2026, docs/GDD.md "Dépenses intermédiaires"): things to do between two big purchases
+// ---- Mid-price sinks (Dec. 2026, docs/GDD.md "Intermediate expenses"): things to do between two big purchases
 // (small maps bought something every 3-4 weeks after the opening). Optional, small, readable; never a money printer.
 //
 // Marketing campaigns (src/sim/marketing.js; panel: Station > Visiteurs; result in the night report). Prices are SHARES

@@ -1,125 +1,125 @@
-# Peakside — Multijoueur (coop)
+# Peakside — Multiplayer (co-op)
 
-## Décisions (validées avec le porteur du projet)
+## Decisions (agreed with the project owner)
 
-| Sujet | Choix |
+| Topic | Choice |
 |---|---|
-| Mode | Coop : 2 à 4 joueurs gèrent **la même station** (même caisse, mêmes étoiles) |
-| Réseau | P2P WebRTC via **PeerJS** (serveur de rencontre public gratuit), marche sur GitHub Pages |
-| Rejoindre | **Code de 6 lettres** (menu → Multijoueur → Rejoindre), à **tout moment** (même en saison 3) |
-| Droits | **Tous égaux** (construire, démolir, prix, prêts, terrains) |
-| Temps | **L'hôte décide** (pause / vitesse). Les invités voient la vitesse mais ne la changent pas |
-| Fenêtres bloquantes | **L'hôte ferme pour tous** (bilan, fin de saison) |
-| Choix d'événement | **Le premier qui clique** décide pour tout le monde |
-| Présence | Curseurs en direct, constructions en cours visibles, pings sur la carte (Alt + clic) |
-| Fil d'activité | **Seulement les gros trucs** : prêts, prix du forfait, démolitions, dépenses ≥ 50 k€ |
-| Annuler (Ctrl+Z) | **Mes actions seulement** |
-| Sauvegarde | **Chez tout le monde** (emplacement « Multijoueur ») ; n'importe qui peut relancer en hôte |
-| Départ | Nouvelle partie **ou** sauvegarde (y compris une partie solo) |
-| Hôte qui part | **Un autre devient hôte** (le plus petit numéro de joueur), la partie continue |
-| Équilibrage | Identique au solo |
-| Identité | Pseudo + couleur choisis dans le menu Multijoueur |
-| Skieurs | **Chiffres identiques, skieurs approximatifs** : chaque écran simule ses skieurs, l'hôte fait foi pour l'argent, le temps, la météo, les étoiles |
+| Mode | Co-op: 2 to 4 players run **the same resort** (same cash, same stars) |
+| Network | P2P WebRTC through **PeerJS** (free public matchmaking server), works on GitHub Pages |
+| Joining | **6-letter code** (menu → Multiplayer → Join), at **any time** (even in season 3) |
+| Rights | **Everyone is equal** (build, demolish, prices, loans, land) |
+| Time | **The host decides** (pause / speed). Guests see the speed but cannot change it |
+| Blocking windows | **The host closes them for everyone** (report, end of season) |
+| Event choice | **Whoever clicks first** decides for everyone |
+| Presence | Live cursors, constructions in progress visible, pings on the map (Alt + click) |
+| Activity feed | **Big things only**: loans, pass price, demolitions, spending ≥ 50 k€ |
+| Undo (Ctrl+Z) | **My own actions only** |
+| Saving | **For everybody** ("Multiplayer" slot); anyone can relaunch it as host |
+| Start | New game **or** a save (including a solo game) |
+| Host leaves | **Another player becomes host** (lowest player number), the game goes on |
+| Balance | Same as solo |
+| Identity | Nickname + colour chosen in the Multiplayer menu |
+| Skiers | **Same numbers, approximate skiers**: each screen simulates its own skiers; the host is the authority for money, time, weather and stars |
 
 ## Architecture (`src/net/`)
 
-- `index.js` — points d'entrée (`hostGame`, `joinGame`, profil). Seul `profile.js` (pseudo, couleur, limites) est
-  dans le bundle principal : `start.js` (et tout le reste, PeerJS compris) se charge la première fois qu'on ouvre
-  ou rejoint une salle, donc un joueur solo ne le télécharge jamais.
-- `transport.js` — PeerJS (importé à la demande). L'hôte s'enregistre sous `peakside-v1-<CODE>-<gen>` ; `gen` augmente à chaque migration
-  d'hôte (le code ne change pas). Un invité sonde les `gen` 0..7 et garde la plus haute qui répond.
-- `session.js` — salle : rôle, joueurs (`slot` 0..3, nom, couleur), poignée de main (même `PROTOCOL` et même
-  `BUILD` exigés), relais, battement de cœur, migration d'hôte. Survit au passage menu → partie.
-- `sync.js` (`game.net`) — branché sur la partie :
-  - **Actions locales optimistes** : `pistes/lifts/buildings/decorations.create|update|remove|upgrade|relocate`,
-    `zones.buy`, `undo.undo`, `economy.setTicketPrice` sont enveloppées. Chaque appel de premier niveau prend une
-    photo de l'**état répliqué** avant/après et envoie la **différence** (entités ajoutées / modifiées / supprimées,
-    `terrainEdits` et `removedTrees` ajoutés, zones, prix, prêts, missions, événements, compteurs d'ids, Δargent).
-    L'hôte applique et relaie ; les autres appliquent via `netAdd / netChange / netRemove` de chaque système.
-  - **Appels hôte** (RPC) : `economy.takeLoan / repayLoan`, `dailyEvents.choose` — exécutés chez l'hôte seulement
-    (premier arrivé), la différence revient à tous.
-  - **Instantané hôte** (1 Hz) : tout l'état « simulation » (argent, temps, météo, réputation, étoiles, stats,
-    missions, prêts, événements…) + champs vivants des entités (neige, qualité, ouvert…). Empreinte des
-    constructions toutes les 5 s → resynchronisation automatique si un invité a divergé.
-  - **Pause de l'hôte** : `hp` {hold, away} (une fenêtre bloquante tient son horloge / son onglet est en
-    arrière-plan) part avec chaque instantané et tout de suite quand il change (`t: 'hp'`). Chez l'invité, `hold`
-    tient aussi son horloge (`clock.netHold`) et une pastille sous l'horloge explique l'arrêt (« En pause par
-    l'hôte », « L'hôte est absent… », et « En attente de l'hôte… » la nuit une fois la carte du soir fermée).
-  - **Jour / nuit** : seule l'hôte calcule la demande, la nuit (météo, économie, investisseurs, objectifs) et la fin
-    de saison ; il envoie `night` (bilan), `season`, puis `day` (demande du jour) quand il continue.
-  - **Ids** : `allocId(state)` — le joueur 0 utilise `state.nextId`, le joueur k ≥ 1 `k·10⁶ + compteur`
-    (`state.idSlots`) : pas de collision quand deux joueurs construisent en même temps.
-- `presence.js` — curseurs, constructions en cours (fantômes), pings (Alt + clic). Le fil d'activité (« grosses
-  choses seulement » : démolitions, prêts, prix, dépenses ≥ 50 k€) est dans `sync.js`. Les toasts produits chez
-  l'hôte par un appel hôte (prêt, choix d'événement) sont renvoyés au joueur qui a cliqué (`fx`).
-- UI : `ui/menu.js` (écran Multijoueur), `ui/netPanel.js` (pastille de salle sous le HUD + panneau de salle),
-  textes `locales/*/net.js`. Sauvegarde automatique dans l'emplacement `mp` quand une salle est ouverte.
+- `index.js`: entry points (`hostGame`, `joinGame`, profile). Only `profile.js` (nickname, colour, limits) is in the
+  main bundle: `start.js` (and everything else, PeerJS included) loads the first time a room is opened or joined, so
+  a solo player never downloads it.
+- `transport.js`: PeerJS (imported on demand). The host registers as `peakside-v1-<CODE>-<gen>`; `gen` goes up at each host
+  migration (the code does not change). A guest probes `gen` 0..7 and keeps the highest one that answers.
+- `session.js`: the room: role, players (`slot` 0..3, name, colour), handshake (same `PROTOCOL` and same
+  `BUILD` required), relay, heartbeat, host migration. Survives the menu → game transition.
+- `sync.js` (`game.net`): plugged into the game:
+  - **Optimistic local actions**: `pistes/lifts/buildings/decorations.create|update|remove|upgrade|relocate`,
+    `zones.buy`, `undo.undo`, `economy.setTicketPrice` are wrapped. Each top-level call snapshots the
+    **replicated state** before/after and sends the **difference** (entities added / changed / removed,
+    `terrainEdits` and `removedTrees` appended, zones, price, loans, missions, events, id counters, Δmoney).
+    The host applies and relays; the others apply through each system's `netAdd / netChange / netRemove`.
+  - **Host calls** (RPC): `economy.takeLoan / repayLoan`, `dailyEvents.choose`, run on the host only
+    (first come, first served); the difference comes back to everyone.
+  - **Host snapshot** (1 Hz): the whole "simulation" state (money, time, weather, reputation, stars, stats,
+    missions, loans, events…) + live entity fields (snow, quality, open…). A fingerprint of the
+    constructions every 5 s → automatic resync if a guest has diverged.
+  - **Host pause**: `hp` {hold, away} (a blocking window holds its clock / its tab is in the
+    background) goes out with each snapshot and immediately when it changes (`t: 'hp'`). On a guest, `hold`
+    also holds the clock (`clock.netHold`) and a pill under the clock explains the stop ("Paused by the host",
+    "The host is away…", and "Waiting for the host…" at night once the evening card is closed).
+  - **Day / night**: only the host computes demand, the night (weather, economy, investors, goals) and the end
+    of the season; it sends `night` (report), `season`, then `day` (the day's demand) when it moves on.
+  - **Ids**: `allocId(state)`: player 0 uses `state.nextId`, player k ≥ 1 uses `k·10⁶ + counter`
+    (`state.idSlots`), so there is no collision when two players build at the same time.
+- `presence.js`: cursors, constructions in progress (ghosts), pings (Alt + click). The activity feed ("big
+  things only": demolitions, loans, prices, spending ≥ 50 k€) is in `sync.js`. Toasts produced on
+  the host by a host call (loan, event choice) are sent back to the player who clicked (`fx`).
+- UI: `ui/menu.js` (Multiplayer screen), `ui/netPanel.js` (room pill under the HUD + room panel),
+  texts in `locales/*/net.js`. Autosave to the `mp` slot while a room is open.
 
-Côté invité, les systèmes vérifient `game.net?.isGuest` : pas de nuit, pas de demande, pas d'événements, pas
-d'objectifs, l'argent ne bouge que par les actions du joueur (le reste vient de l'hôte). La migration d'hôte ne
-recharge rien : le nouvel hôte bascule simplement ces drapeaux.
+On a guest, the systems check `game.net?.isGuest`: no night, no demand, no events, no
+goals, and money only moves through the player's own actions (the rest comes from the host). Host migration
+reloads nothing: the new host just flips these flags.
 
-## Statut V1 : « Bêta »
+## Status: "Beta"
 
-Le multijoueur porte une étiquette **Bêta** (bouton Multijoueur du menu, en-tête de l'écran Multijoueur) et une
-phrase d'avertissement (écran Multijoueur, panneau « Ouvrir la partie » en jeu) : la connexion passe par un serveur
-de rencontre public, et il faut la même version du jeu partout. Choix fait sur preuves : tous les scénarios de base
-ci-dessous passent, aucun écart de synchronisation durable, aucune erreur console.
+Multiplayer carries a **Beta** label (the menu's Multiplayer button, the header of the Multiplayer screen) and a
+warning sentence (Multiplayer screen, "Open the game" panel in game): the connection goes through a public
+matchmaking server, and everybody needs the same version of the game. The choice rests on evidence: all the basic
+scenarios below pass, with no lasting sync gap and no console error.
 
-**Même version obligatoire** : la poignée de main envoie `PROTOCOL` (2) et `BUILD`, le nom du fichier haché du
-module `session.js` dans le build de production (`start-<hash>.js` : il change avec n'importe quelle modification du
-jeu, puisque ce morceau importe le bundle principal par son nom haché). Un joueur sur une autre version est refusé
-avec le message « mettez-le à jour tous les deux » au lieu de diverger en silence. En dev, tout le monde a
-`session.js` : pas de blocage.
+**Same version required**: the handshake sends `PROTOCOL` (2) and `BUILD`, the hashed file name of the
+`session.js` module in the production build (`start-<hash>.js`: it changes with any change to the
+game, since this chunk imports the main bundle by its hashed name). A player on another version is refused
+with the "both of you, update it" message instead of silently diverging. In dev, everybody has
+`session.js`: no blocking.
 
-## Ce qui a été testé (décembre 2026, build de dev, 2 puis 3 joueurs)
+## What was tested (December 2026, dev build, 2 then 3 players)
 
-Banc de test : une page avec 3 iframes du jeu (chaque iframe = un pair PeerJS), boucle du jeu pilotée par
-minuterie, actions faites par les vrais systèmes (les suggestions « Montre-moi » construisent comme le joueur), état
-comparé écran par écran (constructions, argent, étoiles, temps, météo, prêts, prix, empreinte `_hash`).
+Test bench: a page with 3 game iframes (each iframe = one PeerJS peer), game loop driven by a
+timer, actions made by the real systems ("Show me" suggestions build like the player does), state
+compared screen by screen (constructions, money, stars, time, weather, loans, price, `_hash` fingerprint).
 
-| Scénario | Résultat |
+| Scenario | Result |
 |---|---|
-| Héberger une nouvelle partie, rejoindre par code (≈ 2 s) | OK |
-| Partie solo en cours → « Ouvrir la partie », un ami rejoint (carte « Vallée inconnue », semaine 1) | OK |
-| Héberger une sauvegarde (emplacement Multijoueur), les autres rejoignent ; ids sans collision ensuite | OK |
-| Constructions des deux / trois côtés (remontées, pistes, bâtiments, décor, ~60 entités) | OK, identiques partout |
-| Constructions simultanées des 3 joueurs (15 décors + 3 pistes dans la même seconde) | OK |
-| Argent, étoiles, météo, temps, vitesse (l'hôte décide ; un invité est refusé avec un message) | OK (écart d'argent < 1 s de recettes entre deux instantanés) |
-| Carte d'événement : premier clic gagne (hôte et invité en même temps), choix d'un invité seul | OK |
-| Bilan de nuit / fin de saison : l'hôte ferme pour tous, « Lancer la saison suivante » de l'hôte | OK |
-| Prêts par tranches (invité emprunte, refus « tranches de 10 k » renvoyé à l'invité, l'hôte rembourse) | OK |
-| Objectif d'épargne : personnel (jamais envoyé, gardé dans la sauvegarde de chacun) | OK |
-| « Avancer jusqu'à l'objectif » / « Aller à ce soir » : hôte seulement (invité refusé), les invités suivent | OK |
-| Résumé (digest) : seulement chez l'hôte | OK |
-| Annuler (Ctrl+Z) ses propres actions (bâtiment, remontée + terrain acheté rendu des deux côtés) | OK |
-| Démolition (fil d'activité chez les autres) ; amélioration / renommage de piste / remontée | OK |
-| Achat de terrain avec une remontée (carte à secteurs), annulation qui le rend | OK |
-| Offre d'investisseur : carte chez tous, un invité accepte et place, la carte disparaît partout | OK |
-| Restaurant d'altitude en terrasse (`terrainEdits` avec `fall`) : relief identique au cm près | OK |
-| L'hôte ferme son onglet → le joueur suivant devient hôte en ~0,5 s, le 3ᵉ se reconnecte, la partie continue | OK |
-| Un invité ferme son onglet puis revient avec le code | OK |
-| Divergence forcée chez un invité → resynchronisation automatique (empreinte toutes les 5 s, 2 ratés) | OK (~10 s) |
-| Sauvegarde de chaque côté puis relance de l'emplacement Multijoueur | OK |
-| Version différente (hello avec un autre `BUILD`) | refusé, message « version » |
-| Serveur PeerJS injoignable | menu : « Connexion impossible au serveur de rencontre… » (≈ 0,5 s) ; en jeu : « Impossible d'ouvrir la partie en ligne (serveur de rencontre injoignable) », la partie continue en solo |
-| Performances (~45 entités) | instantané 3,5 ko/s, état d'accueil ~10 ko, capture + diff d'une action < 0,1 ms, relais invité → hôte → invité 3-4 ms en local |
+| Host a new game, join by code (≈ 2 s) | OK |
+| Solo game in progress → "Open the game", a friend joins ("Uncharted Valley" map, week 1) | OK |
+| Host a save (Multiplayer slot), the others join; no id collision afterwards | OK |
+| Constructions from two / three sides (lifts, pistes, buildings, decor, ~60 entities) | OK, identical everywhere |
+| Simultaneous constructions by the 3 players (15 decor items + 3 pistes in the same second) | OK |
+| Money, stars, weather, time, speed (the host decides; a guest is refused with a message) | OK (money gap < 1 s of income between two snapshots) |
+| Event card: first click wins (host and guest at the same time), a guest's choice alone | OK |
+| Night report / end of season: the host closes for everyone, the host's "Start the next season" | OK |
+| Loans in steps (a guest borrows, the "steps of 10 k" refusal is sent back to the guest, the host repays) | OK |
+| Savings goal: personal (never sent, kept in each player's save) | OK |
+| "Advance to the goal" / "Go to tonight": host only (guest refused), guests follow | OK |
+| Digest: on the host only | OK |
+| Undo (Ctrl+Z) of one's own actions (building, lift + bought land given back on both sides) | OK |
+| Demolition (activity feed for the others); upgrading / renaming a piste / lift | OK |
+| Land purchase with a lift (sector map), undo gives it back | OK |
+| Investor offer: card for everyone, a guest accepts and places, the card disappears everywhere | OK |
+| Mountain restaurant on a terrace (`terrainEdits` with `fall`): relief identical to the centimetre | OK |
+| The host closes their tab → the next player becomes host in ~0.5 s, the 3rd reconnects, the game goes on | OK |
+| A guest closes their tab then comes back with the code | OK |
+| Forced divergence on a guest → automatic resync (fingerprint every 5 s, 2 misses) | OK (~10 s) |
+| Save on each side then relaunch the Multiplayer slot | OK |
+| Different version (hello with another `BUILD`) | refused, "version" message |
+| PeerJS server unreachable | menu: "Could not reach the matchmaking server…" (≈ 0.5 s); in game: "Could not open the game online (matchmaking server unreachable)", the game goes on solo |
+| Performance (~45 entities) | snapshot 3.5 kB/s, welcome state ~10 kB, capture + diff of one action < 0.1 ms, guest → host → guest relay 3-4 ms locally |
 
-Corrigé pendant ces tests : les 7 « Could not connect to peer » que PeerJS écrivait en erreurs console à chaque
-connexion (sondage normal des générations d'hôte) — `debug: 0` ; message d'échec réseau plus précis ; contrôle de
-version strict (ci-dessus).
+Fixed during these tests: the 7 "Could not connect to peer" messages PeerJS wrote as console errors at each
+connection (normal probing of the host generations): `debug: 0`; more precise network-failure message; strict
+version check (above).
 
-## Limites connues
+## Known limits
 
-- Le serveur de rencontre public de PeerJS (et ses serveurs TURN publics) n'a pas de garantie de disponibilité ; sur
-  certains réseaux très fermés (entreprise, certains partages 4G) la connexion directe peut échouer.
-- Si l'onglet de l'hôte passe en arrière-plan, le jeu se met en pause pour tout le monde (le navigateur gèle
-  l'onglet). De même, une fenêtre bloquante ouverte chez l'hôte (étoile gagnée, menu pause, confirmation de prêt)
-  arrête le temps pour tous ; les invités voient le temps figé sans explication.
-- Chez un invité, la carte de nuit se ferme d'elle-même après son compte à rebours (toast « L'hôte passera à la
-  suite ») : il attend l'hôte sans rien à l'écran. Pareil s'il clique « Lancer la saison suivante ».
-- Les skieurs sont simulés par chaque écran (mêmes chiffres, pas les mêmes skieurs) ; les compteurs par piste
-  (passages de la semaine) sont ceux de l'écran.
-- Pas de verrou : deux joueurs peuvent construire au même endroit au même instant (les deux constructions
-  existent). L'ordre des listes peut différer après une resynchronisation (sans effet).
-- Vérifié sur le build de dev avec des pairs dans le même navigateur, pas entre deux machines distantes.
+- PeerJS's public matchmaking server (and its public TURN servers) has no availability guarantee; on
+  some very locked-down networks (corporate, some 4G sharing) the direct connection can fail.
+- If the host's tab goes to the background, the game pauses for everybody (the browser freezes
+  the tab). Likewise, a blocking window open on the host (star earned, pause menu, loan confirmation)
+  stops time for all; guests see time frozen with no explanation.
+- On a guest, the night card closes by itself after its countdown (toast "The host will move on")
+  so the guest waits for the host with nothing on screen. Same if they click "Start the next season".
+- Skiers are simulated by each screen (same numbers, not the same skiers); per-piste counters
+  (the week's rides) are the screen's own.
+- No lock: two players can build in the same place at the same moment (both constructions
+  exist). List order can differ after a resync (no effect).
+- Checked on the dev build with peers in the same browser, not between two distant machines.

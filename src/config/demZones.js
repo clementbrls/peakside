@@ -5,7 +5,7 @@
 // lat / lon, coarse region. Re-running the tool with other zones changes the seeded maps: bump terrainVersion.
 export const DEM_GRID = { n: 401, cell: 24, size: 9600 };
 
-/** "Vallée inconnue": the seed picks one of these + one of 8 orientations */
+/** "Uncharted Valley": the seed picks one of these + one of 8 orientations */
 export const DEM_ZONES = [
   {"id":"z01","lat":45.3689,"lon":6.5786,"min":1255,"max":2977,"region":"Vanoise / Tarentaise"},
   {"id":"z02","lat":45.3149,"lon":6.5271,"min":1462,"max":2852,"region":"Vanoise / Tarentaise"},
@@ -59,7 +59,7 @@ export const DEM_ZONES = [
   {"id":"z50","lat":46.7827,"lon":8.2775,"min":907,"max":2603,"region":"Alpes uranaises / Tessin"},
 ];
 
-/** "Stations réelles": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres) */
+/** "Real Resorts": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres) */
 export const DEM_RESORTS = [
   {"id":"tignes","name":"Tignes","region":"Tarentaise","lat":45.455,"lon":6.925,"min":1639,"max":3574,"village":{"x":3314,"z":3300}},
   {"id":"valthorens","name":"Val Thorens","region":"Tarentaise","lat":45.312,"lon":6.565,"min":1485,"max":3539,"village":{"x":5976,"z":6411}},

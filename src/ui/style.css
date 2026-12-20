@@ -1218,8 +1218,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .clock-sub { font-size: 11px; }
   .speed-inline .speed-btn { width: 31px; height: 30px; }
 
-  /* toolbar: six equal columns (Sélect. | Pistes | Remontées | Bâtiments | Décor | Plus), no sideways scroll;
-     Vues / Gestion / Autres open from "Plus" as a sheet of three titled sections above the bar */
+  /* toolbar: six equal columns (Select | Pistes | Lifts | Buildings | Decor | More), no sideways scroll;
+     Views / Management / Other open from "More" as a sheet of three titled sections above the bar */
   .toolbar { left: calc(4px + env(safe-area-inset-left)); right: calc(4px + env(safe-area-inset-right)); bottom: calc(4px + env(safe-area-inset-bottom)); transform: none; max-width: none; overflow: visible; padding: 4px; gap: 2px; border-radius: 18px;
     display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     /* no backdrop-filter here: it would make the bar the containing block of its position: fixed sheets */

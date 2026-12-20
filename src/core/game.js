@@ -46,7 +46,7 @@ import { setDisplay } from '../world/altitude.js';
 /**
  * @param {string|object} mapIdOrState  a map id (new game) or a saved GameState (load)
  * @param {{renderer: THREE.WebGLRenderer, quality?: 'low'|'medium'|'high', sandbox?: boolean, seed?: number, site?: string, uiRoot?: HTMLElement}} opts
- *   seed: "Vallée inconnue" seed of a new game; site: resort of a new "Stations réelles" game (src/world/procgen.js).
+ *   seed: "Uncharted Valley" seed of a new game; site: resort of a new "Real Resorts" game (src/world/procgen.js).
  *   headless: simulation only (Node playtests, tools/playtest): no renderer, UI, audio, input tools or camera; the
  *   per-frame work that only draws (scenery, trees, decor, smoke, cars, skier meshes...) is skipped. The gameplay
  *   systems and their update order are the same as in the real game. rngSeed: seed of the gameplay RNG (game.rng),

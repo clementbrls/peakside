@@ -132,7 +132,7 @@ function linkParams(link) {
   return params;
 }
 
-/** noun phrase for a (rejected) candidate: "le Téléski du Col", "la piste X", "le village" */
+/** noun phrase for a (rejected) candidate: "the Col Drag Lift", "run X", "the village" */
 function nounOf(c) {
   if (c.kind === 'home') return c.nameKey ? t(c.nameKey) : t('piste.net.village');
   if (c.kind === 'liftTop' || c.kind === 'liftBottom') return t(`piste.net.noun.${c.kind}.${gender(c.type)}`, { name: c.name });
@@ -265,7 +265,7 @@ export function liftConnection(game, id) {
   return { ok: reachable && returns, reachable, returns, bottom, top, fixKey };
 }
 
-/** short phrase for a toast, e.g. "desservie par le Téléski des Sapins" */
+/** short phrase for a toast, e.g. "served by the Fir Drag Lift" */
 export function shortLink(link) {
   if (!link) return '';
   return t(`piste.net.short.${link.kind}`, linkParams(link));

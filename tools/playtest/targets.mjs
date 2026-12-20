@@ -1,5 +1,5 @@
-// Peakside playtest — balance targets (PASS / FAIL), from the GDD pacing (docs/GDD.md "Repères d'équilibrage" and
-// "Rythme d'une journée de ski"). Each target looks at the game records of the run (tools/playtest/game-runner.mjs);
+// Peakside playtest — balance targets (PASS / FAIL), from the GDD pacing (docs/GDD.md "Balance benchmarks" and
+// "Rhythm of a ski day"). Each target looks at the game records of the run (tools/playtest/game-runner.mjs);
 // a target whose games are not in the run is skipped (e.g. --strategies good only: the idle targets do not apply).
 //
 // evaluateTargets(records, {quick}) -> [{id, title, scope, pass, value, expect, detail}]

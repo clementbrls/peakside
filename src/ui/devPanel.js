@@ -767,7 +767,7 @@ function mapSection(c) {
     if (s.sandbox) run();
     else confirmModal(game.ui.root, { title: T('map.confirmTitle'), text: T('map.confirm'), okText: T('map.confirmOk'), danger: true, game, onOk: run });
   };
-  // famous resorts ("Stations réelles")
+  // famous resorts ("Real Resorts")
   const siteSel = selectBox(tools.resortList().map((id) => ({ id, label: t(`map.stations.site.${id}`) })), s.mapSite || tools.resortList()[0], null);
   const stepSeed = (d) => { seedIn.value = tools.normalizeSeed((+seedIn.value || 1) + d); go('procedural', +seedIn.value); };
   const maps = tools.mapList();

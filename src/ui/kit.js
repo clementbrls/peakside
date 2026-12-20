@@ -8,7 +8,7 @@ import { weekDates } from '../sim/demand.js';
 
 const { waitMinutes } = balance;
 
-/** "20–26 déc." / "27 déc. – 2 janv.": calendar dates of a season week (state.time.day) */
+/** "20–26 Dec" / "27 Dec – 2 Jan": calendar dates of a season week (state.time.day) */
 export function fmtWeekDates(week) {
   const { d1, m1, d2, m2 } = weekDates(week, balance);
   return m1 === m2

@@ -190,7 +190,7 @@ export class Toolbar {
     return false;
   }
 
-  /** "Défaire · 42 s" pill above the bar's right end, while the last construction can still be undone (Ctrl+Z works anyway) */
+  /** "Undo · 42 s" pill above the bar's right end, while the last construction can still be undone (Ctrl+Z works anyway) */
   _syncUndo() {
     const p = this.undoPill;
     if (!p) return;
@@ -307,7 +307,7 @@ export class Toolbar {
     bMenu.classList.add('tb-menubtn');
     bMenu.onclick = () => this._openPanel(MENU.id);
     this.buttons['panel:menu'] = bMenu;
-    // phones: Démolir leaves the bar (6 equal columns) for the sheet's "Autres" section
+    // phones: Demolish leaves the bar (6 equal columns) for the sheet's "Other" section
     this.demolishAlt = this._btn({ id: 'demolish-alt', icon: 'demolish' }, 'panel');
     this.demolishAlt.onclick = () => { this._closeMenu(); this.game.tools.activate('demolish'); this.game.events.emit('sfx', { name: 'click' }); };
     const grpOther = el('div', { class: 'tb-group tb-other' }, [this.demolishAlt, bMenu]);
@@ -350,7 +350,7 @@ export class Toolbar {
       const label = this._toolLabel(def);
       const tip = def.optional && hasKey(`ui.tool.${def.id}.hint`) ? `${label} \u2014 ${t(`ui.tool.${def.id}.hint`)}` : label;
       b.title = KB ? `${tip} [${i + 1}]` : tip;
-      // phones: six equal columns, "Sélection" is shortened
+      // phones: six equal columns, "Select" is shortened
       b.querySelector('.tb-label').textContent = compact && hasKey(`ui.tool.${def.id}.short`) ? t(`ui.tool.${def.id}.short`) : label;
     });
     const row = (b, name, tip, sub) => {
