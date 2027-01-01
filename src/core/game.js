@@ -52,10 +52,12 @@ import { setDisplay } from '../world/altitude.js';
  *   per-frame work that only draws (scenery, trees, decor, smoke, cars, skier meshes...) is skipped. The gameplay
  *   systems and their update order are the same as in the real game. rngSeed: seed of the gameplay RNG (game.rng),
  *   default the map seed mixed with the clock.
+ *   built: the state is a NEW game that starts with a network (a real ski area, src/world/domain.js applyDomain).
  *   Real-terrain maps: the terrain asset must be preloaded (procgen.preloadMapTerrain, see main.js).
  */
 export function createGame(mapIdOrState, opts = {}) {
   const loaded = typeof mapIdOrState === 'object' && mapIdOrState !== null;
+  const built = loaded && !!opts.built; // new game whose state comes with a network (src/world/domain.js)
   const state = loaded ? mapIdOrState : createState(mapIdOrState, { sandbox: !!opts.sandbox, seed: opts.seed, site: opts.site });
   const base = getMap(state.mapId);
   if (!base) throw new Error(`Unknown map "${state.mapId}"`);
@@ -142,6 +144,14 @@ export function createGame(mapIdOrState, opts = {}) {
     // terrain & trees already replay state in init()
     for (const s of [game.pistes, game.lifts, game.buildings, game.decorations, game.snowGuns, game.snowFences, game.economy, game.weather,
       game.objectives, game.graph, game.skiers, game.patrol, game.helicopter, game.simulation, game.scenery, game.ui, game.road, game.rocks]) s?.rebuildFromState?.();
+  }
+  if (built) {
+    for (const l of state.lifts) if (!l.name) game.lifts.update(l.id, { name: game.lifts._genName(l.type) });
+    for (const p of state.pistes) {
+      if (!p.name) game.pistes.update(p.id, { name: game.pistes._genName() });
+      game.pistes._refreshSnow(p); // the real snow at its altitude, as for a piste just drawn
+    }
+    game.trees._regenClearings(); // cuts the forest along the pistes, the lift lines and around the buildings
   }
 
   if (opts.net) opts.net.install(game);

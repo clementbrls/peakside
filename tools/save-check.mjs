@@ -76,6 +76,16 @@ for (const f of files) {
   else pass(`${f}: ${mapId} S${once.time.season} W${once.time.day}, ${once.pistes.length} pistes, ${once.lifts.length} lifts, migrates and loads`);
   witnesses.push({ file: f, state: once });
 }
+// the real ski areas of the sandbox (public/domains, tools/dem/domains.mjs) are fitted to one terrain version: one file per
+// resort, made for the current terrain
+{
+  const { DEM_RESORTS } = await import('../src/config/demZones.js');
+  for (const r of DEM_RESORTS) {
+    let d = null;
+    try { d = JSON.parse(fs.readFileSync(path.join(ROOT, '../public/domains', `${r.id}.json`), 'utf8')); } catch (e) { /* missing */ }
+    check(d && d.site === r.id && d.terrainVersion === getMap('stations').terrainVersion && d.lifts.length > 0 && d.pistes.length > 0, `${r.id}: real ski area made for the current terrain (else run tools/dem/domains.mjs)`);
+  }
+}
 for (const m of MAPS) check(witnesses.some((w) => w.state.mapId === m.id), `map ${m.id} has a witness save`);
 
 // an old-format save (no gameId, 30-day season, no snow bands) still loads

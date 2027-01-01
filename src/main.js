@@ -14,7 +14,9 @@ import { showMainMenu, defaultQuality, QUALITY_KEY } from './ui/menu.js';
 import { applyUiScale } from './ui/uiScale.js';
 import { getSettings, autosaveNow, autoRotationVictim, exportStateToFile, AUTO_KEEP } from './core/save.js';
 import { getMap } from './config/maps.js';
-import { isProcedural, preloadMapTerrain, randomSeed } from './world/procgen.js';
+import { isProcedural, isResortMap, normalizeSite, preloadMapTerrain, randomSeed } from './world/procgen.js';
+import { loadDomain, applyDomain } from './world/domain.js';
+import { createState } from './core/state.js';
 import { hostGame, joinGame } from './net/index.js';
 import { initPwa, requestPersistence } from './pwa/pwa.js';
 import { confirmModal } from './ui/kit.js';
@@ -133,11 +135,16 @@ async function start(mapOrState, opts) {
   const loaded = typeof mapOrState === 'object' && mapOrState !== null;
   const o = { ...(opts || {}) };
   const t0 = performance.now();
+  let built = null; // sandbox on a real resort: a new state with its real lifts and pistes (src/world/domain.js)
   try {
     // real-terrain maps: fetch this game's terrain crop first (one ~80 KB file), the rest is synchronous
     const base = getMap(loaded ? mapOrState.mapId : mapOrState);
     if (!loaded && isProcedural(base) && o.seed == null) o.seed = randomSeed();
     await preloadMapTerrain(base, loaded ? { seed: mapOrState.mapSeed, site: mapOrState.mapSite } : { seed: o.seed, site: o.site });
+    if (!loaded && o.built && o.sandbox && isResortMap(base)) {
+      const domain = await loadDomain(normalizeSite(o.site));
+      built = applyDomain(createState(base.id, { sandbox: true, site: o.site }), domain);
+    }
   } catch (e) {
     console.error(e);
     loading.textContent = `${t('ui.terrainError')} (${e && e.message ? e.message : e})`;
@@ -157,7 +164,7 @@ async function start(mapOrState, opts) {
     try {
       quality = defaultQuality(); // may have been changed in game (settings panel)
       renderer = createRenderer();
-      game = createGame(mapOrState, { renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot, net: o.net || null });
+      game = createGame(built || mapOrState, { built: !!built, renderer, quality, sandbox: o.sandbox, seed: o.seed, site: o.site, uiRoot, net: o.net || null });
       game.loadTimes = { fetchMs: Math.round(tFetch), totalMs: Math.round(performance.now() - t0) };
       game.events.on('game:quit', () => { leaveSave('quit'); openMenu(); });
       // pause menu -> Load / Import: autosave the current game, tear it down and start the given saved state

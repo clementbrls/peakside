@@ -143,6 +143,7 @@ export function showMainMenu(root, h) {
   let selected = MAPS[0].id;
   const expanded = new Set(); // map cards showing their full description
   let sandbox = false;
+  let built = true; // sandbox on a real resort: its real lifts and pistes are there from the start
   let seed = randomSeed(); // procedural map ("Uncharted Valley")
   let site = RESORT_IDS[0]; // famous-resorts map ("Real Resorts")
   let error = '';
@@ -163,7 +164,7 @@ export function showMainMenu(root, h) {
 
   function start(mapId) {
     const m = getMap(mapId);
-    const opts = { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site } : {}), ...(mpHost ? { mp: 'host' } : {}) };
+    const opts = { sandbox, ...(isProcedural(m) ? { seed } : {}), ...(isResortMap(m) ? { site, built: sandbox && built } : {}), ...(mpHost ? { mp: 'host' } : {}) };
     const go = () => { close(); h.onStart(mapId, opts); };
     // main.js may ask first (a new game would push the oldest autosave out of the rotation); cancel = stay here
     if (h.confirmStart) h.confirmStart(opts, go, wrap); else go();
@@ -317,7 +318,15 @@ export function showMainMenu(root, h) {
     sb.checked = sandbox;
     sb.onchange = () => { sandbox = sb.checked; render(); };
     card.append(
-      el('div', { class: 'menu-opts' }, [el('label', { title: t('ui.menu.sandboxHint') }, [sb, `${t('ui.menu.sandbox')} — ${t('ui.menu.sandboxHint')}`])]),
+      el('div', { class: 'menu-opts' }, [el('label', { title: t('ui.menu.sandboxHint') }, [sb, `${t('ui.menu.sandbox')} — ${t(isResortMap(getMap(selected)) ? 'ui.menu.sandboxHintResort' : 'ui.menu.sandboxHint')}`])]),
+      // real resort in sandbox: start with its lifts and pistes, or on the bare mountain
+      sandbox && isResortMap(getMap(selected)) ? el('div', { class: 'menu-opts menu-built' }, [
+        el('span', { class: 'seg', role: 'group', 'aria-label': t('ui.menu.built') }, [true, false].map((v) => el('button', {
+          type: 'button', class: built === v ? 'on' : '', 'aria-pressed': built === v ? 'true' : 'false', 'data-built': v ? '1' : '0',
+          text: t(v ? 'ui.menu.builtReal' : 'ui.menu.builtBare'), onclick: () => { built = v; render(); },
+        }))),
+        el('span', { class: 'dim', text: t(built ? 'ui.menu.builtRealHint' : 'ui.menu.builtBareHint') }),
+      ]) : null,
       // sticky at the bottom of the screen: the button stays in view over a long map list (1440 x 900, phones)
       el('div', { class: 'menu-actions menu-sticky' }, startBtn),
     );

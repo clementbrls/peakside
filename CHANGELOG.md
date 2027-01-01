@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Sandbox on a real resort: start with the resort already built.** Its real lifts and pistes (OpenStreetMap) are in place from the first day, with basic services; the bare mountain is still one click away on the new-game screen.
+
 ## 0.9.0 — public beta (20 December 2026)
 
 First public release of Peakside, a relaxed low-poly ski-resort manager that runs in the browser (installable, and it works offline). This is a **public beta**: the game is complete and playable, but it will keep evolving. **Feedback is welcome**: the "Report a bug" link (menu, settings, error screen) opens GitHub issues.

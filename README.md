@@ -101,13 +101,13 @@ Source is in `src/` (three.js scene, simulation, UI), assets in `public/`, scrip
 - `tools/balance-sim.mjs`: economy balance check (`node tools/balance-sim.mjs`; `--pace`: weeks without a purchase)
 - `tools/playtest/`: headless game + bot players (`npm run playtest`, see Development)
 - `tools/autoplay.js`: a scripted player plays the real game in the browser (`npm run dev`, then in the console `const ap = await import('/tools/autoplay.js'); ap.summary(await ap.autoplay({ weeks: 40, price: 'cap' }))`)
-- `tools/dem/build.mjs`: builds the real-terrain assets (`public/terrain/`, `src/config/demZones.js`) from Copernicus DEM GLO-30 tiles; `tools/dem/sheet.mjs`: contact sheets of the placed maps; `tools/dem/roads.mjs`: builds the real roads of the resorts (`src/config/resortRoads.js`) from an OpenStreetMap (Overpass) extract
+- `tools/dem/build.mjs`: builds the real-terrain assets (`public/terrain/`, `src/config/demZones.js`) from Copernicus DEM GLO-30 tiles; `tools/dem/sheet.mjs`: contact sheets of the placed maps; `tools/dem/roads.mjs`: builds the real roads of the resorts (`src/config/resortRoads.js`) from an OpenStreetMap (Overpass) extract; `tools/dem/domains.mjs`: builds their real lifts and pistes (`public/domains/`, sandbox start) from an extract made by `tools/dem/overture.py`
 
 ## Credits
 
 Real relief of "Uncharted Valley" and "Real Resorts": produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
 
-Roads of "Real Resorts" (`src/config/resortRoads.js`): derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL), https://www.openstreetmap.org/copyright.
+Roads, lifts and pistes of "Real Resorts" (`src/config/resortRoads.js`, `public/domains/`): derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL), https://www.openstreetmap.org/copyright.
 
 Built with [three.js](https://threejs.org/) (MIT), [Vite](https://vite.dev/) (MIT), [PeerJS](https://peerjs.com/) (MIT) and the [Nunito](https://fontsource.org/fonts/nunito) font (SIL Open Font License 1.1). The full licence texts of everything the game ships are in [`public/THIRD_PARTY_LICENSES.txt`](public/THIRD_PARTY_LICENSES.txt) (also linked from Settings → Credits).
 
@@ -115,4 +115,4 @@ Peakside is not affiliated with any ski resort; the names of real resorts are us
 
 ## Licence
 
-Code: [MIT](LICENSE) — anyone can use, modify and redistribute it, including commercially. The OpenStreetMap-derived road data stays under the ODbL and the Copernicus relief data under its own terms (see the exceptions at the end of [LICENSE](LICENSE)); bundled libraries and fonts keep their licences.
+Code: [MIT](LICENSE) — anyone can use, modify and redistribute it, including commercially. The OpenStreetMap-derived road, lift and piste data stays under the ODbL and the Copernicus relief data under its own terms (see the exceptions at the end of [LICENSE](LICENSE)); bundled libraries and fonts keep their licences.
