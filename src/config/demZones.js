@@ -59,8 +59,26 @@ export const DEM_ZONES = [
   {"id":"z50","lat":46.7827,"lon":8.2775,"min":907,"max":2603,"region":"Alpes uranaises / Tessin"},
 ];
 
-/** "Real Resorts": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres) */
+/** "Real Resorts": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres),
+ * bases = the real departure villages, the main one first */
 export const DEM_RESORTS = [
+  {"id":"tignes-2","name":"Tignes","region":"Tarentaise","lat":45.455,"lon":6.925,"min":1639,"max":3574,"village":{"x":3431,"z":3244},"bases":[{"name":"Tignes Le Lac","x":3431,"z":3244},{"name":"Val Claret","x":2907,"z":4867}]},
+  {"id":"valthorens-2","name":"Val Thorens","region":"Tarentaise","lat":45.289,"lon":6.562,"min":1623,"max":3515,"village":{"x":6094,"z":4078},"bases":[{"name":"Val Thorens","x":6094,"z":4078},{"name":"Les Menuires","x":2964,"z":1110}]},
+  {"id":"meribel-2","name":"Méribel","region":"Tarentaise","lat":45.3715,"lon":6.585,"min":1236,"max":2977,"village":{"x":3413,"z":2588},"bases":[{"name":"Méribel","x":3413,"z":2588},{"name":"Méribel-Mottaret","x":4424,"z":4667}]},
+  {"id":"courchevel-2","name":"Courchevel","region":"Tarentaise","lat":45.4,"lon":6.628,"min":796,"max":2915,"village":{"x":5231,"z":3166},"bases":[{"name":"Courchevel 1850","x":5231,"z":3166},{"name":"Courchevel Moriond","x":6695,"z":2911},{"name":"Le Praz","x":4111,"z":1288},{"name":"La Tania","x":2428,"z":1288}]},
+  {"id":"valdisere-2","name":"Val d'Isère","region":"Tarentaise","lat":45.447,"lon":6.981,"min":1738,"max":3444,"village":{"x":4511,"z":4800},"bases":[{"name":"Val d’Isère","x":4511,"z":4800},{"name":"La Daille","x":3470,"z":3288},{"name":"Le Fornet","x":7178,"z":4422}]},
+  {"id":"lesarcs-2","name":"Les Arcs","region":"Tarentaise","lat":45.565,"lon":6.8115,"min":750,"max":3721,"village":{"x":2263,"z":3955},"bases":[{"name":"Arc 1800","x":2263,"z":3955},{"name":"Arc 2000","x":6166,"z":4044},{"name":"Arc 1600","x":3434,"z":1377},{"name":"Vallandry","x":1014,"z":5778}]},
+  {"id":"laplagne-2","name":"La Plagne","region":"Tarentaise","lat":45.5165,"lon":6.685,"min":628,"max":2732,"village":{"x":4191,"z":5934},"bases":[{"name":"Plagne Centre","x":4191,"z":5934},{"name":"Montalbert","x":1057,"z":2777},{"name":"Belle Plagne","x":6566,"z":5800}]},
+  {"id":"alpedhuez-2","name":"Alpe d'Huez","region":"Oisans","lat":45.097,"lon":6.081,"min":712,"max":3434,"village":{"x":4328,"z":5445},"bases":[{"name":"L’Alpe d’Huez","x":4328,"z":5445},{"name":"Oz-en-Oisans","x":4092,"z":1221},{"name":"Villard-Reculas","x":1242,"z":4911}]},
+  {"id":"verbier-2","name":"Verbier","region":"Valais","lat":46.112,"lon":7.2655,"min":468,"max":3299,"village":{"x":2334,"z":6834},"bases":[{"name":"Verbier","x":2334,"z":6834},{"name":"La Tzoumaz","x":2311,"z":1176},{"name":"Siviez","x":8580,"z":2210},{"name":"Le Châble","x":1020,"z":8468}]},
+  {"id":"zermatt-2","name":"Zermatt","region":"Valais","lat":45.986,"lon":7.749,"min":1596,"max":3927,"village":{"x":4335,"z":1610},"bases":[{"name":"Zermatt","x":4335,"z":1610}]},
+  {"id":"ax3domaines-2","name":"Ax 3 Domaines","region":"Ariège (Pyrénées)","lat":42.69,"lon":1.8,"min":665,"max":2416,"village":{"x":5849,"z":3745},"bases":[{"name":"Bonascre","x":5849,"z":3745},{"name":"Ax-les-Thermes","x":7832,"z":1623}]},
+  {"id":"grandvalira-2","name":"Grandvalira","region":"Andorre (Pyrénées)","lat":42.555,"lon":1.688,"min":1627,"max":2869,"village":{"x":3174,"z":2434},"bases":[{"name":"Soldeu","x":3174,"z":2434},{"name":"Pas de la Casa","x":8512,"z":6200},{"name":"El Tarter","x":1400,"z":2201},{"name":"Grau Roig","x":5712,"z":7288}]},
+  {"id":"saintlary-2","name":"Saint-Lary-Soulan","region":"Hautes-Pyrénées","lat":42.838,"lon":0.2508,"min":881,"max":2817,"village":{"x":8176,"z":7688},"bases":[{"name":"Pla d’Adet","x":8176,"z":7688},{"name":"Espiaube","x":5430,"z":6166},{"name":"Les Merlans","x":2405,"z":5922}]},
+];
+
+/** former framings of the same resorts: no longer offered, kept for the games saved on them (never change or remove) */
+export const DEM_RESORTS_OLD = [
   {"id":"tignes","name":"Tignes","region":"Tarentaise","lat":45.455,"lon":6.925,"min":1639,"max":3574,"village":{"x":3314,"z":3300}},
   {"id":"valthorens","name":"Val Thorens","region":"Tarentaise","lat":45.312,"lon":6.565,"min":1485,"max":3539,"village":{"x":5976,"z":6411}},
   {"id":"meribel","name":"Méribel","region":"Tarentaise","lat":45.383,"lon":6.592,"min":1129,"max":2979,"village":{"x":2764,"z":3355}},

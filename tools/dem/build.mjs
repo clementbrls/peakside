@@ -206,24 +206,25 @@ function fullScore(h) {
   return { sc: s2, m: mm, sites: st.length, pairs };
 }
 
-// ------------------------------------------------------------------ resorts (approximate domain extents; village = the
-// historic / main base the player's start village is placed at). Centres chosen so the 9.6 km window frames the whole
-// domain or its core (Tignes + Val d'Isère, a big part of the 3 Vallées), the main base well inside the map.
+// ------------------------------------------------------------------ resorts. Centres chosen so the 9.6 km window holds as
+// much as possible of the resort's own ski area (length of its OpenStreetMap pistes and lifts), the main base at least
+// 1.3 km and the others 1 km inside. bases = the real departure villages at the foot of the pistes, [name, lat, lon], on a
+// real lift bottom; the first is the start village. ids are never reused for another framing (saves refer to them): a new
+// framing or other bases = a new id ("-2" = the January 2027 framing) and the old entry moves to DEM_RESORTS_OLD.
 const RESORTS = [
-  { id: 'tignes', name: 'Tignes', region: 'Tarentaise', lat: 45.455, lon: 6.925, village: [45.4685, 6.906] },
-  { id: 'valthorens', name: 'Val Thorens', region: 'Tarentaise', lat: 45.312, lon: 6.565, village: [45.2975, 6.580] },
-  { id: 'meribel', name: 'Méribel', region: 'Tarentaise', lat: 45.383, lon: 6.592, village: [45.396, 6.566] },
-  { id: 'courchevel', name: 'Courchevel', region: 'Tarentaise', lat: 45.400, lon: 6.628, village: [45.415, 6.634] },
-  { id: 'valdisere', name: "Val d'Isère", region: 'Tarentaise', lat: 45.437, lon: 6.960, village: [45.448, 6.978] },
-  { id: 'lesarcs', name: 'Les Arcs', region: 'Tarentaise', lat: 45.565, lon: 6.815, village: [45.5717, 6.7915] },
-  { id: 'laplagne', name: 'La Plagne', region: 'Tarentaise', lat: 45.497, lon: 6.705, village: [45.507, 6.677] },
-  { id: 'alpedhuez', name: "Alpe d'Huez", region: 'Oisans', lat: 45.097, lon: 6.087, village: [45.0915, 6.068] },
-  { id: 'verbier', name: 'Verbier', region: 'Valais', lat: 46.088, lon: 7.262, village: [46.096, 7.228] },
-  { id: 'zermatt', name: 'Zermatt', region: 'Valais', lat: 45.990, lon: 7.760, village: [46.0207, 7.7491] },
-  // Pyrenees
-  { id: 'ax3domaines', name: 'Ax 3 Domaines', region: 'Ariège (Pyrénées)', lat: 42.690, lon: 1.800, village: [42.7025, 1.8140] },
-  { id: 'grandvalira', name: 'Grandvalira', region: 'Andorre (Pyrénées)', lat: 42.556, lon: 1.695, village: [42.5765, 1.6675] },
-  { id: 'saintlary', name: 'Saint-Lary-Soulan', region: 'Hautes-Pyrénées', lat: 42.828, lon: 0.273, village: [42.8120, 0.2921] },
+  { id: 'tignes-2', name: "Tignes", region: 'Tarentaise', lat: 45.455, lon: 6.925, bases: [["Tignes Le Lac", 45.469, 6.9075], ["Val Claret", 45.4544, 6.9008]] },
+  { id: 'valthorens-2', name: "Val Thorens", region: 'Tarentaise', lat: 45.289, lon: 6.562, bases: [["Val Thorens", 45.2955, 6.5785], ["Les Menuires", 45.3222, 6.5386]] },
+  { id: 'meribel-2', name: "Méribel", region: 'Tarentaise', lat: 45.3715, lon: 6.585, bases: [["Méribel", 45.3914, 6.5673], ["Méribel-Mottaret", 45.3727, 6.5802]] },
+  { id: 'courchevel-2', name: "Courchevel", region: 'Tarentaise', lat: 45.4, lon: 6.628, bases: [["Courchevel 1850", 45.4147, 6.6335], ["Courchevel Moriond", 45.417, 6.6522], ["Le Praz", 45.4316, 6.6192], ["La Tania", 45.4316, 6.5977]] },
+  { id: 'valdisere-2', name: "Val d'Isère", region: 'Tarentaise', lat: 45.447, lon: 6.981, bases: [["Val d’Isère", 45.447, 6.9773], ["La Daille", 45.4606, 6.964], ["Le Fornet", 45.4504, 7.0114]] },
+  { id: 'lesarcs-2', name: "Les Arcs", region: 'Tarentaise', lat: 45.565, lon: 6.8115, bases: [["Arc 1800", 45.5726, 6.779], ["Arc 2000", 45.5718, 6.829], ["Arc 1600", 45.5958, 6.794], ["Vallandry", 45.5562, 6.763]] },
+  { id: 'laplagne-2', name: "La Plagne", region: 'Tarentaise', lat: 45.5165, lon: 6.685, bases: [["Plagne Centre", 45.5063, 6.6772], ["Montalbert", 45.5347, 6.6371], ["Belle Plagne", 45.5075, 6.7076]] },
+  { id: 'alpedhuez-2', name: "Alpe d'Huez", region: 'Oisans', lat: 45.097, lon: 6.081, bases: [["L’Alpe d’Huez", 45.0912, 6.075], ["Oz-en-Oisans", 45.1292, 6.072], ["Villard-Reculas", 45.096, 6.0358]] },
+  { id: 'verbier-2', name: "Verbier", region: 'Valais', lat: 46.112, lon: 7.2655, bases: [["Verbier", 46.0937, 7.2336], ["La Tzoumaz", 46.1446, 7.2333], ["Siviez", 46.1353, 7.3144], ["Le Châble", 46.079, 7.2166]] },
+  { id: 'zermatt-2', name: "Zermatt", region: 'Valais', lat: 45.986, lon: 7.749, bases: [["Zermatt", 46.0147, 7.743]] },
+  { id: 'ax3domaines-2', name: "Ax 3 Domaines", region: 'Ariège (Pyrénées)', lat: 42.69, lon: 1.8, bases: [["Bonascre", 42.6995, 1.8128], ["Ax-les-Thermes", 42.7186, 1.837]] },
+  { id: 'grandvalira-2', name: "Grandvalira", region: 'Andorre (Pyrénées)', lat: 42.555, lon: 1.688, bases: [["Soldeu", 42.5763, 1.6682], ["Pas de la Casa", 42.5424, 1.7332], ["El Tarter", 42.5784, 1.6466], ["Grau Roig", 42.5326, 1.6991]] },
+  { id: 'saintlary-2', name: "Saint-Lary-Soulan", region: 'Hautes-Pyrénées', lat: 42.838, lon: 0.2508, bases: [["Pla d’Adet", 42.812, 0.2921], ["Espiaube", 42.8257, 0.2585], ["Les Merlans", 42.8279, 0.2215]] },
 ];
 
 /** coarse massif / region name of a point (index metadata, place names only) */
@@ -312,11 +313,13 @@ const TILES = fs.readdirSync(RAW).map((f) => /N(\d+)_00_E(\d+)_00_DEM\.tif$/.exe
 console.log('tiles:', TILES.map((t) => `N${t[0]} E${t[1]}`).join(', '));
 const outDir = path.join(ROOT, 'public', 'terrain');
 fs.mkdirSync(outDir, { recursive: true });
-for (const f of fs.readdirSync(outDir)) if (f.endsWith('.bin') && (!RESORTS_ONLY || f.startsWith('r-'))) fs.unlinkSync(path.join(outDir, f));
+for (const f of fs.readdirSync(outDir)) if (f.endsWith('.bin') && (f.startsWith('r-') ? RESORTS.some((r) => f === `r-${r.id}.bin`) : !RESORTS_ONLY)) fs.unlinkSync(path.join(outDir, f));
 
 const t0 = Date.now();
 let zones = [];
-const keptZones = RESORTS_ONLY ? (await import(pathToFileURL(path.join(ROOT, 'src', 'config', 'demZones.js')).href)).DEM_ZONES : null;
+const previous = await import(pathToFileURL(path.join(ROOT, 'src', 'config', 'demZones.js')).href);
+const keptZones = RESORTS_ONLY ? previous.DEM_ZONES : null;
+const oldResorts = previous.DEM_RESORTS_OLD || []; // frozen: copied as they are, assets never rebuilt
 if (!RESORTS_ONLY) {
 // 1. scan: a window every 2 km (48 m grid) (quick metrics on the raw surface; cached with --cache)
 let scan = [];
@@ -386,11 +389,12 @@ for (const r of RESORTS) {
   fs.writeFileSync(path.join(outDir, `${id}.bin`), e.buf);
   total += e.buf.length;
   const [mLat, mLon] = mPerDeg(r.lat);
-  const vx = Math.round(SIZE / 2 + (r.village[1] - r.lon) * mLon), vz = Math.round(SIZE / 2 - (r.village[0] - r.lat) * mLat);
-  idx.resorts.push({ id: r.id, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: Math.round(e.min), max: Math.round(e.max), village: { x: vx, z: vz } });
+  const bases = r.bases.map(([name, la, lo]) => ({ name, x: Math.round(SIZE / 2 + (lo - r.lon) * mLon), z: Math.round(SIZE / 2 - (la - r.lat) * mLat) }));
+  const { x: vx, z: vz } = bases[0];
+  idx.resorts.push({ id: r.id, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: Math.round(e.min), max: Math.round(e.max), village: { x: vx, z: vz }, bases });
   const m = metrics(decodeTo(h));
-  console.log(`  ${id} ${Math.round(e.min)}-${Math.round(e.max)} m, village (${vx}, ${vz}) ~${Math.round(at(r.village[0], r.village[1]))} m, ski ${(m.ski * 100).toFixed(0)}% steep ${(m.steep * 100).toFixed(0)}% low ${(m.low * 100).toFixed(0)}%`);
-  if (SHEETS) imgsR.push(renderRaw(decodeTo(h), 300, [[vx, vz]]));
+  console.log(`  ${id} ${Math.round(e.min)}-${Math.round(e.max)} m, village (${vx}, ${vz}) ~${Math.round(at(r.bases[0][1], r.bases[0][2]))} m, ski ${(m.ski * 100).toFixed(0)}% steep ${(m.steep * 100).toFixed(0)}% low ${(m.low * 100).toFixed(0)}%`);
+  if (SHEETS) imgsR.push(renderRaw(decodeTo(h), 300, bases.map((b) => [b.x, b.z])));
 }
 console.log(`assets: ${idx.zones.length + RESORTS.length} files, ${(total / 1024).toFixed(0)} KB`);
 
@@ -406,9 +410,15 @@ export const DEM_ZONES = [
 ${idx.zones.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
 ];
 
-/** "Real Resorts": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres) */
+/** "Real Resorts": famous ski areas of the Alps and Pyrenees (bare terrain, north up); village = the main base (window metres),
+ * bases = the real departure villages, the main one first */
 export const DEM_RESORTS = [
 ${idx.resorts.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
+];
+
+/** former framings of the same resorts: no longer offered, kept for the games saved on them (never change or remove) */
+export const DEM_RESORTS_OLD = [
+${oldResorts.map((z) => `  ${JSON.stringify(z)},`).join('\n')}
 ];
 `;
 fs.writeFileSync(path.join(ROOT, 'src', 'config', 'demZones.js'), js);

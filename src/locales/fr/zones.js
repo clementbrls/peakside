@@ -19,5 +19,5 @@ export default {
   'ui.menu.sitePick': 'Choisissez votre station',
   'ui.menu.siteHint': 'Village de départ',
   'ui.menu.massif.alps': 'Alpes', 'ui.menu.massif.pyrenees': 'Pyrénées',
-  'ui.menu.region.grandvalira': 'Andorre',
+  'ui.menu.region.grandvalira-2': 'Andorre',
 };

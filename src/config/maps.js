@@ -325,7 +325,7 @@ export const MAPS = [
     difficulty: 2,
     sectorBonus: true,             // real terrain: linked sectors draw more skiers (DEMAND.SECTOR_*)
     dem: 'resorts',                // real terrain: one of DEM_RESORTS, picked by state.mapSite
-    site: 'tignes',                // default resort (dev tools); every game stores its own in state.mapSite
+    site: 'tignes-2',                // default resort (dev tools); every game stores its own in state.mapSite
     size: 6400, cell: 16,          // 9.6 km of real terrain at 2/3 scale (see procedural)
     meshDetail: 4,                 // 4x finer mesh than the DEM samples: 1601^2 vertices, 4 m triangles
     displayScale: MODEL_DISPLAY,

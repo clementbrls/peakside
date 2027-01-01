@@ -79,7 +79,15 @@ for (const f of files) {
 // the real ski areas of the sandbox (public/domains, tools/dem/domains.mjs) are fitted to one terrain version: one file per
 // resort, made for the current terrain
 {
-  const { DEM_RESORTS } = await import('../src/config/demZones.js');
+  const { DEM_RESORTS, DEM_RESORTS_OLD } = await import('../src/config/demZones.js');
+  // former framings are no longer offered, but saves refer to them: their terrain must stay
+  const { resolveMap } = await import('../src/world/procgen.js');
+  const { loadDemSync } = await import('./dem/node.mjs');
+  for (const r of DEM_RESORTS_OLD) {
+    let site = null;
+    try { loadDemSync(`r-${r.id}`); site = resolveMap(getMap('stations'), { site: r.id }).site; } catch (e) { /* missing */ }
+    check(site === r.id, `${r.id}: former framing still loads for old saves`);
+  }
   for (const r of DEM_RESORTS) {
     let d = null;
     try { d = JSON.parse(fs.readFileSync(path.join(ROOT, '../public/domains', `${r.id}.json`), 'utf8')); } catch (e) { /* missing */ }

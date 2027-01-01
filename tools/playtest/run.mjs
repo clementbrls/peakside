@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseOverrides } from './overrides.mjs';
+import { RESORT_IDS } from '../../src/world/procgen.js';
 import { evaluateTargets } from './targets.mjs';
 import { aggregate, terminalReport, writeReports } from './report.mjs';
 
@@ -35,12 +36,14 @@ function parseArgs(argv) {
   }
   return o;
 }
+/** tignes -> tignes-2: the framing offered today */
+const currentSite = (m) => RESORT_IDS.find((id) => id === m || id.replace(/-\d+$/, '') === m) || m;
 const list = (s) => String(s).split(',').map((x) => x.trim()).filter(Boolean);
 
 function buildJobs(opt) {
   const jobs = [];
   for (const m of opt.maps) for (const strategy of opt.strategies) for (const seed of opt.seeds) {
-    const base = PLAIN.includes(m) ? { map: m } : m === 'procedural' ? { map: 'procedural', mapSeed: opt.mapSeed } : { map: 'stations', site: m };
+    const base = PLAIN.includes(m) ? { map: m } : m === 'procedural' ? { map: 'procedural', mapSeed: opt.mapSeed } : { map: 'stations', site: currentSite(m) };
     jobs.push({ ...base, strategy, seed, seasons: opt.seasons, overrides: opt.overrides || undefined, verbose: opt.verbose, _size: SIZE[m] ?? 3 });
   }
   return jobs.sort((a, b) => b._size - a._size);

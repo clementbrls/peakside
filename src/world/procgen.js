@@ -27,7 +27,7 @@
 // The result is cached per crop + orientation (resolveMap and generateHeights both need it).
 import { mulberry32 } from '../core/rng.js';
 import { WEATHER } from '../config/balance.js';
-import { DEM_ZONES, DEM_RESORTS, DEM_GRID } from '../config/demZones.js';
+import { DEM_ZONES, DEM_RESORTS, DEM_RESORTS_OLD, DEM_GRID } from '../config/demZones.js';
 import { RESORT_ROADS } from '../config/resortRoads.js';
 import { demGrid, orientPoint, preloadDem } from './dem.js';
 import { buildRoads } from './roads.js';
@@ -58,10 +58,10 @@ export function normalizeSeed(seed) {
 export function randomSeed() {
   return 1 + Math.floor(Math.random() * SEED_MAX);
 }
-/** resort ids (DEM_RESORTS order) */
+/** resort ids offered for a new game (DEM_RESORTS order) */
 export const RESORT_IDS = DEM_RESORTS.map((r) => r.id);
 export function normalizeSite(site) {
-  return RESORT_IDS.includes(site) ? site : RESORT_IDS[0];
+  return RESORT_IDS.includes(site) || DEM_RESORTS_OLD.some((r) => r.id === site) ? site : RESORT_IDS[0]; // old framing: saved games
 }
 
 /** integer hash (Math.imul: exact everywhere) */
@@ -85,10 +85,10 @@ export function demSource(map, sel = {}) {
   }
   if (isResortMap(map)) {
     const id = normalizeSite(sel.site ?? map.site);
-    const r = DEM_RESORTS.find((x) => x.id === id);
+    const r = DEM_RESORTS.find((x) => x.id === id) || DEM_RESORTS_OLD.find((x) => x.id === id);
     let s = 0;
     for (let i = 0; i < id.length; i++) s = (s * 31 + id.charCodeAt(i)) % 999983;
-    return { kind: 'resort', file: `r-${id}`, orient: 0, site: id, seed: 1 + s, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: r.min, max: r.max, village: r.village };
+    return { kind: 'resort', file: `r-${id}`, orient: 0, site: id, seed: 1 + s, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: r.min, max: r.max, village: r.village, bases: r.bases || null };
   }
   const seed = normalizeSeed(sel.seed ?? map.seed);
   const h = hash32(seed), z = DEM_ZONES[h % DEM_ZONES.length];
@@ -102,6 +102,7 @@ export function preloadMapTerrain(map, sel = {}) {
 }
 
 const FLAT_R = 48;          // = heightgen VILLAGE_FLAT: the village square
+const REAL_BASE_R = 200;    // a real departure village moves at most this far (game m) to a workable site
 const FOOT_R = 60;          // base footprint checked for slope
 const GRADE_R0 = 50, GRADE_R1 = 240; // grading: plane inside R0, blended to the natural ground by R1
 const GRADE_MAX = 0.035;    // grade of the fitted plane
@@ -419,22 +420,28 @@ function place(map, src) {
     return { over: hmax - c.y, desc, p90: ss[Math.floor(ss.length * 0.9)], lip };
   };
 
+  // a real place (window metres): the best workable site within maxD game m, else the place itself
+  const siteNear = (place, maxD) => {
+    const v = orientPoint(place.x * ms, place.z * ms, src.orient, S);
+    let best = Infinity, site = null;
+    for (const c of cands) {
+      const d = dhypot(c.x - v.x, c.z - v.z);
+      if (d > maxD) continue;
+      const sc = d + (c.strict ? 0 : 120) + 400 * c.meanS;
+      if (sc < best) { best = sc; site = c; }
+    }
+    if (!site) {
+      const ix = clamp(Math.round(v.x / cell), margin, n - margin), iz = clamp(Math.round(v.z / cell), margin, n - margin);
+      site = { ix, iz, x: ix * cell, z: iz * cell, y: H[iz * V + ix], strict: false, score: 0 };
+    }
+    return site;
+  };
+
   // --- start base
   let start = null;
   if (src.village) {
     // famous resort: its real main base (the nearest workable site within ~450 m, strict sites preferred)
-    const v = orientPoint(src.village.x * ms, src.village.z * ms, src.orient, S);
-    let best = Infinity;
-    for (const c of cands) {
-      const d = dhypot(c.x - v.x, c.z - v.z);
-      if (d > 450) continue;
-      const sc = d + (c.strict ? 0 : 120) + 400 * c.meanS;
-      if (sc < best) { best = sc; start = c; }
-    }
-    if (!start) {
-      const ix = clamp(Math.round(v.x / cell), margin, n - margin), iz = clamp(Math.round(v.z / cell), margin, n - margin);
-      start = { ix, iz, x: ix * cell, z: iz * cell, y: H[iz * V + ix], strict: false, score: 0 };
-    }
+    start = siteNear(src.village, src.bases ? REAL_BASE_R : 450);
     if (start.dRoad === undefined) around(start);
     if (!kept.includes(start)) kept.unshift(start);
   } else {
@@ -469,11 +476,13 @@ function place(map, src) {
     if (!start) start = kept[0] || { x: S / 2, z: S / 2, ix: Math.round(n / 2), iz: Math.round(n / 2), y: H[Math.round(n / 2) * V + Math.round(n / 2)] };
   }
   const bases = [start];
+  // a resort's real departure villages (demZones.js `bases`, the start one first)
+  if (src.bases) for (const b of src.bases.slice(1)) bases.push(siteNear(b, REAL_BASE_R));
   // --- other bases: ski band around / above the start, apart, a ridge or a valley between them. 1-2 of them; at least
   // one whenever the terrain has a site (the rules relax step by step: distance, separation, altitude band)
   const want = r() < 0.6 ? 2 : 1;
   const ordered = [...kept.filter((k) => k.strict), ...kept.filter((k) => !k.strict)];
-  const rounds = [[900, 40, 80, -40, 600, 60, want], [700, 25, 50, -80, 700, 30, 1], [550, 15, 30, -120, 800, 0, 1]];
+  const rounds = src.bases ? [] : [[900, 40, 80, -40, 600, 60, want], [700, 25, 50, -80, 700, 30, 1], [550, 15, 30, -120, 800, 0, 1]];
   for (const [dMin, ridge, vall, lo, hi, riseMin, extra] of rounds) {
     for (const c of ordered) {
       if (bases.length > extra) break;
@@ -682,7 +691,7 @@ export function resolveMap(map, sel = {}) {
   const resort = src.kind === 'resort';
   const homes = P.bases.map((b, i) => ({
     x: b.x, z: b.z, rot: 0,
-    nameKey: resort && i === 0 ? `map.stations.site.${src.site}` : `map.procedural.village.${i + 1}`,
+    nameKey: src.bases ? `map.stations.base.${src.site}.${i + 1}` : resort && i === 0 ? `map.stations.site.${src.site}` : `map.procedural.village.${i + 1}`,
   }));
   // start land: 3 x 4 tiles, the long side uphill of the start village
   let zones = map.zones;

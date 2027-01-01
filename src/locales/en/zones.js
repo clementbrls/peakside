@@ -19,5 +19,5 @@ export default {
   'ui.menu.sitePick': 'Pick your resort',
   'ui.menu.siteHint': 'Starting village',
   'ui.menu.massif.alps': 'Alps', 'ui.menu.massif.pyrenees': 'Pyrenees',
-  'ui.menu.region.grandvalira': 'Andorra',
+  'ui.menu.region.grandvalira-2': 'Andorra',
 };

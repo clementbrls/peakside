@@ -21,7 +21,7 @@ BUCKET = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/"
 release, out_file = sys.argv[1:3]
 src = (pathlib.Path(__file__).resolve().parents[2] / "src/config/demZones.js").read_text(encoding="utf8")
 boxes = []  # south, west, north, east (the 9.6 km window + a margin)
-for r in map(json.loads, re.findall(r'(\{"id":"[a-z0-9]+","name".*\}),', src)):
+for r in map(json.loads, re.findall(r'(\{"id":"[a-z0-9-]+","name".*\}),', src)):
     a = 0.048
     b = a / math.cos(math.radians(r["lat"]))
     boxes.append((r["lat"] - a, r["lon"] - b, r["lat"] + a, r["lon"] + b))
