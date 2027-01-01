@@ -32,7 +32,7 @@ export default {
   'insight.f.sectors': 'Domaine relié', 'insight.tip.sectors': 'Chaque secteur relié par remontée à la station (3 km de pistes et 2 remontées au moins) attire des skieurs en plus.',
   'insight.f.sectorsVal': '{n} secteurs (+{pct} %)', 'insight.f.sectorsOne': '1 secteur',
   'insight.weak.offer': 'Ce qui retient le plus de skieurs : pas assez de pistes pour les {level}. Ajoutez des pistes {color} reliées.',
-  'insight.weak.reputation': 'Ce qui retient le plus de skieurs : la réputation ({rep} %). Elle suit leur humeur : voyez leurs plaintes plus bas.',
+  'insight.weak.reputation': 'Ce qui retient le plus de skieurs : la réputation ({rep} %). Elle suit leur humeur : voyez plus bas ce qui joue sur elle.',
   'insight.weak.services': 'Ce qui retient le plus de skieurs : les services. Il manque {list}.',
   'insight.weak.servicesFar': 'Ce qui retient le plus de skieurs : les services, trop peu nombreux ou pas reliés aux pistes.',
   'insight.weak.price': 'Ce qui retient le plus de skieurs : le prix du forfait. Vers {price}, il en attirerait le plus.',
@@ -64,4 +64,22 @@ export default {
 
   'insight.report.complaint': 'Plainte n° 1',
   'insight.report.compliment': 'Compliment n° 1',
+
+  // mood by cause (src/ui/moodView.js, Visitors tab)
+  'mood.title': 'Ce qui joue sur leur humeur',
+  'mood.hint.today': 'Cette semaine. Plus la barre est longue, plus cela compte.',
+  'mood.hint.last': 'La semaine dernière (celle-ci s’affiche à partir de midi). Plus la barre est longue, plus cela compte.',
+  'mood.hint.empty': 'Dès que des skieurs seront venus, vous verrez ici ce qui leur plaît et ce qui les agace.',
+  'mood.axis.bad': 'Les agace', 'mood.axis.good': 'Leur plaît',
+  'mood.where': 'Surtout ici : {name}',
+  'mood.also.good': 'Leur plaît aussi : {list}.', 'mood.also.bad': 'Les agace aussi : {list}.',
+  'mood.cause.queue': 'Files d’attente', 'mood.cause.crowd': 'Monde sur les pistes', 'mood.cause.snow': 'Neige', 'mood.cause.food': 'Repas', 'mood.cause.level': 'Niveau des pistes',
+  'mood.cause.weather': 'Météo', 'mood.cause.ticket': 'Prix du forfait', 'mood.cause.comfort': 'Confort des remontées', 'mood.cause.service': 'Location et école de ski',
+  'mood.cause.welcome': 'Accueil et décorations', 'mood.cause.rescue': 'Skieurs blessés ou perdus',
+  'mood.says.queue.none': 'Peu d’attente', 'mood.says.queue.bad': 'Trop d’attente', 'mood.says.queue.awful': 'L’attente gâche la journée',
+  'mood.says.crowd.none': 'Assez de place', 'mood.says.crowd.bad': 'Trop de monde', 'mood.says.crowd.awful': 'La foule gâche la journée',
+  'mood.says.snow.great': 'Neige superbe', 'mood.says.snow.good': 'Bonne neige', 'mood.says.snow.none': 'Neige correcte', 'mood.says.snow.mixed': 'Bonne par endroits', 'mood.says.snow.bad': 'Neige décevante', 'mood.says.snow.awful': 'Mauvaise neige',
+  'mood.says.food.great': 'Ils se régalent', 'mood.says.food.good': 'Ils mangent bien', 'mood.says.food.none': 'Peu d’effet', 'mood.says.food.mixed': 'Bien, mais pas pour tous', 'mood.says.food.bad': 'Mal nourris ou trop cher', 'mood.says.food.awful': 'La faim gâche la journée',
+  'mood.says.level.great': 'Des pistes à leur niveau', 'mood.says.level.good': 'Plutôt à leur niveau', 'mood.says.level.none': 'Peu d’effet', 'mood.says.level.mixed': 'Trop dur pour certains', 'mood.says.level.bad': 'Trop difficile', 'mood.says.level.awful': 'Beaucoup trop difficile',
+  'panel.fb.skier': '{n} skieur', 'panel.fb.skiers': '{n} skieurs',
 };

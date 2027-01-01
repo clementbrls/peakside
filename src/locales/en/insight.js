@@ -32,7 +32,7 @@ export default {
   'insight.f.sectors': 'Linked domain', 'insight.tip.sectors': 'Each sector linked to the resort by lift (at least 3 km of runs and 2 lifts) draws extra skiers.',
   'insight.f.sectorsVal': '{n} sectors (+{pct}%)', 'insight.f.sectorsOne': '1 sector',
   'insight.weak.offer': 'What holds most skiers back: not enough pistes for {level}. Add connected {color} pistes.',
-  'insight.weak.reputation': 'What holds most skiers back: the reputation ({rep}%). It follows their mood: see their complaints below.',
+  'insight.weak.reputation': 'What holds most skiers back: the reputation ({rep}%). It follows their mood: see below what shapes it.',
   'insight.weak.services': 'What holds most skiers back: services. Missing: {list}.',
   'insight.weak.servicesFar': 'What holds most skiers back: services, too few or not connected to the pistes.',
   'insight.weak.price': 'What holds most skiers back: the ticket price. Around {price} it would draw the most.',
@@ -64,4 +64,22 @@ export default {
 
   'insight.report.complaint': 'Top complaint',
   'insight.report.compliment': 'Top compliment',
+
+  // mood by cause (src/ui/moodView.js, Visitors tab)
+  'mood.title': 'What shapes their mood',
+  'mood.hint.today': 'This week. The longer the bar, the more it matters.',
+  'mood.hint.last': 'Last week (this week shows from noon). The longer the bar, the more it matters.',
+  'mood.hint.empty': 'Once skiers have come, you will see here what they like and what annoys them.',
+  'mood.axis.bad': 'Annoys them', 'mood.axis.good': 'They like it',
+  'mood.where': 'Mostly here: {name}',
+  'mood.also.good': 'They also like: {list}.', 'mood.also.bad': 'Also annoys them: {list}.',
+  'mood.cause.queue': 'Queues', 'mood.cause.crowd': 'Crowds on the pistes', 'mood.cause.snow': 'Snow', 'mood.cause.food': 'Meals', 'mood.cause.level': 'Piste difficulty',
+  'mood.cause.weather': 'Weather', 'mood.cause.ticket': 'Pass price', 'mood.cause.comfort': 'Lift comfort', 'mood.cause.service': 'Rental and ski school',
+  'mood.cause.welcome': 'Welcome and decorations', 'mood.cause.rescue': 'Injured or lost skiers',
+  'mood.says.queue.none': 'Little waiting', 'mood.says.queue.bad': 'Too much waiting', 'mood.says.queue.awful': 'Waiting spoils the day',
+  'mood.says.crowd.none': 'Enough room', 'mood.says.crowd.bad': 'Too many people', 'mood.says.crowd.awful': 'The crowd spoils the day',
+  'mood.says.snow.great': 'Superb snow', 'mood.says.snow.good': 'Good snow', 'mood.says.snow.none': 'Decent snow', 'mood.says.snow.mixed': 'Good in places', 'mood.says.snow.bad': 'Disappointing snow', 'mood.says.snow.awful': 'Bad snow',
+  'mood.says.food.great': 'They love it', 'mood.says.food.good': 'They eat well', 'mood.says.food.none': 'Little effect', 'mood.says.food.mixed': 'Good, but not for all', 'mood.says.food.bad': 'Hungry or overcharged', 'mood.says.food.awful': 'Hunger spoils the day',
+  'mood.says.level.great': 'Pistes at their level', 'mood.says.level.good': 'Mostly at their level', 'mood.says.level.none': 'Little effect', 'mood.says.level.mixed': 'Too hard for some', 'mood.says.level.bad': 'Too hard', 'mood.says.level.awful': 'Much too hard',
+  'panel.fb.skier': '{n} skier', 'panel.fb.skiers': '{n} skiers',
 };

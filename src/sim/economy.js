@@ -1,6 +1,7 @@
 // Peakside — economy (GDD §7). Owned by the economy agent.
 // Money in/out, daily demand, nightly accounting (upkeep, grooming, loans, overdraft, reputation, history).
 // Daily visitor formula lives in the pure module ./demand.js.
+import { closeMoodWeek } from './moodCauses.js';
 import * as balance from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { computeDemand, fairTicketPrice as fairPrice, computeOffer, linkedSectors } from './demand.js';
@@ -574,6 +575,7 @@ export class EconomySystem {
     report.money = s.money;
 
     // --- reset the day ledger and announce
+    closeMoodWeek(s);   // the mood by cause of the week stays readable the next morning (src/sim/moodCauses.js)
     s.stats.today = emptyDayStats();
     this._fairDirty = true;
     this.applyAdvisedPrice();   // "follow the advised price": recomputed every night

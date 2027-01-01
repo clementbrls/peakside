@@ -1357,6 +1357,35 @@ html { -webkit-tap-highlight-color: transparent; }
 .dm-row.weak .dm-lab { color: #c9771d; }
 .dm-sub { font-size: 12.5px; font-weight: 800; color: var(--muted); margin: 8px 0 2px; text-transform: uppercase; letter-spacing: .02em; }
 
+/* mood by cause (src/ui/moodView.js): red to the left = annoys them, green to the right = they like it */
+.mc-axis { display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; margin: 8px 0 4px; }
+.mc-axis span:first-child { color: #b8403e; }
+.mc-axis span:last-child { color: #2f7d54; }
+.mc-rows { display: flex; flex-direction: column; gap: 11px; }
+.mc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14.5px; margin-bottom: 4px; }
+.mc-lab { font-weight: 800; }
+.mc-says { font-weight: 700; color: var(--muted); text-align: right; }
+.mc-says.good { color: #2f7d54; }
+.mc-says.mixed { color: #a8620f; }
+.mc-says.bad { color: #b8403e; }
+.mc-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; height: 10px; }
+.mc-bar > span { display: flex; background: rgba(120, 135, 180, .16); overflow: hidden; }
+.mc-bar > span:first-child { justify-content: flex-end; border-radius: 5px 0 0 5px; }
+.mc-bar > span:last-child { border-radius: 0 5px 5px 0; }
+.mc-bar i { display: block; flex: none; height: 100%; transition: width .4s ease; }
+.mc-bar .down { background: var(--bad); }
+.mc-bar .up { background: var(--good); }
+.mc-where { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 13.5px; font-weight: 700; }
+.mc-where[hidden], .mc-also[hidden] { display: none; }
+.mc-also { font-size: 14px; font-weight: 700; margin-top: 10px; }
+.mc-also + .mc-also { margin-top: 4px; }
+.mc-where .btn, .fb-list .frow .btn { flex: none; padding: 3px 10px; font-size: 13px; border-radius: 9px; }
+/* what skiers say: one column, each line with its number of skiers and "Show me" */
+.fb-list { display: grid; gap: 12px; }
+.fb-list .frow { align-items: center; }
+.fb-list .fb-txt { flex: 1; min-width: 0; }
+.fb-list .count { flex: none; font-size: 13.5px; }
+
 /* thresholds (renown, lift fleet): progress row + one-line hint */
 .th-row { margin-top: 8px; }
 .th-row .hint { margin-top: 3px; }
