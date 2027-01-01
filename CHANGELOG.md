@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Goals you can act on.** The objective card shows the next thing you can build or improve; goals that only need time (a profitable season, a first investor...) move to the background and are still ticked and rewarded.
+- **The next star in words.** The objective card says what is still missing for the next star (one line on phones, tap to open it).
+- **"Show me" for the first chairlift** suggests converting a drag lift when that is cheaper than a new chairlift.
 - **Real lakes and dams on the Real Resorts** (Chevril, Lac de Tignes, Oule, Cleuson, Verney...), at their real place and outline, in 3D, on the resort tiles and on the piste map. New games only: games already started keep their ground.
 - **Sandbox on a real resort: start with the resort already built.** Its real lifts and pistes (OpenStreetMap) are in place from the first day, with basic services; the bare mountain is still one click away on the new-game screen.
 

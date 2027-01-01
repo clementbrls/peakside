@@ -524,7 +524,7 @@ function moneySection(c) {
       if (!rep.dragging) rep.set(Math.round(s.reputation));
       sand.input.checked = !!s.sandbox;
       const cur = game.objectives?.currentMission?.();
-      kObj.set(cur ? `${cur.index + 1}/${cur.total} · ${t(cur.mission.labelKey, cur.mission.labelParams)}` : T('money.allDone'));
+      kObj.set(cur ? `${cur.step}/${cur.total} · ${t(cur.mission.labelKey, cur.mission.labelParams)}` : T('money.allDone'));
     },
   };
 }

@@ -410,7 +410,7 @@ export class Hud {
 
     const stars = s.stars | 0;
     this._set('stars', this.starsEl, [0, 1, 2, 3, 4].map((i) => starIcon(i < stars, 15)).join(''), true);
-    this._set('rep', this.repVal, `${Math.round(s.reputation)}%`);
+    this._set('rep', this.repVal, t('ui.hud.repVal', { n: Math.round(s.reputation) }));
 
     const w = g.weather?.today || s.weather.today;
     this._set('wico', this.weatherIco, icon(WEATHER_ICON[w] || 'sunny', 20), true);

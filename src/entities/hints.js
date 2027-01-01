@@ -23,7 +23,7 @@ const SPEC = {
   threeColors: { kind: 'piste', diff: -1 }, // -1 = first missing colour among green / blue / red
   school: { kind: 'building', type: 'school' },
   patrolPost: { kind: 'building', type: 'patrolPost' },
-  chairlift: { kind: 'lift', type: 'chair2' },
+  chairlift: { kind: 'lift', type: 'chair2', upgrade: true },
   snowmaking: { kind: 'select' },
   profitableSeason: { kind: 'panel', panel: 'finances' },
   repayLoan: { kind: 'panel', panel: 'bank' },
@@ -145,7 +145,7 @@ export class HintSystem {
     const spec = hintSpec(missionId);
     let s;
     try {
-      if (spec.kind === 'lift') s = this._suggestLift(spec.type);
+      if (spec.kind === 'lift') s = spec.upgrade ? this._suggestChair(spec.type) : this._suggestLift(spec.type);
       else if (spec.kind === 'piste') s = this._suggestPiste(spec.diff);
       else if (spec.kind === 'building') s = this._suggestBuilding(spec.type);
       else if (spec.kind === 'time') s = this._suggestTime();
@@ -240,6 +240,28 @@ export class HintSystem {
     if (locked) { s.tipKey = 'tutorial.tip.locked'; s.tipParams = { n: def.stars }; }
     else if (!affordable) { s.tipKey = 'tutorial.tip.noMoney'; s.tipParams = { cost: fmtMoney(res.cost) }; }
     return s;
+  }
+
+  /** first chairlift: turning a surface lift into one (same place) when that is cheaper than a new one */
+  _suggestChair(type) {
+    const g = this.game, fresh = this._suggestLift(type);
+    let up = null;
+    for (const l of g.state.lifts || []) {
+      if (!LIFTS[l.type]?.ground) continue;
+      const o = g.lifts.upgradeOptions(l.id).find((x) => x.type === type);
+      if (o && o.valid && !o.locked && (!up || o.cost < up.o.cost)) up = { l, o };
+    }
+    if (!up || (fresh.ok && fresh.cost <= up.o.cost)) return fresh;
+    const { l, o } = up;
+    return {
+      kind: 'upgrade', type, id: l.id, ok: true, cost: o.cost, affordable: o.affordable, locked: false,
+      canBuild: o.affordable, canManual: true,
+      ...(fresh.ok ? { howKey: 'tutorial.how.upgradeCheaper', howParams: { name: l.name, cost: fmtMoney(fresh.cost) } } : { howKey: 'tutorial.how.upgrade', howParams: { name: l.name } }),
+      ...(o.affordable ? {} : { tipKey: 'tutorial.tip.noMoneyUpgrade', tipParams: { name: l.name, cost: fmtMoney(o.cost) } }),
+      color: ACCENT, path: [l.a, l.b], ribbonWidth: 4,
+      beacons: [{ x: l.a.x, z: l.a.z, r: 7, color: GOOD }, { x: l.b.x, z: l.b.z, r: 7, color: ACCENT }],
+      labels: [{ x: (l.a.x + l.b.x) / 2, z: (l.a.z + l.b.z) / 2, text: t('tutorial.tag.upgrade'), cls: 'ok' }],
+    };
   }
 
   /** the difficulty a piste mission asks for (threeColors: the first missing colour among green / blue / red) */
@@ -572,6 +594,7 @@ export class HintSystem {
     if (!s || !s.ok || !s.canBuild) return null;
     let id = null;
     if (s.kind === 'lift') id = g.lifts.create(s.type, s.a, s.b);
+    else if (s.kind === 'upgrade') id = g.lifts.upgrade(s.id, s.type) ? s.id : null;
     else if (s.kind === 'piste') id = g.pistes.create(s.points, s.width);
     else if (s.kind === 'building') id = g.buildings.create(s.type, s.x, s.z, s.rot);
     if (id != null) this.clear();
@@ -582,7 +605,7 @@ export class HintSystem {
   manual() {
     const s = this.active, tools = this.game.tools;
     if (!s || !tools) return;
-    if (s.kind === 'lift') tools.activate('lift', { type: s.type || 'tbar' });
+    if (s.kind === 'lift' || s.kind === 'upgrade') tools.activate('lift', { type: s.type || 'tbar' });
     else if (s.kind === 'piste') tools.activate('piste');
     else if (s.kind === 'building') tools.activate('building', { type: s.type });
   }

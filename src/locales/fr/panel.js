@@ -132,7 +132,7 @@ export default {
   'panel.station.nextStar': 'Prochaine étoile', 'panel.station.maxStars': 'Cinq étoiles : votre station est une légende des Alpes !',
   'panel.station.req.rep': 'Réputation', 'panel.station.req.km': 'Pistes reliées', 'panel.station.req.visitors': 'Semaine record',
   'panel.station.stats': 'La station en chiffres',
-  'panel.station.currentMission': 'Objectif en cours', 'panel.station.nextMissions': 'Objectifs suivants', 'panel.station.allMissionsDone': 'Tous les objectifs sont atteints !',
+  'panel.station.currentMission': 'Objectif en cours', 'panel.station.nextMissions': 'Objectifs suivants', 'panel.station.waitMissions': 'Viennent avec le temps', 'panel.station.allMissionsDone': 'Tous les objectifs sont atteints !',
   'panel.vis.attendance': 'Fréquentation', 'panel.vis.expected': 'Attendus cette semaine', 'panel.vis.guests': 'Dont clients hébergés',
   'panel.vis.factors': 'Ce qui fait venir les skieurs', 'panel.vis.f.reputation': 'Réputation', 'panel.vis.f.calendar': 'Période de la saison',
   'panel.vis.f.weather': 'Météo', 'panel.vis.f.snow': 'Neige', 'panel.vis.f.price': 'Prix du forfait',

@@ -121,7 +121,7 @@ export default {
   'panel.station.nextStar': 'Next star', 'panel.station.maxStars': 'Five stars: your resort is an Alpine legend!',
   'panel.station.req.rep': 'Reputation', 'panel.station.req.km': 'Connected pistes', 'panel.station.req.visitors': 'Record week',
   'panel.station.stats': 'The resort in numbers',
-  'panel.station.currentMission': 'Current mission', 'panel.station.nextMissions': 'Next missions', 'panel.station.allMissionsDone': 'Every mission is complete!',
+  'panel.station.currentMission': 'Current mission', 'panel.station.nextMissions': 'Next missions', 'panel.station.waitMissions': 'These come with time', 'panel.station.allMissionsDone': 'Every mission is complete!',
   'panel.vis.attendance': 'Attendance', 'panel.vis.expected': 'Expected this week', 'panel.vis.guests': 'Including lodging guests',
   'panel.vis.factors': 'What drives attendance', 'panel.vis.f.reputation': 'Reputation', 'panel.vis.f.calendar': 'Period of the season',
   'panel.vis.f.weather': 'Weather', 'panel.vis.f.snow': 'Snow', 'panel.vis.f.price': 'Ticket price',

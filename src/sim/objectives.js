@@ -1,5 +1,5 @@
 // Peakside — missions, stars & unlock progress (GDD §7). Owned by the economy agent.
-import { MISSIONS, BUILDINGS, TIME, PATROL } from '../config/balance.js';
+import { MISSIONS, BUILDINGS, LIFTS, TIME, PATROL } from '../config/balance.js';
 import { computeStars } from './demand.js';
 import { t } from '../core/i18n.js';
 
@@ -8,6 +8,8 @@ const CHECK_INTERVAL = 0.5;       // seconds (real) between dirty-triggered chec
 const HAPPY_MOOD = 70;            // 'happyDay' mission: average satisfaction of a day
 const FOOD = { cafe: 1, restaurant: 1, summitRestaurant: 1 };
 const CHAIRS = { chair2: 1, chair4: 1, chair6: 1, gondola: 1 };
+// stars that unlock what a mission asks to build: until then it cannot be acted on
+const MISSION_STARS = { school: BUILDINGS.school.stars, chairlift: LIFTS.chair2.stars, patrolPost: BUILDINGS.patrolPost.stars };
 const WATCHED_EVENTS = ['pistes:changed', 'lifts:changed', 'buildings:changed', 'network:rebuilt', 'game:loaded'];
 
 /**
@@ -315,20 +317,35 @@ export class ObjectivesSystem {
   }
 
   /**
-   * The current tutorial step: the first mission (MISSIONS order) not done yet, with its index; null when all done.
-   * @returns {{mission:object, index:number, total:number, doneCount:number}|null}
+   * The mission to show: among those not done, the first one (MISSIONS order) the player can act on now; when nothing
+   * is left to build, the first one reached by improving the resort; the ones that only need time come last.
+   * `step` = its number for the player (missions done + 1). Null when all are done.
+   * @returns {{mission:object, step:number, total:number, doneCount:number}|null}
    */
   currentMission() {
     const list = this.missions();
     let doneCount = 0;
     for (const m of list) if (m.done) doneCount++;
-    const index = list.findIndex((m) => !m.done);
-    return index < 0 ? null : { mission: list[index], index, total: list.length, doneCount };
+    let mission = null, best = Infinity;
+    for (const m of list) {
+      if (m.done) continue;
+      const r = this._rank(m);
+      if (r < best) { best = r; mission = m; }
+    }
+    return mission ? { mission, step: doneCount + 1, total: list.length, doneCount } : null;
+  }
+
+  /** 0 = can be done now, 1 = by improving the resort, 2 = needs more stars first, 3 = only needs time */
+  _rank(m) {
+    if (m.kind === 'wait') return 3;
+    if (m.kind === 'grow') return 1;
+    const s = this.game.state;
+    return !s.sandbox && (MISSION_STARS[m.id] || 0) > s.stars ? 2 : 0;
   }
 
   /**
    * Missions for the UI.
-   * @returns {{id:string, done:boolean, progress:number, reward:number, labelKey:string, hintKey:string, labelParams:(object|undefined)}[]}
+   * @returns {{id:string, kind:(string|undefined), done:boolean, progress:number, reward:number, labelKey:string, hintKey:string, labelParams:(object|undefined)}[]}
    */
   missions() {
     const g = this.game, s = g.state;
@@ -339,7 +356,7 @@ export class ObjectivesSystem {
       const m = MISSIONS[i];
       const done = !!s.missions[m.id];
       out.push({
-        id: m.id, done,
+        id: m.id, kind: m.kind, done,
         progress: done ? 1 : this._progress(m.id, c),
         reward: Math.round(m.reward * scale),
         labelKey: `mission.${m.id}`, hintKey: `mission.${m.id}.hint`,

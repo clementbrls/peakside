@@ -257,7 +257,10 @@ export class StationPanel {
     if (cur) this.curBox.append(this._missionCard(cur.mission, true));
     else this.curBox.append(el('div', { class: 'dim', text: list.length ? t('panel.station.allMissionsDone') : t('panel.station.noMissions') }));
     const pending = list.filter((m) => !m.done && (!cur || m.id !== cur.mission.id));   // missions() builds new objects each call
-    for (const m of pending) this.missionsBox.append(this._missionCard(m, false));
+    const waiting = pending.filter((m) => m.kind === 'wait');   // they come with time: apart, under their own title
+    for (const m of pending) if (m.kind !== 'wait') this.missionsBox.append(this._missionCard(m, false));
+    this.missionTitle.hidden = pending.length === waiting.length;
+    if (waiting.length) this.missionsBox.append(el('div', { class: 'sec-title', text: t('panel.station.waitMissions') }), ...waiting.map((m) => this._missionCard(m, false)));
     const done = list.filter((m) => m.done);
     if (done.length) {
       const d = el('details', { class: 'missions-done-box' }, [
@@ -308,7 +311,7 @@ export class StationPanel {
       this._missionSig = sig;
       this._renderMissions(list, cur);
     }
-    const ct = cur ? `${t('panel.station.currentMission')} · ${cur.index + 1}/${cur.total}` : t('panel.station.currentMission');
+    const ct = cur ? `${t('panel.station.currentMission')} · ${cur.step}/${cur.total}` : t('panel.station.currentMission');
     if (this.curTitle.textContent !== ct) this.curTitle.textContent = ct;
     this._renderActions();
   }

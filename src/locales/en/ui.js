@@ -36,6 +36,7 @@ export default {
   'ui.hud.moneyBorrowed': 'Loans received: {amount}',
   'ui.hud.moneyGrant': 'Bonuses (objectives, stars): {amount}',
   'ui.hud.visitors': 'Skiers in resort / visitors this week',
+  'ui.hud.repVal': 'Reputation {n}%',
   'ui.hud.reputation': 'Stars and reputation',
   'ui.hud.visitorsOpen': 'Skiers in resort / visitors this week: click for the visitors',
   'ui.hud.visitorsOpen@touch': 'Skiers in resort / visitors this week: tap for the visitors',

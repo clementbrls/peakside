@@ -591,32 +591,33 @@ export const WEATHER = {
 };
 
 export const MISSIONS = [
-  // reward scaled by map.rewardScale. ORDER = tutorial order: the objective card always shows the first one not done
-  // (src/ui/objectiveCard.js). Ids are stored in saves (state.missions): never rename one, add new ids instead.
+  // reward scaled by map.rewardScale. ORDER = tutorial order: the objective card shows the first one the player can act
+  // on (objectives.currentMission). `kind`: none = something to build or do now, 'grow' = reached by improving the
+  // resort (shown when nothing is left to build), 'wait' = comes with time (in the background, never in the way). Ids are stored in saves (state.missions): never rename one, add new ids instead.
   { id: 'firstLift', reward: 5000 },    // a lift from the village
   { id: 'firstPiste', reward: 3000 },   // a piste that works (reachable from a village and back to one)
   { id: 'firstSkiers', reward: 2000 },  // first visitors (run the clock)
   { id: 'firstFood', reward: 5000 },
   { id: 'rental', reward: 5000 },
   { id: 'bluePiste', reward: 5000 },    // a connected blue piste
-  { id: 'visitors1', reward: 8000 },   // map.missionVisitors[0]
+  { id: 'visitors1', reward: 8000, kind: 'grow' },   // map.missionVisitors[0]
   { id: 'threeColors', reward: 8000 },
   { id: 'school', reward: 8000 },
   { id: 'chairlift', reward: 15000 },
-  { id: 'profitableSeason', reward: 15000 },
-  { id: 'happyDay', reward: 10000 },    // avg satisfaction >= 75
+  { id: 'profitableSeason', reward: 15000, kind: 'wait' },
+  { id: 'happyDay', reward: 10000, kind: 'grow' },    // avg satisfaction >= 75
   { id: 'snowmaking', reward: 8000 },
-  { id: 'firstInvestor', reward: 10000 },
-  { id: 'visitors2', reward: 20000 },   // map.missionVisitors[1]
-  { id: 'repayLoan', reward: 5000 },
-  { id: 'stars2', reward: 15000 },
+  { id: 'firstInvestor', reward: 10000, kind: 'wait' },
+  { id: 'visitors2', reward: 20000, kind: 'grow' },   // map.missionVisitors[1]
+  { id: 'repayLoan', reward: 5000, kind: 'wait' },
+  { id: 'stars2', reward: 15000, kind: 'grow' },
   // ski patrol (unlocked at PATROL.UNLOCK_STARS = 2 stars)
   { id: 'patrolPost', reward: 8000 },   // a patrol post linked to the network
-  { id: 'healed20', reward: 10000 },    // 20 injured skiers healed (all-time)
-  { id: 'noLimp5', reward: 10000 },     // 5 days in a row with injuries but nobody limping down alone
-  { id: 'stars3', reward: 30000 },
-  { id: 'stars4', reward: 60000 },
-  { id: 'stars5', reward: 0 },
+  { id: 'healed20', reward: 10000, kind: 'wait' },    // 20 injured skiers healed (all-time)
+  { id: 'noLimp5', reward: 10000, kind: 'wait' },     // 5 days in a row with injuries but nobody limping down alone
+  { id: 'stars3', reward: 30000, kind: 'grow' },
+  { id: 'stars4', reward: 60000, kind: 'grow' },
+  { id: 'stars5', reward: 0, kind: 'grow' },
 ];
 
 // pixelRatio caps the device pixel ratio: 1.5 on "high" (a Retina screen at 2x draws 78 % more pixels for a barely

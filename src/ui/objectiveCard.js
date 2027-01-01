@@ -1,5 +1,5 @@
-// Objective card (F1): always-visible current goal, top-left under the HUD. Compact: the first mission not done
-// (MISSIONS order = tutorial), its progress and reward, the contextual tip, the hint buttons ("Montre-moi"... world
+// Objective card (F1): always-visible current goal, top-left under the HUD. Compact: the next mission to act on
+// (objectives.currentMission), what the next star still needs in words (starNeeds.js; one line on phones, tap to open), its progress and reward, the contextual tip, the hint buttons ("Montre-moi"... world
 // hints from src/entities/hints.js) and an "All objectives" button that opens the resort's Objectives tab (description,
 // next star, every mission: ui/stationPanel.js, which offers the same buttons through actionState() / act()).
 // Celebrates completed missions (check mark, reward count-up) then slides to the next one. New games: welcome toast, camera on the village, clock paused, card pulse
@@ -13,6 +13,7 @@ import { icon } from './icons.js';
 import { t, onLangChange } from '../core/i18n.js';
 import { HintSystem, hintSpec } from '../entities/hints.js';
 import { isCompact } from './layout.js';
+import { starNeeds } from './starNeeds.js';
 
 const COLLAPSE_KEY = 'peakside.objCard.collapsed';
 const REFRESH = 0.25;            // s between data refreshes
@@ -70,7 +71,7 @@ export class ObjectiveCard {
     this._buildDom();
     (host.querySelector('.left-stack') || host).prepend(this.root);
     this._setCollapsed(lsGet(COLLAPSE_KEY) === '1', false);
-    this._offs.push(onLangChange(() => { this._sig = ''; this._btnSig = ''; this._texts(); this._refresh(); }));
+    this._offs.push(onLangChange(() => { this._sig = ''; this._starSig = ''; this._btnSig = ''; this._texts(); this._refresh(); }));
     // phones: the open card covers a good part of the screen, so it folds to its title line while a build tool is
     // in use and opens again when the player goes back to "Select" (not saved: the player's own choice stays)
     this._offs.push(g.events.on('tool:changed', ({ id }) => {
@@ -110,10 +111,20 @@ export class ObjectiveCard {
       this.game.events.emit('ui:open', { panel: 'station', tab: 'objectives' });
       this.game.events.emit('sfx', { name: 'click' });
     } });
+    // what the next star still needs, in words: the whole list on wide screens, one line that opens on phones
+    this.starTitle = el('div', { class: 'obj-star-title' });
+    this.starMini = el('button', { class: 'obj-star-mini', type: 'button', 'aria-expanded': 'false', onclick: () => {
+      const open = this.starEl.classList.toggle('open');
+      this.starMini.setAttribute('aria-expanded', String(open));
+      this.game.events.emit('sfx', { name: 'click' });
+    } });
+    this.starList = el('ul', { class: 'obj-star-list' });
+    this.starEl = el('div', { class: 'obj-star' }, [this.starTitle, this.starMini, this.starList]);
+    this.starEl.hidden = true;
     this.slide = el('div', { class: 'obj-slide' }, [
       this.titleEl,
       el('div', { class: 'obj-prog' }, [this.bar.root, this.rewardEl]),
-      this.tipEl, this.actions, this.btnMore,
+      this.tipEl, this.actions,
     ]);
 
     this.celeLabel = el('div', { class: 'obj-cele-label' });
@@ -127,8 +138,7 @@ export class ObjectiveCard {
     this.welcomeEl = el('div', { class: 'obj-welcome' });
     this.welcomeEl.hidden = true;
 
-    // the description and the next star are in the Objectives tab (compact card)
-    this.body = el('div', { class: 'obj-body' }, [el('div', { class: 'obj-main' }, [this.slide, this.cele]), this.welcomeEl]);
+    this.body = el('div', { class: 'obj-body' }, [el('div', { class: 'obj-main' }, [this.slide, this.cele]), this.starEl, this.btnMore, this.welcomeEl]);
     this.root = el('div', { class: 'panel obj-card' }, [this.head, this.body]);
     this.root.addEventListener('animationend', (e) => { if (e.animationName === 'objPulse') this.root.classList.remove('obj-pulse'); });
   }
@@ -210,6 +220,21 @@ export class ObjectiveCard {
     if (this.hints?.active && (!cur || this.hints.missionId !== cur.mission.id) && !this._celebrating) this.hints.clear();
     if (!this._celebrating) this._renderMission(cur);
     this._renderButtons(cur);
+    this._renderStar();
+  }
+
+  /** the next star in words; not during the very first steps (nothing can be read into it before the first skiers) */
+  _renderStar() {
+    const n = this.game.state.missions.firstSkiers ? starNeeds(this.game) : null;
+    const sig = n ? [n.title, n.mini, ...n.items].join('|') : '';
+    if (sig === this._starSig) return;
+    this._starSig = sig;
+    this.starEl.hidden = !n;
+    if (!n) return;
+    this.starTitle.textContent = n.title;
+    this.starMini.textContent = n.mini;
+    this.starMini.disabled = !n.items.length;
+    this.starList.replaceChildren(...n.items.map((text) => el('li', { text })));
   }
 
   _renderMission(cur) {
@@ -227,11 +252,11 @@ export class ObjectiveCard {
     }
     const m = cur.mission;
     const pct = Math.round(m.progress * 100);
-    const sig = `${m.id}|${pct}|${m.reward}|${cur.index}`;
+    const sig = `${m.id}|${pct}|${m.reward}|${cur.step}`;
     if (this._sig === sig) return;
     this._sig = sig;
     const label = t(m.labelKey, m.labelParams);
-    this.stepEl.textContent = t('tutorial.card.step', { n: cur.index + 1, total: cur.total });
+    this.stepEl.textContent = t('tutorial.card.step', { n: cur.step, total: cur.total });
     this.miniEl.textContent = label;
     this.titleEl.textContent = label;
     this.bar.set(Math.max(0.03, m.progress), m.progress >= 1 ? 'var(--good)' : 'var(--accent)');
@@ -269,13 +294,13 @@ export class ObjectiveCard {
     const paused = g.state.time.speed === 0;
     const showPlay = id === 'firstSkiers' && paused && g.state.time.phase === 'day';
     const tip = this._celebrating ? '' : this._tip(cur);
-    const buildable = !!(h && (h.kind === 'lift' || h.kind === 'piste' || h.kind === 'building') && h.ok);
+    const buildable = !!(h && (h.kind === 'lift' || h.kind === 'upgrade' || h.kind === 'piste' || h.kind === 'building') && h.ok);
     const actions = [];
     if (showPlay) actions.push({ id: 'play', label: t('tutorial.play'), primary: true });
     // "Montre-moi" when no hint is shown (kept for the time step only when the clock already runs)
     if (cur && !h && !(spec?.kind === 'time' && showPlay)) actions.push({ id: 'show', label: spec?.kind === 'panel' ? t('tutorial.openPanel') : t('tutorial.showMe'), primary: true, panel: spec?.kind === 'panel' });
-    if (buildable) actions.push({ id: 'build', label: t('tutorial.buildHere', { cost: fmtMoney(h.cost || 0) }), primary: true, disabled: !h.canBuild });
-    if (h && h.canManual) actions.push({ id: 'manual', label: t(h.kind === 'building' ? 'tutorial.placeMyself' : 'tutorial.doItMyself') });
+    if (buildable) actions.push({ id: 'build', label: t(h.kind === 'upgrade' ? 'tutorial.upgradeHere' : 'tutorial.buildHere', { cost: fmtMoney(h.cost || 0) }), primary: true, disabled: !h.canBuild });
+    if (h && h.canManual) actions.push({ id: 'manual', label: t(h.kind === 'building' ? 'tutorial.placeMyself' : h.kind === 'upgrade' ? 'tutorial.newInstead' : 'tutorial.doItMyself') });
     if (h && h.kind !== 'panel') actions.push({ id: 'hide', label: t('tutorial.hide') });
     const sig = [id, !!h, h?.canBuild, h?.cost, h?.canManual, h?.kind, showPlay, tip, this._celebrating, spec?.kind].join('|');
     return { cur, tip, hint: !!h, sig, actions };
