@@ -43,7 +43,7 @@ export class ZoneSystem {
   init() {
     const g = this.game;
     this._offs.push(
-      g.events.on('terrain:changed', () => { this._vert = null; }),
+      g.events.on('terrain:changed', (e) => { if (!e?.shaped) this._vert = null; }),
       // a new star unlocks sectors: they lose their dim tint
       g.events.on('stars:changed', () => { if (this.enabled) this.refreshTint(); }),
     );
@@ -142,7 +142,7 @@ export class ZoneSystem {
       let lo = Infinity, hi = -Infinity;
       for (let z = r * T; z <= (r + 1) * T + 0.01; z += step) {
         for (let x = c * T; x <= (c + 1) * T + 0.01; x += step) {
-          const h = terr.heightAt(x, z);
+          const h = terr.baseHeightAt(x, z);
           if (h < lo) lo = h;
           if (h > hi) hi = h;
         }
@@ -157,9 +157,9 @@ export class ZoneSystem {
       let sum = 0, n = 0;
       for (let z = r * T + ss / 2; z < (r + 1) * T; z += ss) {
         for (let x = c * T + ss / 2; x < (c + 1) * T; x += ss) {
-          const h = terr.heightAt(x, z);
-          const gx = (terr.heightAt(x + d, z) - terr.heightAt(x - d, z)) / (2 * d);
-          const gz = (terr.heightAt(x, z + d) - terr.heightAt(x, z - d)) / (2 * d);
+          const h = terr.baseHeightAt(x, z);
+          const gx = (terr.baseHeightAt(x + d, z) - terr.baseHeightAt(x - d, z)) / (2 * d);
+          const gz = (terr.baseHeightAt(x, z + d) - terr.baseHeightAt(x, z - d)) / (2 * d);
           sum += snowReliability(startDepthAt(h + aspectShift(gx, gz, 0.5))); n++;
         }
       }

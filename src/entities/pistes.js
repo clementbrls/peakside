@@ -5,6 +5,7 @@ import { PISTE, BUILDINGS, PATROL, PISTE_EXTRAS, waitMinutes } from '../config/b
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { PisteBridges } from './pisteBridges.js';
+import { PisteGround } from './pisteGround.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
 import { naturalDepthAt } from '../sim/snow.js';
 import { snowOverlayColor } from '../world/terrain.js';
@@ -283,6 +284,7 @@ export class PisteSystem {
     this._netMat = new THREE.MeshLambertMaterial({ color: '#f07a2a', flatShading: true, transparent: true, opacity: 0.85 });
     this._netCap = 0; this.nets = null;
     this.bridges = g.terrain.road && !g.headless ? new PisteBridges(g, this) : null; // pistes over the road
+    this.ground = g.headless ? null : new PisteGround(g, this); // ground levelled across the pistes
     this.markers = g.networkMarkers = new NetworkMarkers(g);
     this.markers.init();
 
@@ -298,7 +300,9 @@ export class PisteSystem {
       ev.on('day:start', () => this._passes.clear()),                // passes are counted per week (one day = one week)
     );
     if (this.bridges) for (const e of ['lifts:changed', 'buildings:changed']) this._offs.push(ev.on(e, () => { if (this.bridges.solidsChanged()) this._bridgesDirty = true; })); // no bridge through a building
+    if (this.ground) for (const e of ['lifts:changed', 'buildings:changed']) this._offs.push(ev.on(e, () => this.ground.checkSolids()));
     if (g.state.pistes.length) this._rebuildAll();
+    this._shapeGround(true); // before the lifts, buildings and the rest are placed on the ground
     this._checkRegrade();
   }
 
@@ -352,11 +356,44 @@ export class PisteSystem {
   tick(dt, simDt) {
     if (this._fades && this._fades.length) this._tickFades(dt);
     if (this._coverDirty) this._refreshCover();
+    if (this.ground?.dirty) this._shapeGround();
     if (this._bridgesDirty) this._refreshBridges();
     this._acc += dt;
     if (this._acc >= TINT_PERIOD) { this._acc = 0; this._refreshTints(false); }
     if (this._polesDirty) this._rebuildPoles();
     this.markers?.tick(dt);
+  }
+
+  // ------------------------------------------------------------------ ground under the pistes
+  /** pistes, buildings or ground changed: level the ground across the pistes again and lay on it what stands there */
+  _shapeGround(quiet = false) {
+    const G = this.ground, T = this.game.terrain;
+    if (!G) return;
+    if (quiet) G.checkSolids();
+    const rects = G.refresh();
+    if (!rects.length) return;
+    T.redraw(rects);
+    this.game.trees?.settle(rects);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const r of rects) { x0 = Math.min(x0, r[0]); x1 = Math.max(x1, r[1]); z0 = Math.min(z0, r[2]); z1 = Math.max(z1, r[3]); }
+    const c = T.cell;
+    x0 = (x0 - 1) * c; x1 = (x1 + 1) * c; z0 = (z0 - 1) * c; z1 = (z1 + 1) * c;
+    for (const [id, it] of this.items) {
+      const rt = it.rt;
+      if (rt.maxX < x0 || rt.minX > x1 || rt.maxZ < z0 || rt.minZ > z1) continue;
+      this._relay(it, id);
+      if (it.sign) it.sign.position.y = T.heightAt(it.sign.position.x, it.sign.position.z);
+    }
+    this._bridgesDirty = this._polesDirty = true;
+    if (!quiet) this.game.events.emit('terrain:changed', { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, shaped: true });
+  }
+
+  /** lay a ribbon on the snow surface again */
+  _relay(it, id) {
+    const geo = it.mesh.geometry;
+    this._drape(it.rt, id, geo.attributes.position.array);
+    geo.attributes.position.needsUpdate = true;
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
   }
 
   // ------------------------------------------------------------------ bridges over the road
@@ -375,10 +412,7 @@ export class PisteSystem {
     for (const [id, it] of this.items) {
       const rt = it.rt;
       if (!boxes.some((b) => b.minX < rt.maxX && b.maxX > rt.minX && b.minZ < rt.maxZ && b.maxZ > rt.minZ)) continue;
-      const geo = it.mesh.geometry;
-      this._drape(rt, id, geo.attributes.position.array);
-      geo.attributes.position.needsUpdate = true;
-      geo.computeBoundingSphere(); geo.computeBoundingBox();
+      this._relay(it, id);
     }
     B.buildMesh();
     if (boxes.length) this._polesDirty = true;
@@ -455,7 +489,7 @@ export class PisteSystem {
       pts.push({ x: p.x, z: p.z });
     }
     // bidirectional tracing: always top -> bottom
-    const ori = orientPoints(pts, (x, z) => g.terrain.heightAt(x, z));
+    const ori = orientPoints(pts, (x, z) => g.terrain.baseHeightAt(x, z));
     pts = ori.points;
     const res = {
       points: pts, reversed: ori.reversed,
@@ -463,7 +497,7 @@ export class PisteSystem {
       cost: 0, trees: 0, polyline: new Float32Array(0), n: 0, area: 0, width: w, halfWidth: w / 2,
     };
     if (pts.length < 2) { res.reason = 'piste.invalid.needPoints'; return res; }
-    const { poly, n } = buildCenterline(pts, (x, z) => g.terrain.heightAt(x, z));
+    const { poly, n } = buildCenterline(pts, (x, z) => g.terrain.baseHeightAt(x, z));
     const an = analyzePolyline(poly, n);
     res.polyline = poly; res.n = n; res.length = an.length; res.area = an.length * w;
     res.difficulty = classify(an.wall.slope);
@@ -943,7 +977,7 @@ export class PisteSystem {
   // ------------------------------------------------------------------ item (runtime + meshes)
   _computeRuntime(p) {
     const g = this.game;
-    const { poly, n } = buildCenterline(p.points, (x, z) => g.terrain.heightAt(x, z));
+    const { poly, n } = buildCenterline(p.points, (x, z) => g.terrain.baseHeightAt(x, z));
     const an = analyzePolyline(poly, n);
     const w = p.width || PISTE.WIDTH_DEFAULT;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -970,6 +1004,8 @@ export class PisteSystem {
     if (p.snowDepth == null) p.snowDepth = this.game.state.weather ? this.game.state.weather.villageDepthCm : 45;
     if (!p.width) p.width = PISTE.WIDTH_DEFAULT;
     const rt = this._computeRuntime(p);
+    if (old) this.ground?.markPiste(old.rt);
+    this.ground?.markPiste(rt);
     const it = { rt, mesh: null, sign: oldSign, sig: '', mask: old ? old.mask : null };
     if (it.mask && it.mask.length !== rt.n * 4) it.mask = null;
     this._coverDirty = this._bridgesDirty = true;
@@ -992,6 +1028,7 @@ export class PisteSystem {
   _disposeItem(id) {
     const it = this.items.get(id);
     if (!it) return;
+    this.ground?.markPiste(it.rt);
     it.mesh.removeFromParent(); it.mesh.geometry.dispose();
     this._disposeSign(it);
     this.items.delete(id);
@@ -1245,7 +1282,9 @@ export class PisteSystem {
 
   // ------------------------------------------------------------------ terrain edits
   _onTerrain(e) {
-    if (!e || !this.items.size) return;
+    if (!e || e.shaped || !this.items.size) return;
+    const gr = Math.hypot(e.w || 0, e.d || 0) / 2 + 40;
+    this.ground?.mark(e.x - gr, e.x + gr, e.z - gr, e.z + gr); // the building levelled the ground under them
     const r = Math.hypot(e.w || 0, e.d || 0) / 2 + 6;
     let any = false;
     for (const p of this.game.state.pistes) {

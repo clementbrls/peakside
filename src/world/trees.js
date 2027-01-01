@@ -378,6 +378,24 @@ export class Trees {
     this._uploadFar();
   }
 
+  /** the ground moved under the pistes (src/entities/pisteGround.js): the trees beside them stand on it */
+  settle(rects) {
+    const T = this.game.terrain, c = T.cell, arrs = this.far.map((m) => m.instanceMatrix.array);
+    if (!this.count || !rects.length) return;
+    const hit = new Uint8Array(T.V * T.V);
+    for (const [x0, x1, z0, z1] of rects) for (let z = Math.max(0, z0 - 1); z <= z1; z++) hit.fill(1, z * T.V + Math.max(0, x0 - 1), z * T.V + x1 + 1);
+    let any = false;
+    for (let i = 0; i < this.count; i++) {
+      if (!hit[Math.min(T.n, Math.floor(this.z[i] / c)) * T.V + Math.min(T.n, Math.floor(this.x[i] / c))]) continue;
+      const y = T.heightAt(this.x[i], this.z[i]);
+      if (Math.abs(y - this.y[i]) < 0.01) continue;
+      this.y[i] = y; any = true;
+      const s = this.slot ? this.slot[i] : -1;
+      if (s >= 0 && arrs.length && !this._removed[i]) arrs[this.variant[i]][s * 16 + 13] = y - 0.15;
+    }
+    if (any && arrs.length) this._uploadFar();
+  }
+
   _uploadFar() {
     for (const m of this.far) {
       m.instanceMatrix.clearUpdateRanges();

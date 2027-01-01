@@ -152,7 +152,7 @@ export class WeatherSystem {
     } else if (g.terrain && g.terrain.heightAt && p.points && p.points.length) {
       const asp = g.terrain.aspectShiftAt ? (x, z) => g.terrain.aspectShiftAt(x, z) : () => 0;
       for (const q of p.points) {
-        const y = g.terrain.heightAt(q.x, q.z) + asp(q.x, q.z);
+        const y = g.terrain.baseHeightAt(q.x, q.z) + asp(q.x, q.z);
         if (y < lo) { lo = y; lx = q.x; lz = q.z; }
         if (y > hi) { hi = y; hx = q.x; hz = q.z; }
       }

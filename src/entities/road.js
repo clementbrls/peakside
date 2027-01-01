@@ -135,7 +135,7 @@ export class RoadSystem {
     this._buildTunnels();
     this._buildCars();
     this._offs.push(g.events.on('pistes:changed', () => { this._polesDirty = true; }));
-    this._offs.push(g.events.on('terrain:changed', () => this._buildRibbon()));
+    this._offs.push(g.events.on('terrain:changed', (e) => { if (!e?.shaped) this._buildRibbon(); }));
   }
 
   dispose() {

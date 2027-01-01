@@ -103,6 +103,7 @@ export class Terrain {
     this.rs = rs > 1 && n >= 800 && n % rs === 0 ? rs : 1;
     this.m = n / this.rs; // drawn quads per side
     this.heights = new Float32Array(this.V * this.V);
+    this.base = null; // the ground without the shaping under the pistes (src/entities/pisteGround.js); null = same as heights
     this.maxHeight = 0;
     this.overlay = 'none';
     setContours(false); // the contour uniform is shared: a new game starts without the 'alt' overlay
@@ -175,6 +176,7 @@ export class Terrain {
   _generate() {
     const g = generateHeights(this.map);
     this.heights.set(g.heights);
+    this.base = null;
     this.rockMask.set(g.rock);
     this.glacier = g.glacier || null; this.moraine = g.moraine || null;
     this.road = g.road || null;
@@ -195,7 +197,7 @@ export class Terrain {
    * steep, plus any ground steeper than ~100 % (cliffs, needles: too steep for a piste anyway). Never within ROCK_HOME_CLEAR of a village.
    */
   _computeRock(ix0, ix1, iz0, iz1) {
-    const V = this.V, n = this.n, H = this.heights, cell = this.cell, M = this.rockMask, R = this.rock;
+    const V = this.V, n = this.n, H = this.base || this.heights, cell = this.cell, M = this.rockMask, R = this.rock;
     const homes = getHomes(this.map);
     for (let iz = Math.max(0, iz0); iz <= Math.min(n, iz1); iz++) {
       for (let ix = Math.max(0, ix0); ix <= Math.min(n, ix1); ix++) {
@@ -348,21 +350,25 @@ export class Terrain {
 
   _recomputeMax() {
     let m = 0;
-    const h = this.heights;
+    const h = (this.base || this.heights);
     for (let i = 0; i < h.length; i++) if (h[i] > m) m = h[i];
     this.maxHeight = m;
   }
 
   // ------------------------------------------------------------------ sampling
   /** Height at world (x,z). Interpolates on the same triangulation as the rendered mesh. */
-  heightAt(x, z) {
+  heightAt(x, z) { return this._sample(this.heights, x, z); }
+
+  /** ground without the shaping under the pistes: everything the simulation computes from the ground (slopes, colours, snow) */
+  baseHeightAt(x, z) { return this._sample(this.base || this.heights, x, z); }
+
+  _sample(H, x, z) {
     const n = this.n, V = this.V, inv = 1 / this.cell;
     let fx = x * inv, fz = z * inv;
     if (fx < 0) fx = 0; else if (fx > n - 1e-6) fx = n - 1e-6;
     if (fz < 0) fz = 0; else if (fz > n - 1e-6) fz = n - 1e-6;
     const ix = fx | 0, iz = fz | 0;
     fx -= ix; fz -= iz;
-    const H = this.heights;
     const i = iz * V + ix;
     const h00 = H[i], h10 = H[i + 1], h01 = H[i + V], h11 = H[i + V + 1];
     if (((ix + iz) & 1) === 0) {
@@ -385,8 +391,8 @@ export class Terrain {
 
   /** exposure altitude shift (m) of the slope around (x, z), measured over +-r meters (the face, not the bumps) */
   aspectShiftAt(x, z, r = 10) {
-    const gx = (this.heightAt(x + r, z) - this.heightAt(x - r, z)) / (2 * r);
-    const gz = (this.heightAt(x, z + r) - this.heightAt(x, z - r)) / (2 * r);
+    const gx = (this.baseHeightAt(x + r, z) - this.baseHeightAt(x - r, z)) / (2 * r);
+    const gz = (this.baseHeightAt(x, z + r) - this.baseHeightAt(x, z - r)) / (2 * r);
     return aspectShift(gx, gz);
   }
 
@@ -494,14 +500,31 @@ export class Terrain {
     this.game.events.emit('terrain:changed', { x: edit.x, z: edit.z, w: edit.w, d: edit.d });
   }
 
-  /** modifies this.heights only; returns affected vertex bounds */
+  /** heights changed under the pistes (src/entities/pisteGround.js): redraw these vertex rectangles [ix0, ix1, iz0, iz1] */
+  redraw(rects) {
+    if (!rects.length || !this.mesh) return;
+    let z0 = Infinity, z1 = -1, edge = false;
+    const n = this.n;
+    for (const [ix0, ix1, iz0, iz1] of rects) {
+      this._writePositions(ix0, ix1, iz0, iz1);
+      this._recolor(Math.max(0, ix0 - 1), Math.min(n, ix1 + 1), Math.max(0, iz0 - 1), Math.min(n, iz1 + 1));
+      z0 = Math.min(z0, iz0); z1 = Math.max(z1, iz1);
+      edge = edge || ix0 <= 0 || iz0 <= 0 || ix1 >= n || iz1 >= n;
+    }
+    const q = this._quadRect(0, n, Math.max(0, z0 - 1), Math.min(n, z1 + 1)), A = this.mesh.geometry.attributes; // one upload for all of them
+    for (const k of ['position', 'color', 'ovl']) this._markRows(A[k], q[2], q[3]);
+    if (edge) this._updateSkirtTop();
+    this.version++;
+  }
+
+  /** modifies the heights only; returns affected vertex bounds */
   _applyFlatten({ x, z, w, d, rot = 0, h, fall }) {
     const R = fall || FLATTEN_FALLOFF; // fall: wider bank for a terrace on steep ground (saved with the edit)
     const ext = Math.hypot(w, d) / 2 + R + 1;
     const ix0 = Math.max(0, Math.floor((x - ext) / this.cell)), ix1 = Math.min(this.n, Math.ceil((x + ext) / this.cell));
     const iz0 = Math.max(0, Math.floor((z - ext) / this.cell)), iz1 = Math.min(this.n, Math.ceil((z + ext) / this.cell));
     const cs = Math.cos(rot), sn = Math.sin(rot);
-    const hw = w / 2, hd = d / 2, V = this.V;
+    const hw = w / 2, hd = d / 2, V = this.V, B = this.base;
     for (let iz = iz0; iz <= iz1; iz++) {
       for (let ix = ix0; ix <= ix1; ix++) {
         const dx = ix * this.cell - x, dz = iz * this.cell - z;
@@ -512,7 +535,8 @@ export class Terrain {
         if (dist >= R) continue;
         const k = dist <= 0 ? 1 : 1 - smoothstep(0, R, dist);
         const i = iz * V + ix;
-        this.heights[i] += (h - this.heights[i]) * k;
+        if (B) this.heights[i] = B[i] += (h - B[i]) * k; // the pistes around shape it again (PisteSystem)
+        else this.heights[i] += (h - this.heights[i]) * k;
       }
     }
     return { ix0, ix1, iz0, iz1 };

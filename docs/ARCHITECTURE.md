@@ -506,3 +506,10 @@ Natural snow depends on altitude; each piste's snow is natural snow plus a layer
 - `src/entities/pisteBridges.js` (`game.pistes.bridges`, null headless and on maps without a road): derived from the pistes, the road, the buildings and the lift stations; never saved. `bridgeProfile()` (pure) gives the height of the surface along a piste: deck `CLEAR + DECK` above the road, ramps, rounded corners. Gentle ramps first, steeper ones when something stands beside the road; none fits → no bridge, the piste crosses at road level.
 - **Drawing only.** `rt.polyline`, slope, difficulty, speed and graph stay on the ground. Anything drawn on a piste (ribbon, poles, nets, skiers, patrollers, glow) takes its height from `game.pistes.surfaceAt(x, z)`, not `terrain.heightAt`. A ribbon is laid on its own bridge only (`surfaceAt(x, z, id)`): another piste's ramp lies over it.
 - Rebuilt in `PisteSystem.tick` when a piste or the ground changes, or when a building / station appears or goes; only the ribbons around a changed bridge are laid again.
+
+## Amendment: ground levelled across the pistes
+
+- `src/entities/pisteGround.js` (`game.pistes.ground`, null headless): under each piste the ground is pulled towards the height of the centre line, with a bank on each side. Share of the side slope removed per colour: `PISTE.LEVEL` (greens most, blacks none). Derived from the pistes, never saved; the result depends only on what is built, not on the order.
+- **Drawing only.** `terrain.heights` / `heightAt` = the ground as drawn; `terrain.base` / `baseHeightAt` = the ground without it. Anything the simulation computes from the ground (piste slope, colour, length, exposure, graph, land, rock) uses `baseHeightAt`.
+- Untouched: the road corridor, lakes and dams, around buildings and lift stations. Where two arms of a fork or a hairpin overlap at different heights the levelling eases off, so there is no step.
+- Recomputed by tiles in `PisteSystem.tick` (`_shapeGround`), then `terrain:changed` with `shaped: true`: listeners that only care about the real ground ignore it. Trees are put back on the ground by `Trees.settle`.

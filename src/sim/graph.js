@@ -1539,7 +1539,7 @@ export function findLink(game, role, x, z, opts = {}) {
   const res = { link: null, near: null, candidates: [] };
   if (!R) return res;
   const st = game.state, T = game.terrain;
-  const y0 = opts.y ?? (T ? T.heightAt(x, z) : 0);
+  const y0 = opts.y ?? (T ? T.baseHeightAt(x, z) : 0);
   const gr = game.graph;
   const live = (key) => {
     if (!gr || typeof gr.nodeByKey !== 'function') return null;
@@ -1591,7 +1591,7 @@ export function findLink(game, role, x, z, opts = {}) {
       if (R.piste || (!atStart && !atEnd)) {
         // a piste end snapping near another piste's start / end is merged with that node (graph: union)
         const kind = atStart ? 'pisteStart' : atEnd ? 'pisteEnd' : 'piste';
-        const py = T ? T.heightAt(np.x, np.z) : y0;
+        const py = T ? T.baseHeightAt(np.x, np.z) : y0;
         push(kind, p.id, np.x, py, np.z, { ...extra, line: true }, WALK_LINK_RADIUS, R.piste);
       }
     }
@@ -1601,7 +1601,7 @@ export function findLink(game, role, x, z, opts = {}) {
     if (!isBaseBuilding(b)) continue;
     const d = game.buildings?.doorPosition?.(b.id, _door);
     const hx = d ? d.x : b.x, hz = d ? d.z : b.z;
-    const hy = d && Number.isFinite(d.y) ? d.y : (T ? T.heightAt(hx, hz) : y0);
+    const hy = d && Number.isFinite(d.y) ? d.y : (T ? T.baseHeightAt(hx, hz) : y0);
     push('home', b.id, hx, hy, hz, { nameKey: b.nameKey || null }, HOME_WALK_RADIUS, false);
   }
   // live flags + ranking
@@ -1650,7 +1650,7 @@ export function findBuildingLink(game, type, x, z, rot = 0, opts = {}) {
   const push = (kind, id, px, pz, extra, dist, radius, key) => {
     if (dist > radius * 2.5) return;
     const f = footprintNearest(fp, px, pz);
-    cand.push({ kind, id, x: px, y: T ? T.heightAt(px, pz) : 0, z: pz, fx: f.x, fz: f.z, dist, rise: 0, walk: true,
+    cand.push({ kind, id, x: px, y: T ? T.baseHeightAt(px, pz) : 0, z: pz, fx: f.x, fz: f.z, dist, rise: 0, walk: true,
       live: kind === 'home' ? true : live(key), why: dist > radius ? 'far' : null, ...extra });
   };
   for (const b of st.buildings || []) {
