@@ -1,7 +1,7 @@
 // Offline build of the real-terrain assets (Copernicus DEM GLO-30) used by "Uncharted Valley" and "Real Resorts".
 //   node tools/dem/build.mjs <dir with the Copernicus_DSM_COG_10_*_DEM.tif tiles> [--sheets <dir>] [--zones 50]
 // The raw tiles (1 arc-second, ~40 MB each) are NOT part of the repo; download them from the Copernicus DEM GLO-30
-// public bucket (one 1 deg x 1 deg tile per file: N45/N46 E006/E007, N46 E008, N47 E011; N42 E001 for the Pyrenees
+// public bucket (one 1 deg x 1 deg tile per file: N45/N46 E006/E007, N46 E008, N47 E011; N42 E000/E001 for the Pyrenees
 // resorts).
 //
 // Output (committed):
@@ -223,6 +223,7 @@ const RESORTS = [
   // Pyrenees
   { id: 'ax3domaines', name: 'Ax 3 Domaines', region: 'Ariège (Pyrénées)', lat: 42.690, lon: 1.800, village: [42.7025, 1.8140] },
   { id: 'grandvalira', name: 'Grandvalira', region: 'Andorre (Pyrénées)', lat: 42.556, lon: 1.695, village: [42.5765, 1.6675] },
+  { id: 'saintlary', name: 'Saint-Lary-Soulan', region: 'Hautes-Pyrénées', lat: 42.828, lon: 0.273, village: [42.8120, 0.2921] },
 ];
 
 /** coarse massif / region name of a point (index metadata, place names only) */

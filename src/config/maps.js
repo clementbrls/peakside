@@ -318,7 +318,7 @@ export const MAPS = [
   {
     // Real Resorts: the bare real terrain (Copernicus DEM, north up) of a famous ski area picked in the menu
     // (state.mapSite: Tignes, Val Thorens, Méribel, Courchevel, Val d'Isère, Les Arcs, La Plagne, Alpe d'Huez, Verbier,
-    // Zermatt, Ax 3 Domaines, Grandvalira; src/config/demZones.js DEM_RESORTS). The start village sits at the resort's real main base, 1-2 other
+    // Zermatt, Ax 3 Domaines, Grandvalira, Saint-Lary-Soulan; src/config/demZones.js DEM_RESORTS). The start village sits at the resort's real main base, 1-2 other
     // bases are placed like on "Uncharted Valley"; the player builds the whole resort. Same economy as "Uncharted Valley".
     id: 'stations',
     nameKey: 'map.stations.name', descKey: 'map.stations.desc',
