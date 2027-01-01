@@ -16,5 +16,8 @@ export default {
   'ui.menu.newSeed': 'Nouvelle graine',
   'ui.menu.seedHint': 'Même graine = même vallée',
   'ui.menu.site': 'Station',
-  'ui.menu.siteHint': 'Relief réel, domaine vierge',
+  'ui.menu.sitePick': 'Choisissez votre station',
+  'ui.menu.siteHint': 'Village de départ',
+  'ui.menu.massif.alps': 'Alpes', 'ui.menu.massif.pyrenees': 'Pyrénées',
+  'ui.menu.region.grandvalira': 'Andorre',
 };

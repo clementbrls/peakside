@@ -16,5 +16,8 @@ export default {
   'ui.menu.newSeed': 'New seed',
   'ui.menu.seedHint': 'Same seed = same valley',
   'ui.menu.site': 'Resort',
-  'ui.menu.siteHint': 'Real relief, untouched ski area',
+  'ui.menu.sitePick': 'Pick your resort',
+  'ui.menu.siteHint': 'Starting village',
+  'ui.menu.massif.alps': 'Alps', 'ui.menu.massif.pyrenees': 'Pyrenees',
+  'ui.menu.region.grandvalira': 'Andorra',
 };
