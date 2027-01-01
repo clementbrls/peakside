@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **New versions show up much faster**, and by themselves: about half a second after opening the game instead of several seconds and a click on "Update". Never during a game: the switch waits for the title screen.
+- **Cleaner piste junctions.** Where pistes meet, cross or overlap, the snow is now drawn in one piece: rounded corners, a continuous coloured border around the junction, and no more slivers of ground or bits of border in the middle. Already-drawn pistes too; their route, colour and length do not change.
 - **Lakes freeze and thaw.** Ice follows the temperature at each lake's altitude and the lake's size: high lakes are frozen and snow-covered from December, the big reservoirs close later, from the shore inwards, and open again in spring. Games already started on a resort with lakes get it too.
 - **Pistes are flatter from side to side.** The ground is levelled across green and blue pistes (less on reds, not on blacks), with a snow bank on each side. Already-drawn pistes too; their colour, length and slope do not change. The banks are lit like the mountain around them, without dark edges.
 - **Goals you can act on.** The objective card shows the next thing you can build or improve; goals that only need time (a profitable season, a first investor...) move to the background and are still ticked and rewarded.

@@ -514,3 +514,11 @@ Natural snow depends on altitude; each piste's snow is natural snow plus a layer
 - Light: the baked shade and snow cover come from `terrain.base`, and the shader lights the shaped ground mostly with the normals of `base` (`Terrain._lightShaped`, a texture with one texel per vertex), so the banks do not read as dark edges.
 - Untouched: the road corridor, lakes and dams, around buildings and lift stations. Where two arms of a fork or a hairpin overlap at different heights the levelling eases off, so there is no step.
 - Recomputed by tiles in `PisteSystem.tick` (`_shapeGround`), then `terrain:changed` with `shaped: true`: listeners that only care about the real ground ignore it. Trees are put back on the ground by `Trees.settle`.
+
+## Amendment: piste junctions drawn in one piece
+
+- `entities/pisteJunctions.js` (`pistes.junctions`, null when headless): where ribbons overlap, one sheet of snow replaces them. Drawing only, derived from the pistes, never saved; the simulation does not know it.
+- Grid aligned on the ground cells (step = `terrain.cell / k`, at most 2.7 m, same diagonals, so the sheet lies flat on the ground). `D` = distance to the nearest ribbon; the outline is the closing of the ribbons by a disc of radius `ROUND` (rounded corners, gaps under 6 m filled), at full strength near an overlap and fading out by 34 m. Small islands without trees (`HOLE`) are filled; never over the road or a lake; trees keep their ground (`TREE`); the raised parts of a bridge stay plain ribbons.
+- Colours are read from the ribbons' vertex colours (`_paint`), blended where two pistes meet: a new piste look needs nothing here. `_paint` sets `junctions.stale`, repainted at the next tick.
+- The covered ribbon quads are left out of the ribbon's index (`_cut`). Poles ask `junctions.covers(x, z)`.
+- Work is done per tile (32 x 32 nodes): `mark(x0, x1, z0, z1)` after a change of ground or bridge; pistes that changed are found by comparing runtimes. `pistes.tick` calls `rebuild()` once, after the cover masks, the ground and the bridges. Partial and full rebuilds must give the same sheet.

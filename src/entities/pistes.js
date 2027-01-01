@@ -6,6 +6,7 @@ import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
 import { PisteBridges } from './pisteBridges.js';
 import { PisteGround } from './pisteGround.js';
+import { PisteJunctions } from './pisteJunctions.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
 import { naturalDepthAt } from '../sim/snow.js';
 import { snowOverlayColor } from '../world/terrain.js';
@@ -285,6 +286,7 @@ export class PisteSystem {
     this._netCap = 0; this.nets = null;
     this.bridges = g.terrain.road && !g.headless ? new PisteBridges(g, this) : null; // pistes over the road
     this.ground = g.headless ? null : new PisteGround(g, this); // ground levelled across the pistes
+    this.junctions = g.headless ? null : new PisteJunctions(g, this); // one sheet of snow where pistes overlap
     this.markers = g.networkMarkers = new NetworkMarkers(g);
     this.markers.init();
 
@@ -358,6 +360,8 @@ export class PisteSystem {
     if (this._coverDirty) this._refreshCover();
     if (this.ground?.dirty) this._shapeGround();
     if (this._bridgesDirty) this._refreshBridges();
+    if (this._sheetDirty) { this._sheetDirty = false; this.junctions?.rebuild(); this._polesDirty = true; }
+    else if (this.junctions?.stale) this.junctions.paint();
     this._acc += dt;
     if (this._acc >= TINT_PERIOD) { this._acc = 0; this._refreshTints(false); }
     if (this._polesDirty) this._rebuildPoles();
@@ -377,6 +381,8 @@ export class PisteSystem {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const r of rects) { x0 = Math.min(x0, r[0]); x1 = Math.max(x1, r[1]); z0 = Math.min(z0, r[2]); z1 = Math.max(z1, r[3]); }
     const c = T.cell;
+    for (const r of rects) this.junctions?.mark((r[0] - 1) * c, (r[1] + 1) * c, (r[2] - 1) * c, (r[3] + 1) * c);
+    this._sheetDirty = true;
     x0 = (x0 - 1) * c; x1 = (x1 + 1) * c; z0 = (z0 - 1) * c; z1 = (z1 + 1) * c;
     for (const [id, it] of this.items) {
       const rt = it.rt;
@@ -415,11 +421,13 @@ export class PisteSystem {
       this._relay(it, id);
     }
     B.buildMesh();
+    for (const b of boxes) { this.junctions?.mark(b.minX, b.maxX, b.minZ, b.maxZ); this._sheetDirty = true; }
     if (boxes.length) this._polesDirty = true;
   }
 
   dispose() {
     this.bridges?.dispose(); this.bridges = null;
+    this.junctions?.dispose(); this.junctions = null;
     for (const off of this._offs) off();
     this._offs.length = 0;
     if (this.markers) { this.markers.dispose(); if (this.game.networkMarkers === this.markers) this.game.networkMarkers = null; this.markers = null; }
@@ -1043,6 +1051,7 @@ export class PisteSystem {
    */
   _refreshCover() {
     this._coverDirty = false;
+    this._sheetDirty = true;
     this._rebuildCoverGrid();
     for (const p of this.game.state.pistes) {
       const it = this.items.get(p.id);
@@ -1216,6 +1225,8 @@ export class PisteSystem {
     const mask = it.mask, bcol = _C.border, s1 = _C.snowL, s4 = _C.snowR;
     bcol.copy(dcol).lerp(_C.white, 0.12);
     if (!open) bcol.lerp(_C.closed, 0.65);
+    it.border = [bcol.r, bcol.g, bcol.b];
+    if (this.junctions) this.junctions.stale = true;
     let qd = 0;
     for (let i = 0; i < n - 1; i++) {
       const y = SY ? (SY[i] + SY[i + 1]) * 0.5 : (P[i * 3 + 1] + P[i * 3 + 4]) * 0.5; // altitude + exposure
@@ -1333,7 +1344,7 @@ export class PisteSystem {
     const pos = { x: 0, y: 0, z: 0 }, dir = { x: 0, y: 0, z: 1 };
     let c = 0;
     const putBorder = (it, x, z, lat, color) => {
-      if (!this._covered(x, z, it, lat)) put(x, z, S.q, 1, color);
+      if (!this._covered(x, z, it, lat) && !this.junctions?.covers(x, z, 0.2)) put(x, z, S.q, 1, color);
     };
     const put = (x, z, q, sy, color) => {
       S.p.set(x, this.surfaceAt(x, z) - 0.05, z);
