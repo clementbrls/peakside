@@ -2,7 +2,8 @@
 //   - Tools (piste / lift / building): setFocus() puts one simple marker on each end of the piece being drawn or
 //     placed (green tick = linked, hollow white ring = not linked yet) and makes the ONE thing that end connects
 //     to glow in the scene: the lift (its line + the station), the stretch of piste around the joint, or the
-//     village building; a dotted footpath in the target's colour when skiers walk there (grey dots = the closest
+//     village building (a lift's bottom station lights EVERY piste that arrives there);
+//     a dotted footpath in the target's colour when skiers walk there (grey dots = the closest
 //     point, out of reach). The end under the cursor bounces with a soft sound when it snaps onto a new target.
 //     The graph walk links are drawn as faint footprints while a tool is active.
 //   - Select tool: the same markers and glows for the selected piste / lift.
@@ -307,19 +308,38 @@ function colorOf(game, c) {
   return COL_LIFT;
 }
 
+function targetOf(game, c) {
+  return { kind: c.kind, id: c.id, x: c.x, z: c.z, color: colorOf(game, c), walk: !!c.walk && c.dist > LINK_RULE.merge };
+}
+
+/** the other pistes that bring skiers to a lift's bottom station (valid links of findLink, one entry per piste) */
+function otherArrivals(game, st) {
+  if (st.role !== 'bottom') return [];
+  const seen = new Set(PISTE_KINDS.has(st.link.kind) ? [st.link.id] : []);
+  const out = [];
+  for (const c of st.candidates || []) {   // a piste that only STARTS here brings nobody
+    if ((c.kind !== 'pisteEnd' && c.kind !== 'piste') || seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.push(targetOf(game, c));
+  }
+  return out;
+}
+
 /**
  * What to draw for one end of a piece from its linkStatus() result: the marker state and the ONE network object
- * it connects to (the graph's preferred link: findLink ranking), or the closest out-of-reach point.
+ * it connects to (the graph's preferred link: findLink ranking), or the closest out-of-reach point. For a lift's
+ * bottom station, `also` holds the other pistes that arrive there.
  * @param {boolean} [built] true for an existing piece: a piste end without any link is then a dead end (red)
- * @returns {{x,z,y,hot,key,mark:'ok'|'open'|'dead', target:object|null, miss:object|null}}
+ * @returns {{x,z,y,hot,key,mark:'ok'|'open'|'dead', target:object|null, also:object[], miss:object|null}}
  */
 export function focusItem(game, st, x, z, y, hot = false, built = false) {
-  const item = { x, z, y, hot, key: 'none', mark: 'open', target: null, miss: null };
+  const item = { x, z, y, hot, key: 'none', mark: 'open', target: null, also: [], miss: null };
   const link = st.link;
   if (link) {
     item.key = `${link.kind}:${link.id}`;
     item.mark = 'ok';
-    item.target = { kind: link.kind, id: link.id, x: link.x, z: link.z, color: colorOf(game, link), walk: !!link.walk && link.dist > LINK_RULE.merge };
+    item.target = targetOf(game, link);
+    item.also = otherArrivals(game, st);
   } else {
     if (built && st.role === 'end') item.mark = 'dead';
     const n = st.near;
@@ -681,7 +701,7 @@ export class NetworkMarkers {
 
   _rebuildGlow(focus) {
     const targets = [];
-    for (const it of focus || []) if (it.target) targets.push(it.target);
+    for (const it of focus || []) if (it.target) targets.push(it.target, ...(it.also || []));
     const ids = targets.map((tg) => `${tg.kind}:${tg.id}`).join('|');
     const sig = ids + targets.map((tg) => (tg.kind === 'piste' ? `${tg.x | 0},${tg.z | 0}` : '')).join('|');
     if (sig === this._glowSig) return;
