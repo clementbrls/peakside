@@ -994,12 +994,12 @@ export class LiftSystem {
 
   downQueueIndex(liftId, skier) { const rt = this.rt.get(liftId); return rt ? rt.downQueue.indexOf(skier) : -1; }
 
-  /** can skiers board for the ride down right now? (open, no wind closure; after 16:30 too, until the end of the day) */
+  /** can skiers board for the ride down right now? (open, no wind closure; after 16:30 too, until the night) */
   downloadAllowed(liftId) {
     const rt = this.rt.get(liftId);
     if (!rt || !rt.def.download || rt.rec.open === false) return false;
     const g = this.game;
-    return g.clock.liftsOpen() && !g.weather?.windClosed?.(rt.type);
+    return g.clock.descentAllowed() && !g.weather?.windClosed?.(rt.type);
   }
 
   /** expected wait (s-sim) in the line for riding down */
@@ -1195,7 +1195,7 @@ export class LiftSystem {
       while (rt.riders.length && rt.riders[0].rideUntil < this.simTime) rt.riders.shift();
       while (rt.ridersDown.length && rt.ridersDown[0].rideUntil < this.simTime) rt.ridersDown.shift();
       const wind = weather?.windClosed?.(rt.type);
-      rt.running = simDt > 0 && ((open && liftsOpen && !wind) || rt.riders.length > 0 || rt.ridersDown.length > 0);
+      rt.running = simDt > 0 && ((open && liftsOpen && !wind) || rt.riders.length > 0 || rt.ridersDown.length > 0 || (rt.downQueue.length > 0 && this.downloadAllowed(rt.id)));
       if (rt.running) rt.clockT += simDt;
       // boarding
       const k = Math.floor(rt.clockT / rt.interval);

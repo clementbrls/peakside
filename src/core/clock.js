@@ -62,6 +62,12 @@ export class Clock {
     return t.phase === 'day' && t.minutes >= TIME.LIFTS_OPEN_MIN && t.minutes < TIME.DAY_END_MIN;
   }
 
+  /** riding down for the way home: while the lifts are open, then until the night starts (the clock waits at 18:00) */
+  descentAllowed() {
+    const t = this.time;
+    return t.phase === 'day' && t.minutes >= TIME.LIFTS_OPEN_MIN;
+  }
+
   boardingAllowed() {
     return this.liftsOpen() && this.time.minutes < TIME.LAST_RIDE_MIN;
   }

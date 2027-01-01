@@ -435,6 +435,88 @@ export class SkierSystem {
     this._updateMeshes();
   }
 
+  /**
+   * Game loaded during the day: the skiers are not in the save, only the day's counters are. The visitors who came and
+   * have not left yet (visitors - moodCount: everyone leaving is counted there) are put back on the pistes and at the
+   * lifts of their village, as tired and hungry as the time of day makes them. They already paid and are already
+   * counted: no ticket, no new visitor. Works with any older save.
+   * @param {()=>number} [lodgeOf] lodging building of the next guest (0: a day visitor)
+   * @returns {number} people back on the resort
+   */
+  restoreDay(lodgeOf = null) {
+    const g = this.game, gr = g.graph, rng = g.rng, tm = g.state.time, today = g.state.stats.today;
+    const people = Math.round((today.visitors || 0) - (today.moodCount || 0));
+    if (!(people > 0) || gr.homeNode < 0) return 0;
+    this.w = Math.max(this.w, people / (SKIER.SIM_AGENTS * SKIER.SIM_FILL));
+    const m = tm.minutes, liftsOn = m >= TIME.LIFTS_OPEN_MIN && m < TIME.LAST_RIDE_MIN;
+    // average needs at this time of a normal day (measured on the built resorts)
+    const tired = clamp((m - 540) / 620, 0, 0.85), hungry = clamp(0.3 + (m - 600) / 600, 0.2, 0.6), cold = clamp(0.22 + (m - 600) * 0.0007, 0.15, 0.55);
+    const mood = today.presentMood || g.state.stats.history.at(-1)?.mood || SKIER.START_MOOD + 15;   // older saves: last week's
+    const spots = new Map();   // village x level -> places to put them
+    let back = 0;
+    while (back < people - 1e-6) {
+      const w = Math.min(this.w, people - back), lodgeId = lodgeOf ? lodgeOf() : 0;
+      const a = this.spawn(lodgeId ? { buildingId: lodgeId } : {}, { lodgeId, w });
+      if (!a) break;
+      a.w = w; if (w < 1) this.people += w - 1;
+      back += w;
+      a.hasGear = true; a.wantsLesson = false; a.planned = true;
+      a.mood = clamp(mood + rng.gaussian(0, 8), 5, 100);
+      a.fatigue = Math.min(0.98, tired * (0.3 + 1.4 * rng()));
+      a.hunger = Math.min(SKIER.HUNGER_SEEK, hungry * (0.5 + rng()));
+      a.cold = Math.min(SKIER.COLD_SEEK, cold * (0.5 + rng()));
+      a.rides = a.runs = Math.round(a.fatigue / SKIER.FATIGUE_PER_RUN[a.level]);
+      a.state = ST_CHOOSE; a.timer = rng() * 2;
+      const k = a.home * 4 + a.level;
+      let sp = spots.get(k);
+      if (!sp) spots.set(k, sp = this._daySpots(a.home, a.level));
+      const list = liftsOn && sp.lifts.total > 0 && (rng() < 0.3 || !(sp.pistes.total > 0)) ? sp.lifts : sp.pistes;
+      if (m < TIME.LIFTS_OPEN_MIN || !(list.total > 0)) continue;   // stays at the village
+      let r = rng() * list.total, i = 0;
+      while (i < list.e.length - 1 && (r -= list.w[i]) > 0) i++;
+      const e = gr.edges[list.e[i]], n = gr.nodes[e.from];
+      a.node = e.from;
+      if (list === sp.lifts) {
+        a.x = n.x + (rng() - 0.5) * 6; a.z = n.z + (rng() - 0.5) * 6;
+      } else {
+        this._takeEdge(a, list.e[i]);
+        a.s = e.s0 + rng() * (e.s1 - e.s0) * 0.95;
+        a.cx = a.cz = 0;
+        g.pistes.sampleAt(e.pisteId, a.s, _tmp, _dir);
+        a.x = _tmp.x; a.z = _tmp.z; a.yaw = Math.atan2(_dir.x, _dir.z);
+      }
+      a.y = g.terrain.heightAt(a.x, a.z);
+      const sec = gr.sectorOf(e.from);
+      if (sec >= 0) a.visited |= 1 << (sec & 31);
+    }
+    return back;
+  }
+
+  /** restoreDay: pistes (by length) and lift bottoms (by capacity) for a level-L skier of village h, with a way home that still fits in the day */
+  _daySpots(h, L) {
+    const gr = this.game.graph, seen = gr.reachableFrom(h, L);
+    const left = (TIME.LAST_RIDE_MIN - this.game.state.time.minutes) / MIN_PER_S;
+    const out = { pistes: { e: [], w: [], total: 0 }, lifts: { e: [], w: [], total: 0 } };
+    for (let i = 0; i < gr.edges.length; i++) {
+      const e = gr.edges[i];
+      if (!seen[e.from] || !e.usable || (e.kind !== 'piste' && e.kind !== 'lift')) continue;
+      if (e.kind === 'piste' ? FIT[L][e.difficulty] < 0 : !e.val || e.val.trap[L]) continue;
+      const hr = gr.homeRoute(h, e.to, L, _home);
+      if (!(hr.time < INF_HALF) || (hr.up && (e.cost + hr.board) * (1 + CHOICE.RETURN_MARGIN_PCT) + CHOICE.RETURN_MARGIN > left)) continue;
+      const l = e.kind === 'piste' ? out.pistes : out.lifts;
+      const w = e.kind === 'piste' ? e.len * (CHOICE.FIT_W[FIT[L][e.difficulty]] || 0) : this.game.lifts.getRuntime(e.liftId)?.throughput || 0;
+      l.e.push(i); l.w.push(w); l.total += w;
+    }
+    return out;
+  }
+
+  /** average mood of the skiers on the resort, kept in the day's stats for a game saved and loaded before the night (restoreDay) */
+  _notePresentMood() {
+    let m = 0, w = 0;
+    for (const a of this.agents) if (a.active) { m += a.mood * a.w; w += a.w; }
+    if (w > 0) this.game.state.stats.today.presentMood = Math.round(m / w * 10) / 10;
+  }
+
   /** called by the lift system when a lift is demolished: queued + riding skiers are released */
   onLiftRemoved(id, skiers) {
     for (const a of skiers) {
@@ -531,7 +613,7 @@ export class SkierSystem {
       const mn = st.time.minutes, L = CHOICE.LUNCH;
       this._hungerK = mn >= L.from && mn < L.to ? L.hunger : 1; // lunch dip in the lines (LIFT_MODEL §3.2)
       this._riskT -= simDt;
-      if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); }
+      if (this._riskT <= 0) { this._riskT = RISK_PERIOD; this._refreshRisk(); this._notePresentMood(); }
       this._crowdT -= simDt; this._crowdAcc += sdt;
       if (this._crowdT <= 0) { this._crowdT = CROWD.PERIOD; this._refreshCrowd(); }
       for (const a of this.agents) if (a.active) this._step(a, sdt, simDt > MAX_STEP ? simDt : sdt);
@@ -2040,8 +2122,8 @@ export class SkierSystem {
    * @returns {boolean} true when the night can start
    */
   nightReady() {
-    if (this.game.helicopter?.busy?.()) return false;
-    return this._duskLeft === 0 || this._duskT >= PATROL.DUSK_MAX_WAIT;
+    if (this._duskT >= PATROL.DUSK_MAX_WAIT) return true;
+    return this._duskLeft === 0 && !this.game.helicopter?.busy?.();
   }
 
   /** end of the day (from PATROL.HELI_FROM_MIN): stuck skiers -> helicopter; counts the ones still on their way home */

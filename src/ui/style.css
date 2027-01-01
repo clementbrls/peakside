@@ -340,6 +340,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
 @keyframes toastIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 
 /* ---------- main menu ---------- */
+.menu-root > .modal-backdrop { position: fixed; }   /* the menu scrolls: a dialog stays on the screen, not at the top of the list */
 .menu-root {
   position: absolute; inset: 0; z-index: 100; overflow: auto; pointer-events: auto; display: flex; align-items: center; justify-content: center; padding: 20px;
   background: linear-gradient(180deg, #a9c9f5 0%, #d6e6fb 45%, #f7dfe6 78%, #f4f7fb 100%);

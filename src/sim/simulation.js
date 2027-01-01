@@ -46,6 +46,7 @@ export class Simulation {
     if (t.phase === 'day') {
       if (!this._guest()) this.dailyEvents.onDayStart();
       this._beginDay(emit, true, this._guest() || t.minutes >= TIME.ARRIVAL_START_MIN);
+      if (!emit) this._restoreSkiers();   // loaded game: the visitors already there are back on the slopes
     }
     else if (t.phase === 'night' && t.day >= TIME.SEASON_WEEKS) {
       // the autosave (night:report) of the last day is written before _startNight switches to 'offseason': there is
@@ -101,6 +102,21 @@ export class Simulation {
     this._lodge = Int32Array.from(keep, (x) => x[1]);
     this._ptr = 0;
     if (emit) g.events.emit('day:start', { season: st.time.season, day: st.time.day });
+  }
+
+  /** loaded game: the visitors of the day who had not left are put back on the resort (skiers.restoreDay) */
+  _restoreSkiers() {
+    const g = this.game, d = this.demand;
+    const lodges = g.buildings.lodgingBuildings();
+    const share = lodges.length && d && d.visitors > 0 ? Math.min(1, (d.lodgingGuests || 0) / d.visitors) : 0;
+    let beds = 0;
+    for (const l of lodges) beds += l.beds;
+    g.skiers.restoreDay(share > 0 ? () => {
+      if (g.rng() >= share) return 0;
+      let r = g.rng() * beds;
+      for (const l of lodges) { r -= l.beds; if (r <= 0) return l.id; }
+      return lodges[0].id;
+    } : null);
   }
 
   /** real seconds left before the next week starts by itself (-1: waiting for the player / not at night) */

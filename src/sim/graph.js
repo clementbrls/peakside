@@ -1324,6 +1324,28 @@ export class Graph {
   /** village index of a home node (-1 if the node is not a village) */
   homeIdxOfNode(n) { return n >= 0 ? this.homeNodes.indexOf(n) : -1; }
 
+  /**
+   * Nodes a level-L skier of village h can be at during the day (walks, pistes of his level, running lifts up, whatever
+   * the time: the 16:30 stop is ignored). Used to put the skiers of a loaded game back on the slopes.
+   * @returns {Uint8Array} 1 = reachable
+   */
+  reachableFrom(h, L) {
+    this._flush();
+    const seen = new Uint8Array(this.nodes.length), root = this.homeNodes[h] ?? -1;
+    if (root < 0) return seen;
+    const stack = [root];
+    seen[root] = 1;
+    while (stack.length) {
+      for (const ei of this.out[stack.pop()]) {
+        const e = this.edges[ei];
+        if (seen[e.to] || e.kind === 'down') continue;
+        if (e.kind === 'lift' ? !e.runs : !e.usable || !(this._eLvl[ei] & (1 << L))) continue;
+        seen[e.to] = 1; stack.push(e.to);
+      }
+    }
+    return seen;
+  }
+
   /** village a skier starting at `node` belongs to: the one with the shortest route, else the nearest (-1: no village) */
   homeIndexOf(node) {
     this._flush();

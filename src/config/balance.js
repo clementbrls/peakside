@@ -241,10 +241,10 @@ export const PATROL = {
   BYSTANDER_R: 25,          // m
   LIMP_SPEED: 0.45,         // m/s (x TRAVEL.WALK_SPEED_SCALE)
   // end of the day (skiers.nightReady): at TIME.DAY_END_MIN the night waits until every skier is home or stuck on the
-  // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim for the ones still on
+  // mountain (injured nobody is coming for, limping down, lost); at most DUSK_MAX_WAIT s-sim in all for the ones still on
   // their way. The stuck ones are collected in turn by one rescue helicopter (src/sim/helicopter.js) and flown to the
-  // valley hospital (they leave the game); free, no reputation loss (the pressure is in the skiers' thoughts). The night waits until it has left.
-  DUSK_MAX_WAIT: 120,
+  // valley hospital (they leave the game); free, no reputation loss (the pressure is in the skiers' thoughts). The night waits until it has left, within DUSK_MAX_WAIT.
+  DUSK_MAX_WAIT: 60,
   HELI_FROM_MIN: 17 * 60,   // clock minutes: from then on (and until the night) stuck skiers are picked up at once
   HELI_SCALE: 2.5,          // model size (readable next to the buildings)
   HELI_SPEED: 90,           // m/s (sim time) cruising
