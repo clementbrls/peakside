@@ -1,13 +1,18 @@
-// Frozen lakes and their dams (drawing only; the ground is shaped by src/world/lakes.js). One merged mesh per kind:
-//  - water: a level sheet per lake, a little wider than the lake (the shore hides the rest), pale ice along the shore to
-//    clear blue in the middle, so a lake reads at a glance against the snow;
+// Lakes and their dams (drawing only; the ground is shaped by src/world/lakes.js). One merged mesh per kind:
+//  - water: a level sheet per lake, a little wider than the lake (the shore hides the rest). tintLakes colours it from the
+//    ice and snow at the lake's altitude: blue water, ice closing in from the shore, then snow on the ice with wind-swept
+//    bare patches, always a little bluer than the ground so that a frozen lake still reads at a glance;
 //  - dams: a wall along the dammed stretch of shore, crest just above the water, battered down to the ground downstream.
 import * as THREE from 'three';
 import { DAM_UP, DAM_CREST, DAM_RISE, DAM_BATTER, DAM_BATTER_EARTH } from './lakes.js';
+import { iceAt, iceCover, usualIceBands } from '../sim/lakeIce.js';
+import { naturalDepthAt } from '../sim/snow.js';
+import { dispScale } from './altitude.js';
 
-const ICE = new THREE.Color('#d6edf7'), SHALLOW = new THREE.Color('#8ccbe8'), DEEP = new THREE.Color('#4d9fd2');
+const EDGE = new THREE.Color('#d6edf7'), SHALLOW = new THREE.Color('#8ccbe8'), DEEP = new THREE.Color('#4d9fd2');
+const ICE = new THREE.Color('#b9e0f2'), ICE_SNOW = new THREE.Color(0.96, 1.04, 1.13); // as bright as the snow around, bluer
 const CREST = new THREE.Color('#dfe2e8'), FACE = new THREE.Color('#b4b9c4'), FACE_DARK = new THREE.Color('#989eac'), ROCKFILL = new THREE.Color('#9d9488');
-const _c = new THREE.Color();
+const _c = new THREE.Color(), _i = new THREE.Color();
 const hash = (x, z) => { let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -21,23 +26,56 @@ function toMesh(pos, col, mat, name) {
   return m;
 }
 
+/** smooth value noise 0..1, `m` metres per cell */
+function noise(x, z, m) {
+  const fx = x / m, fz = z / m, i = Math.floor(fx), j = Math.floor(fz), u = smooth(0, 1, fx - i), v = smooth(0, 1, fz - j);
+  return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+}
+
+/**
+ * Colours the water sheet for the current ice and snow (state.weather).
+ * @param {THREE.Mesh} mesh the 'lakes' mesh @param {object[]} lakes terrain.lakes.lakes
+ */
+export function tintLakes(mesh, lakes, weather, day, maxH) {
+  const { shore, facet, parts } = mesh.userData, P = mesh.geometry.attributes.position.array, col = mesh.geometry.attributes.color;
+  const bands = weather.iceBands && weather.iceBands.length ? weather.iceBands : usualIceBands(maxH, day);
+  for (const { k, from, to, deep, area } of parts) {
+    const cm = iceAt(bands, lakes[k].level), cover = iceCover(cm, area);
+    const snow = smooth(6, 16, cm) * smooth(4, 45, naturalDepthAt(weather, lakes[k].level)); // thin ice stays bare
+    const edge = cover * 1.2 - 0.1;                                   // the ice reaches the points whose rank is under it
+    const patch = Math.min(170, Math.max(45, Math.sqrt(area) / 9));   // m, size of the bare patches and of the last open water
+    for (let i = from; i < to; i++) {
+      const v = shore[i], x = P[i * 3], z = P[i * 3 + 2];
+      _c.copy(EDGE).lerp(SHALLOW, smooth(1, 9, v)).lerp(DEEP, smooth(8, 42, v));
+      const iced = cover >= 1 ? 1 : cover <= 0 ? 0 : 1 - smooth(edge - 0.07, edge + 0.07, 0.55 * Math.min(1, Math.max(0, v / deep)) + 0.45 * noise(x, z, patch));
+      if (iced > 0) {
+        _i.copy(ICE).lerp(ICE_SNOW, snow * (0.5 + 0.5 * smooth(0.15, 0.5, noise(x + 500, z * 1.7, patch))));
+        _c.lerp(_i, iced);
+      }
+      const br = 1 + facet[i] * (1 - 0.5 * iced);
+      col.setXYZ(i, _c.r * br, _c.g * br, _c.b * br);
+    }
+  }
+  col.needsUpdate = true;
+}
+
 /** @param {object} terrain Terrain with `lakes` @returns {THREE.Mesh[]} */
 export function buildLakeMeshes(terrain) {
   const { lakes } = terrain.lakes, cell = terrain.cell, rs = terrain.rs, out = [];
-  const pos = [], col = [];
-  for (const l of lakes) {
+  const pos = [], shore = [], facet = [], parts = [];
+  for (const [n, l] of lakes.entries()) {
+    const from = shore.length;
     const { ox, oz, w, h, s } = l.grid, y = l.level;
     const at = (x, z) => s[Math.min(h - 1, z) * w + Math.min(w - 1, x)];
-    const tint = (x, z) => { const v = at(x, z); _c.copy(ICE).lerp(SHALLOW, smooth(1, 9, v)).lerp(DEEP, smooth(8, 42, v)); };
     const quad = (x, z, st) => {
       if (Math.max(at(x, z), at(x + st, z), at(x, z + st), at(x + st, z + st)) < -st * cell * 0.3) return;
       const odd = ((x + z) / st) & 1, q = [[x, z], [x, z + st], [x + st, z + st], [x + st, z]];
       for (const tri of odd ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [3, 1, 2]]) {
-        const br = 1 + (hash(ox + x + tri[1], oz + z + tri[2] * 7) - 0.5) * 0.07; // facets, like the ground
+        const br = (hash(ox + x + tri[1], oz + z + tri[2] * 7) - 0.5) * 0.07; // facets, like the ground
         for (const i of tri) {
           const [a, b] = q[i];
           pos.push((a + ox) * cell, y, (b + oz) * cell);
-          tint(a, b); col.push(_c.r * br, _c.g * br, _c.b * br);
+          shore.push(at(a, b)); facet.push(br);
         }
       }
     };
@@ -47,11 +85,16 @@ export function buildLakeMeshes(terrain) {
       if (st > rs && at(x, z) < st * cell * 2) for (const [i, j] of [[0, 0], [rs, 0], [0, rs], [rs, rs]]) quad(x + i, z + j, rs);
       else quad(x, z, st);
     }
+    let wet = 0, deep = 0;
+    for (const v of s) if (v > 0) { wet++; if (v > deep) deep = v; }
+    parts.push({ k: n, from, to: shore.length, deep, area: wet * (cell * dispScale()) ** 2 });
   }
   if (pos.length) {
     // pulled towards the camera: the bed is less than a metre below, too close to tell apart from far away
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-    out.push(toMesh(pos, col, mat, 'lakes'));
+    const m = toMesh(pos, new Array(pos.length).fill(1), mat, 'lakes'); // coloured by tintLakes
+    m.userData = { shore: new Float32Array(shore), facet: new Float32Array(facet), parts };
+    out.push(m);
   }
   const dp = [], dc = [];
   for (const l of lakes) for (const P of l.dams) buildDam(terrain, l, P, dp, dc);

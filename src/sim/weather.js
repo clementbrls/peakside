@@ -9,6 +9,7 @@ import {
   startBands, bandsFromVillage, extendBands, depthAtBands, naturalDepthAt, stepNatural, stepBands, stepExtra,
   rollTemp, tempAt, snowDatum, glacierDepth, setAspectSeason, aspectVersion,
 } from './snow.js';
+import { stepIceBands, usualIceBands } from './lakeIce.js';
 
 /** @typedef {'sunny'|'cloudy'|'snow'|'storm'} WeatherId */
 
@@ -25,11 +26,12 @@ export class WeatherSystem {
     this.snowVersion = 0;
   }
 
-  init() { this._seasonSeen = this.game.state.time.season; this._aspectDay(); this.ensureBands(); }
+  init() { this._seasonSeen = this.game.state.time.season; this._aspectDay(); this.ensureBands(); this.ensureIce(); }
   rebuildFromState() {
     this._seasonSeen = this.game.state.time.season;
     this._aspectDay();
     this.ensureBands();
+    this.ensureIce();
     this.refreshPistes();
     this._snowChanged();
   }
@@ -108,6 +110,14 @@ export class WeatherSystem {
     else extendBands(w.snowBands, maxH);
     w.villageDepthCm = depthAtBands(w.snowBands, snowDatum()); // the climate reference (start village)
     return w.snowBands;
+  }
+
+  /** make sure state.weather.iceBands exists (maps with lakes only, src/sim/lakeIce.js). Returns the bands or null. */
+  ensureIce() {
+    const ter = this.game.terrain, w = this.game.state.weather;
+    if (!ter || !ter.lakes) return null;
+    if (!Array.isArray(w.iceBands) || !w.iceBands.length) w.iceBands = usualIceBands(ter.maxHeight, this.game.state.time.day || 1);
+    return w.iceBands;
   }
 
   /**
@@ -195,6 +205,8 @@ export class WeatherSystem {
     this._aspectDay(1);
     w.snowBands = startBands(this.game.terrain ? this.game.terrain.maxHeight : 0);
     w.villageDepthCm = depthAtBands(w.snowBands, snowDatum()); // the climate reference (start village)
+    delete w.iceBands;
+    this.ensureIce();
     w.freshSnowCm = 0;
     w.today = this._nextWeather('cloudy');
     w.forecast = [];
@@ -246,6 +258,8 @@ export class WeatherSystem {
     }
     L.melted = stepNatural(bands[0], 0, day).melt;
     stepBands(bands, day);
+    const ice = this.ensureIce();
+    if (ice) stepIceBands(ice, w.tempBase);
     w.villageDepthCm = depthAtBands(bands, snowDatum());
 
     // 3. next day: Markov step + forecast roll + temperature (persistent anomaly: warm / cold spells)

@@ -7,7 +7,7 @@ import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
 import { DAM } from './lakes.js';
-import { buildLakeMeshes } from './lakeMesh.js';
+import { buildLakeMeshes, tintLakes } from './lakeMesh.js';
 import { addContours, setContours } from './contours.js';
 import { naturalDepthAt, aspectShift, aspectVersion, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
 
@@ -135,7 +135,8 @@ export class Terrain {
     this._buildLakes();
     this.game.scene.add(this.group);
     // snow by altitude: recolour when the natural snow profile changes (night, new season, load)
-    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this.recolorSnow(); });
+    this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this.recolorSnow(); this._tintLakes(); });
+    this._offIce = this.game.events?.on('weather:changed', () => this._tintLakes()); // guests: snapshots, no snow:changed
   }
 
   /** full recolour after a snow change (cost: see docs/ARCHITECTURE.md "Amendment: snow by altitude") */
@@ -163,7 +164,7 @@ export class Terrain {
   }
 
   dispose() {
-    this._offSnow?.();
+    this._offSnow?.(); this._offIce?.();
     this.group.removeFromParent();
     for (const m of [this.mesh, this.skirt, this.boulders, ...this.lakeMeshes]) {
       if (m) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
@@ -268,6 +269,18 @@ export class Terrain {
     for (const m of this.lakeMeshes) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
     this.lakeMeshes = this.lakes && !this.game.headless ? buildLakeMeshes(this) : [];
     for (const m of this.lakeMeshes) this.group.add(m);
+    this._iceSig = '';
+    this._tintLakes();
+  }
+
+  /** lakes freeze and thaw with the weather (src/sim/lakeIce.js); cheap when nothing changed */
+  _tintLakes() {
+    const m = this.lakeMeshes[0], w = this.game.state.weather;
+    if (!m || m.name !== 'lakes') return;
+    const sig = `${w.iceBands}|${w.snowBands}`;
+    if (sig === this._iceSig) return;
+    this._iceSig = sig;
+    tintLakes(m, this.lakes.lakes, w, this.game.state.time.day || 1, this.maxHeight);
   }
 
   /** true on rock bands / cliffs: pistes may not cross them, lift stations / trees not stand on them. */
