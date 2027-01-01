@@ -709,7 +709,7 @@ export class NetworkMarkers {
     this._glowSig = sig;
     if (this.glow) { this.glow.removeFromParent(); this.glow.geometry.dispose(); this.glow = null; }
     if (!targets.length) return;
-    const g = this.game, T = g.terrain, h = (x, z) => T.heightAt(x, z);
+    const g = this.game, T = g.terrain, h = (x, z) => g.pistes.surfaceAt(x, z);
     const out = { pos: [], col: [], idx: [] };
     const seen = new Set();
     for (const tg of targets) {

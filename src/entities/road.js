@@ -4,9 +4,9 @@
 //  - a few dozen instanced low-poly cars driving in real time (paused with the game): through traffic along the
 //    valley, and cars driving up the hairpins to the village, parking there a while, then driving back down.
 //    Headlights / tail lights at night (glowValue of the shared building glow);
-//  - covered galleries where a piste crosses the road (the piste "passes over" it; visual only, no rule, no cost);
+//  - where a piste crosses the road, the piste passes over it on a bridge (src/entities/pisteBridges.js);
 //  - tunnels (terrain.road.tunnels, from src/world/roads.js: short humps the road cannot climb within its grade):
-//    two portals, no ribbon inside, cars hidden like in a gallery, no placement rule over them;
+//    two portals, no ribbon inside, cars hidden, no placement rule over them;
 //  - queries for the placement rules: distanceTo(x, z) (parking: near the road) and hitsRect(...) (nothing on it).
 import * as THREE from 'three';
 import { ROAD_HALF } from '../world/roads.js';
@@ -18,7 +18,7 @@ const LANE = 1.8;           // lane offset from the centre line (right-hand traf
 const N_THROUGH = 14;       // valley through traffic
 const N_VILLAGE = 10;       // cars going up to the village
 const MAX_PARKED = 6;       // parking slots beside the end of the access road
-const GALLERY_H = 5.4;      // gallery clearance (m)
+const TUNNEL_H = 5.4;       // tunnel clearance (m)
 
 const COLORS = ['#e05a5a', '#4a86e8', '#f4f7fb', '#ecc96a', '#6cc3c4', '#5c6170', '#e7a0c0', '#9ccfb4', '#f08a4b', '#c4c6d6'];
 
@@ -104,8 +104,6 @@ export class RoadSystem {
     this.length = 0;      // total road length (m)
     this.cars = [];
     this._offs = [];
-    this._galleryDirty = true;
-    this._galleries = [];
     this._tunnels = [];   // {P, s0, s1, i0, i1}: arc-length interval of a tunnel on the valley / access path
   }
 
@@ -136,11 +134,9 @@ export class RoadSystem {
     this._buildRibbon();
     this._buildTunnels();
     this._buildCars();
-    this._offs.push(g.events.on('pistes:changed', () => { this._galleryDirty = true; }));
-    this._offs.push(g.events.on('terrain:changed', () => { this._buildRibbon(); this._galleryDirty = true; }));
+    this._offs.push(g.events.on('pistes:changed', () => { this._polesDirty = true; }));
+    this._offs.push(g.events.on('terrain:changed', () => this._buildRibbon()));
   }
-
-  rebuildFromState() { this._galleryDirty = true; }
 
   dispose() {
     for (const off of this._offs) off?.();
@@ -197,7 +193,8 @@ export class RoadSystem {
   _buildRibbon() {
     if (this.ribbon) { this.ribbon.geometry.dispose(); this.group.remove(this.ribbon); }
     const geo = new Geo(), asphalt = col('#7d8193'), shoulder = col('#a3a7b8'), line = col('#f4f7fb');
-    const pole = col('#f08a4b'), poleTop = col('#f4f7fb');
+    this._poleAt = [];
+    this._polesDirty = true;
     const strip = (P, withPoles) => {
       const n = P.length;
       const L = [], Rr = [], C = [];
@@ -235,8 +232,7 @@ export class RoadSystem {
           acc = 0;
           for (const [E, sgn] of [[l0, -1], [r0, 1]]) {
             const px = E[0] + E[3] * 1.3 * sgn, pz = E[2] + E[4] * 1.3 * sgn, py = E[1] - 0.2;
-            geo.box(px - 0.06, py, pz - 0.06, px + 0.06, py + 1.6, pz + 0.06, pole, pole);
-            geo.box(px - 0.065, py + 1.6, pz - 0.065, px + 0.065, py + 2.0, pz + 0.065, poleTop, pole);
+this._poleAt.push([px, py, pz]);
           }
         }
       }
@@ -250,107 +246,27 @@ export class RoadSystem {
     this.group.add(this.ribbon);
   }
 
-  // ------------------------------------------------------------------ galleries (piste over the road)
-  _buildGalleries() {
-    this._galleryDirty = false;
-    if (this.gallery) { this.gallery.geometry.dispose(); this.group.remove(this.gallery); this.gallery = null; }
-    const g = this.game, st = g.state;
-    const hits = []; // {P, s0, s1}
-    const paths = [this.valley, this.access].filter(Boolean);
-    for (const p of st.pistes || []) {
-      const rt = g.pistes && g.pistes.getRuntime ? g.pistes.getRuntime(p.id) : null;
-      const A = rt && rt.polyline;
-      if (!A || A.length < 6) continue;
-      const half = (p.width || 20) / 2;
-      for (const P of paths) {
-        let cum = 0;
-        for (let i = 0; i < P.length - 1; i++) {
-          const ax = P[i][0], az = P[i][1], bx = P[i + 1][0], bz = P[i + 1][1];
-          const L = Math.hypot(bx - ax, bz - az);
-          for (let k = 0; k + 5 < A.length; k += 3) {
-            const cx = A[k], cz = A[k + 2], dx = A[k + 3], dz = A[k + 5];
-            const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
-            if (Math.abs(den) < 1e-9) continue;
-            const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den;
-            const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
-            if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-            const sinA = Math.abs(den) / (L * Math.hypot(dx - cx, dz - cz) || 1);
-            const halfLen = Math.min(45, (half + 3) / Math.max(0.35, sinA));
-            const sc = cum + t * L;
-            if (this._tunnels.some((tn) => tn.P === P && sc > tn.s0 - 4 && sc < tn.s1 + 4)) continue; // over a tunnel
-            hits.push({ P, s0: sc - halfLen, s1: sc + halfLen });
-          }
-          cum += L;
-        }
-      }
+  /** snow poles; none in the middle of a piste that crosses at road level (no room for a bridge) */
+  _buildPoles() {
+    this._polesDirty = false;
+    if (this.poles) { this.poles.geometry.dispose(); this.group.remove(this.poles); this.poles = null; }
+    const geo = new Geo(), pole = col('#f08a4b'), poleTop = col('#f4f7fb'), P = this.game.pistes;
+    for (const [x, y, z] of this._poleAt) {
+      if (P.onPiste(x, z) && P.surfaceAt(x, z) < y + 2) continue;
+      geo.box(x - 0.06, y, z - 0.06, x + 0.06, y + 1.6, z + 0.06, pole, pole);
+      geo.box(x - 0.065, y + 1.6, z - 0.065, x + 0.065, y + 2.0, z + 0.065, poleTop, pole);
     }
-    // merge overlapping intervals per path
-    const merged = [];
-    for (const P of paths) {
-      const hs = hits.filter((h) => h.P === P).sort((a, b) => a.s0 - b.s0);
-      for (const h of hs) {
-        const last = merged[merged.length - 1];
-        if (last && last.P === P && h.s0 <= last.s1 + 6) last.s1 = Math.max(last.s1, h.s1);
-        else merged.push({ ...h });
-      }
-    }
-    this._galleries = merged;
-    if (!merged.length) return;
-    const geo = new Geo(), concrete = col('#c4c6d6'), concreteDark = col('#9a9cb0'), snow = col('#f4f7fb'), hole = col('#2c2a38');
-    for (const m of merged) {
-      const pts = [];
-      const P = m.P;
-      let cum = 0;
-      for (let i = 0; i < P.length - 1; i++) {
-        const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]);
-        for (let s = Math.max(m.s0, cum); s <= Math.min(m.s1, cum + L) + 1e-6; s += 4) {
-          const f = (s - cum) / (L || 1);
-          pts.push([P[i][0] + (P[i + 1][0] - P[i][0]) * f, P[i][1] + (P[i + 1][1] - P[i][1]) * f, P[i][2] + (P[i + 1][2] - P[i][2]) * f]);
-        }
-        cum += L;
-      }
-      if (pts.length < 2) continue;
-      // cross-section (lateral u, height v): walls + roof + snow mound; frames at both portals
-      const W = ROAD_HALF + 1.6, H = GALLERY_H;
-      const frames = pts.map((q, i) => {
-        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-        let dx = b[0] - a[0], dz = b[1] - a[1];
-        const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const y = this._y(q[0], q[1], q[2]) - 0.3;
-        const at = (u, v) => [q[0] - dz * u, y + v, q[1] + dx * u];
-        return { at, dx, dz };
-      });
-      for (let i = 0; i < frames.length - 1; i++) {
-        const a = frames[i].at, b = frames[i + 1].at;
-        geo.quad(a(-W, -0.6), a(-W, H), b(-W, H), b(-W, -0.6), concrete);       // left wall
-        geo.quad(b(W, -0.6), b(W, H), a(W, H), a(W, -0.6), concrete);           // right wall
-        geo.quad(a(-W - 0.4, H), a(W + 0.4, H), b(W + 0.4, H), b(-W - 0.4, H), concreteDark); // roof slab
-        // snow on top (the piste passes over), slightly mounded
-        geo.quad(a(-W - 0.4, H + 0.05), a(-W * 0.4, H + 0.9), b(-W * 0.4, H + 0.9), b(-W - 0.4, H + 0.05), snow);
-        geo.quad(a(-W * 0.4, H + 0.9), a(W * 0.4, H + 0.9), b(W * 0.4, H + 0.9), b(-W * 0.4, H + 0.9), snow);
-        geo.quad(a(W * 0.4, H + 0.9), a(W + 0.4, H + 0.05), b(W + 0.4, H + 0.05), b(W * 0.4, H + 0.9), snow);
-      }
-      for (const [k, back] of [[0, 1], [frames.length - 1, frames.length - 2]]) {
-        const f = frames[k].at, inner = frames[back].at;
-        // portal frame (concrete ring around the opening) + dark interior plane a few metres in
-        geo.quad(f(-W - 0.7, -0.6), f(-W, -0.6), f(-W, H + 0.5), f(-W - 0.7, H + 0.5), concrete);
-        geo.quad(f(W, -0.6), f(W + 0.7, -0.6), f(W + 0.7, H + 0.5), f(W, H + 0.5), concrete);
-        geo.quad(f(-W - 0.7, H - 0.6), f(W + 0.7, H - 0.6), f(W + 0.7, H + 0.5), f(-W - 0.7, H + 0.5), concrete);
-        geo.quad(inner(-W, -0.6), inner(W, -0.6), inner(W, H - 0.6), inner(-W, H - 0.6), hole);
-      }
-    }
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
-    this.gallery = new THREE.Mesh(geo.build(), mat);
-    this.gallery.name = 'roadGalleries';
-    this.gallery.castShadow = true;
-    this.group.add(this.gallery);
+    if (!geo.p.length) return;
+    this.poles = new THREE.Mesh(geo.build(), this._poleMat || (this._poleMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+    this.poles.name = 'roadPoles';
+    this.group.add(this.poles);
   }
 
   // ------------------------------------------------------------------ tunnels (built once: they never change)
   _buildTunnels() {
     if (!this._tunnels.length) return;
     const geo = new Geo(), concrete = col('#c4c6d6'), concreteDark = col('#9a9cb0'), hole = col('#2c2a38');
-    const W = ROAD_HALF + 1.6, H = GALLERY_H;
+    const W = ROAD_HALF + 1.6, H = TUNNEL_H;
     for (const t of this._tunnels) {
       const P = t.P;
       for (const [k, inward] of [[t.i0, 1], [t.i1, -1]]) {
@@ -470,7 +386,7 @@ export class RoadSystem {
   // ------------------------------------------------------------------ per frame
   tick(dt) {
     if (!this.enabled) return;
-    if (this._galleryDirty) this._buildGalleries();
+    if (this._polesDirty) this._buildPoles();
     const g = this.game, run = g.clock && g.clock.paused ? 0 : dt;
     const glow = g.time != null ? updateGlow(g, dt) : glowValue();
     const night = glow > 0.04;
@@ -507,8 +423,7 @@ export class RoadSystem {
         const x = a[0] + dx * t - (dz / hl) * LANE, z = a[1] + dz * t + (dx / hl) * LANE;
         p.set(x, a[2] + dy * t, z);
         u.set(0, 1, 0);
-        // inside a gallery: hidden (cars drive "under" the piste)
-        if (this._inGallery(P, car, s)) visible = false;
+        if (this._inTunnel(P, s)) visible = false;
       }
       if (!visible) {
         this.carMesh.setMatrixAt(car.i, this._zero); this.lightMesh.setMatrixAt(car.i, this._zero); this.beamMesh.setMatrixAt(car.i, this._zero);
@@ -537,24 +452,24 @@ export class RoadSystem {
     return lo;
   }
 
-  /** true when the car (at arc length s of its path) is inside a gallery or a tunnel */
-  _inGallery(P, car, s) {
-    if (!this._galleries.length && !this._tunnels.length) return false;
+  /** true when the car (at arc length s of its path) is inside a tunnel */
+  _inTunnel(P, s) {
+    if (!this._tunnels.length) return false;
     const k = this._index(P, s), q = P.pts[k];
-    for (const gal of this._galleries.concat(this._tunnels)) {
-      if (!gal.box) {
-        // lazy bounding box (+ the polyline points) of the gallery
+    for (const tn of this._tunnels) {
+      if (!tn.box) {
+        // lazy bounding box (+ the polyline points) of the tunnel
         const pts = [];
         let cum = 0;
-        for (let i = 0; i < gal.P.length - 1; i++) {
-          const L = Math.hypot(gal.P[i + 1][0] - gal.P[i][0], gal.P[i + 1][1] - gal.P[i][1]);
-          if (cum + L >= gal.s0 + 4 && cum <= gal.s1 - 4) pts.push(gal.P[i]);
+        for (let i = 0; i < tn.P.length - 1; i++) {
+          const L = Math.hypot(tn.P[i + 1][0] - tn.P[i][0], tn.P[i + 1][1] - tn.P[i][1]);
+          if (cum + L >= tn.s0 + 4 && cum <= tn.s1 - 4) pts.push(tn.P[i]);
           cum += L;
         }
-        gal.pts = pts;
-        gal.box = true;
+        tn.pts = pts;
+        tn.box = true;
       }
-      for (const g2 of gal.pts) if (Math.abs(g2[0] - q[0]) < 6 && Math.abs(g2[1] - q[1]) < 6) return true;
+      for (const g2 of tn.pts) if (Math.abs(g2[0] - q[0]) < 6 && Math.abs(g2[1] - q[1]) < 6) return true;
     }
     return false;
   }

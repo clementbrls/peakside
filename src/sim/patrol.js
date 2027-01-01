@@ -546,7 +546,7 @@ export class PatrolSystem {
     const d = this.game.buildings?.doorPosition?.(p.post, {});
     if (d) {
       const k = (p.id % 3) - 1;
-      p.x = d.x + k * 1.8; p.z = d.z + 1.2; p.y = this.game.terrain.heightAt(p.x, p.z);
+      p.x = d.x + k * 1.8; p.z = d.z + 1.2; p.y = this.game.pistes.surfaceAt(p.x, p.z);
     }
   }
 
@@ -793,7 +793,7 @@ export class PatrolSystem {
       p.y = _pos.y; p.yaw = _pos.yaw; p.motor = false;
       return false;
     }
-    p.y = this.game.terrain.heightAt(p.x, p.z) + 0.1;
+    p.y = this.game.pistes.surfaceAt(p.x, p.z) + 0.1;
     if (cur && cur.pid) p.motor = !!cur.up;
     else if (cur && cur.len > 30) p.motor = true;   // long patrol link across the snow
     const mx = p.x - px, mz = p.z - pz;

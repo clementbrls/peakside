@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { PISTE, BUILDINGS, PATROL, PISTE_EXTRAS, waitMinutes } from '../config/balance.js';
 import { t } from '../core/i18n.js';
 import { ensureUndo } from '../core/undo.js';
+import { PisteBridges } from './pisteBridges.js';
 import { NetworkMarkers, pisteConnection } from './networkMarkers.js';
 import { naturalDepthAt } from '../sim/snow.js';
 import { snowOverlayColor } from '../world/terrain.js';
@@ -281,6 +282,7 @@ export class PisteSystem {
     this._netGeo.translate(0, 0.58, 0);
     this._netMat = new THREE.MeshLambertMaterial({ color: '#f07a2a', flatShading: true, transparent: true, opacity: 0.85 });
     this._netCap = 0; this.nets = null;
+    this.bridges = g.terrain.road && !g.headless ? new PisteBridges(g, this) : null; // pistes over the road
     this.markers = g.networkMarkers = new NetworkMarkers(g);
     this.markers.init();
 
@@ -295,6 +297,7 @@ export class PisteSystem {
       ev.on('game:loaded', () => this._noticeRegrade()),
       ev.on('day:start', () => this._passes.clear()),                // passes are counted per week (one day = one week)
     );
+    if (this.bridges) for (const e of ['lifts:changed', 'buildings:changed']) this._offs.push(ev.on(e, () => { if (this.bridges.solidsChanged()) this._bridgesDirty = true; })); // no bridge through a building
     if (g.state.pistes.length) this._rebuildAll();
     this._checkRegrade();
   }
@@ -349,13 +352,40 @@ export class PisteSystem {
   tick(dt, simDt) {
     if (this._fades && this._fades.length) this._tickFades(dt);
     if (this._coverDirty) this._refreshCover();
+    if (this._bridgesDirty) this._refreshBridges();
     this._acc += dt;
     if (this._acc >= TINT_PERIOD) { this._acc = 0; this._refreshTints(false); }
     if (this._polesDirty) this._rebuildPoles();
     this.markers?.tick(dt);
   }
 
+  // ------------------------------------------------------------------ bridges over the road
+  /** height of the snow surface: the ground, or the ramp / deck of a bridge. Drawing only (the simulation uses the ground) */
+  surfaceAt(x, z, only) { return this.bridges ? this.bridges.surfaceAt(x, z, only) : this.game.terrain.heightAt(x, z); }
+
+  /** (x, z) is on the snow of a piste */
+  onPiste(x, z) { return this._covered(x, z, null, 0); }
+
+  /** pistes or ground changed: bridges again, and the ribbons around those that changed are laid on them */
+  _refreshBridges() {
+    this._bridgesDirty = false;
+    const B = this.bridges;
+    if (!B) return;
+    const boxes = B.rebuild((x, z, id, lat) => this._covered(x, z, this.items.get(id), lat));
+    for (const [id, it] of this.items) {
+      const rt = it.rt;
+      if (!boxes.some((b) => b.minX < rt.maxX && b.maxX > rt.minX && b.minZ < rt.maxZ && b.maxZ > rt.minZ)) continue;
+      const geo = it.mesh.geometry;
+      this._drape(rt, id, geo.attributes.position.array);
+      geo.attributes.position.needsUpdate = true;
+      geo.computeBoundingSphere(); geo.computeBoundingBox();
+    }
+    B.buildMesh();
+    if (boxes.length) this._polesDirty = true;
+  }
+
   dispose() {
+    this.bridges?.dispose(); this.bridges = null;
     for (const off of this._offs) off();
     this._offs.length = 0;
     if (this.markers) { this.markers.dispose(); if (this.game.networkMarkers === this.markers) this.game.networkMarkers = null; this.markers = null; }
@@ -942,7 +972,7 @@ export class PisteSystem {
     const rt = this._computeRuntime(p);
     const it = { rt, mesh: null, sign: oldSign, sig: '', mask: old ? old.mask : null };
     if (it.mask && it.mask.length !== rt.n * 4) it.mask = null;
-    this._coverDirty = true;
+    this._coverDirty = this._bridgesDirty = true;
     it.mesh = this._buildRibbon(rt, p);
     it.mesh.name = `piste-${p.id}`;
     this.group.add(it.mesh);
@@ -965,7 +995,7 @@ export class PisteSystem {
     it.mesh.removeFromParent(); it.mesh.geometry.dispose();
     this._disposeSign(it);
     this.items.delete(id);
-    this._coverDirty = true;
+    this._coverDirty = this._bridgesDirty = true;
   }
 
   // ------------------------------------------------------------------ overlaps (junctions, crossings, hairpins)
@@ -1067,8 +1097,8 @@ export class PisteSystem {
   }
 
   // ------------------------------------------------------------------ ribbon
-  _buildRibbon(rt, p) {
-    const g = this.game, T = g.terrain;
+  /** vertex positions of a ribbon laid on the snow surface (4 per quad) */
+  _drape(rt, id, pos) {
     const n = rt.n, P = rt.polyline;
     const lat = ribbonLat(rt.width / 2);
     const ring = new Float32Array(n * NVERT * 3);
@@ -1081,21 +1111,27 @@ export class PisteSystem {
       for (let k = 0; k < NVERT; k++) {
         const x = P[i * 3] + nx * lat[k], z = P[i * 3 + 2] + nz * lat[k];
         const o = (i * NVERT + k) * 3;
-        ring[o] = x; ring[o + 1] = T.heightAt(x, z) + SURFACE_LIFT; ring[o + 2] = z;
+        ring[o] = x; ring[o + 1] = this.surfaceAt(x, z, id) + SURFACE_LIFT; ring[o + 2] = z;
       }
     }
-    const Q = (n - 1) * NCOL;
-    const pos = new Float32Array(Q * 4 * 3);
-    const idx = new Uint32Array(Q * 6);
     let q = 0;
     for (let i = 0; i < n - 1; i++) {
       for (let c = 0; c < NCOL; c++, q++) {
         const a = (i * NVERT + c) * 3, bb = (i * NVERT + c + 1) * 3, cc = ((i + 1) * NVERT + c + 1) * 3, d = ((i + 1) * NVERT + c) * 3;
         const o = q * 12;
         for (let e = 0; e < 3; e++) { pos[o + e] = ring[a + e]; pos[o + 3 + e] = ring[bb + e]; pos[o + 6 + e] = ring[cc + e]; pos[o + 9 + e] = ring[d + e]; }
-        const v = q * 4, ii = q * 6;
-        idx[ii] = v; idx[ii + 1] = v + 1; idx[ii + 2] = v + 2; idx[ii + 3] = v; idx[ii + 4] = v + 2; idx[ii + 5] = v + 3;
       }
+    }
+  }
+
+  _buildRibbon(rt, p) {
+    const Q = (rt.n - 1) * NCOL;
+    const pos = new Float32Array(Q * 4 * 3);
+    const idx = new Uint32Array(Q * 6);
+    this._drape(rt, p.id, pos);
+    for (let q = 0; q < Q; q++) {
+      const v = q * 4, ii = q * 6;
+      idx[ii] = v; idx[ii + 1] = v + 1; idx[ii + 2] = v + 2; idx[ii + 3] = v; idx[ii + 4] = v + 2; idx[ii + 5] = v + 3;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -1261,7 +1297,7 @@ export class PisteSystem {
       if (!this._covered(x, z, it, lat)) put(x, z, S.q, 1, color);
     };
     const put = (x, z, q, sy, color) => {
-      S.p.set(x, T.heightAt(x, z) - 0.05, z);
+      S.p.set(x, this.surfaceAt(x, z) - 0.05, z);
       S.s.set(1, sy, 1);
       S.m4.compose(S.p, q, S.s);
       mesh.setMatrixAt(c, S.m4);
@@ -1347,7 +1383,7 @@ export class PisteSystem {
           if (c >= this._netCap) break;
           // the panel follows the ground along its length: sheared (posts stay vertical), bottom edge from one end's
           // ground height to the other's, sunk a little so a bump in the middle does not show a gap
-          const h0 = T.heightAt(x - tx * NET_HALF, z - tz * NET_HALF), h1 = T.heightAt(x + tx * NET_HALF, z + tz * NET_HALF);
+          const h0 = this.surfaceAt(x - tx * NET_HALF, z - tz * NET_HALF), h1 = this.surfaceAt(x + tx * NET_HALF, z + tz * NET_HALF);
           const k = (h1 - h0) / (2 * NET_HALF);
           S.m4.makeBasis(S.ax.set(tz, 0, -tx), _UP, _netZ.set(tx, k, tz));
           S.m4.setPosition(x, (h0 + h1) / 2 - 0.12, z);

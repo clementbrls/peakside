@@ -365,7 +365,7 @@ export class SkierSystem {
     const n = gr.nodes[node];
     const ang = rng() * TAU, rr = 1 + rng() * 3;
     a.x = n.x + Math.cos(ang) * rr; a.z = n.z + Math.sin(ang) * rr;
-    a.y = g.terrain.heightAt(a.x, a.z);
+    a.y = g.pistes.surfaceAt(a.x, a.z);
     a.yaw = rng() * TAU;
     a.state = ST_TICKET;
     a.timer = 0.5 + rng() * 1.5;
@@ -442,7 +442,7 @@ export class SkierSystem {
       a.eKind = E_NONE; a.plan = -1; a.qDown = false; this._dropDest(a);
       if (a.state === ST_QUEUE || a.state === ST_RIDE) {
         a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; a.sit = false;
-        a.y = this.game.terrain.heightAt(a.x, a.z);
+        a.y = this.game.pistes.surfaceAt(a.x, a.z);
         this._feel(a, 'comfort', -3, 0, true);
         this._think(a, 'liftRemoved', false);
       }
@@ -605,12 +605,12 @@ export class SkierSystem {
     a.anim += dt * 9;
     if (d <= step + 0.05) {
       a.x = a.wx; a.z = a.wz;
-      a.y = this.game.terrain.heightAt(a.x, a.z);
+      a.y = this.game.pistes.surfaceAt(a.x, a.z);
       this._resolveArrival(a);
       return;
     }
     a.x += dx / d * step; a.z += dz / d * step;
-    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
+    a.y = this.game.pistes.surfaceAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
     a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
     a.roll = Math.sin(a.anim) * 0.07; a.pitch = 0.04;
   }
@@ -638,7 +638,7 @@ export class SkierSystem {
       return;
     }
     a.x += dx / d * step; a.z += dz / d * step;
-    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
+    a.y = this.game.pistes.surfaceAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.05;
     a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 5));
     a.roll = Math.sin(a.anim) * 0.09; a.pitch = 0.1;
   }
@@ -697,7 +697,7 @@ export class SkierSystem {
       a.roll = 0;
     }
     a.pitch = 0;
-    a.y = g.terrain.heightAt(a.x, a.z);
+    a.y = g.pistes.surfaceAt(a.x, a.z);
   }
 
   /** in the line at the top for riding down: no patience / switching (going home); leaves if the lift closes (wind, player) */
@@ -731,7 +731,7 @@ export class SkierSystem {
       a.roll = 0;
     }
     a.pitch = 0;
-    a.y = g.terrain.heightAt(a.x, a.z);
+    a.y = g.pistes.surfaceAt(a.x, a.z);
     void rt;
   }
 
@@ -894,7 +894,7 @@ export class SkierSystem {
     const ml = Math.hypot(mx, mz);
     if (ml > 0.02) a.yaw = lerpAngle(a.yaw, Math.atan2(mx, mz), Math.min(1, dt * 9));
     a.x = nx; a.z = nz;
-    a.y = g.terrain.heightAt(nx, nz) + 0.1;
+    a.y = g.pistes.surfaceAt(nx, nz) + 0.1;
     a.pitch = 0.3;
     a.roll = clamp(-Math.cos(a.phase) * a.amp * TAU / a.wl * 0.9, -0.5, 0.5);
   }
@@ -1828,7 +1828,7 @@ export class SkierSystem {
     if (!g.terrain.isInside(x, z, 20)) { x = a.x - Math.cos(a.yaw) * d * side; z = a.z + Math.sin(a.yaw) * d * side; }
     if (!g.terrain.isInside(x, z, 20)) return 0;
     a.injS = a.s;   // where on the piste he left it (the patrol comes along this piste)
-    a.x = x; a.z = z; a.y = g.terrain.heightAt(x, z);
+    a.x = x; a.z = z; a.y = g.pistes.surfaceAt(x, z);
     a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.v = 0;
     a.state = ST_STUCK; a.stuckMode = 4; a.lostT = 0; a.rescuer = -1; a.injPiste = a.ePiste;
     this._feel(a, 'rescue', PATROL.MOOD_LOST, a.injPiste, true);
@@ -1967,7 +1967,7 @@ export class SkierSystem {
     a.state = ST_INJURED;
     a.injPiste = a.ePiste; a.injS = a.s; a.injT = 0; a.rescuer = -1; a.reach = 0; a.scanT = 0;
     a.v = 0; a.vis = true; a.sit = false;
-    a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25;
+    a.pitch = 1.35; a.roll = 0.35; a.y = g.pistes.surfaceAt(a.x, a.z) + 0.25;
     this._feel(a, 'rescue', PATROL.MOOD_INJURED, a.injPiste, true);
     this.injured.push(a);
     const st = dayPatrolStats(g.state);
@@ -2069,7 +2069,7 @@ export class SkierSystem {
     const limping = a.state === ST_LIMPING, lost = a.state === ST_STUCK;
     if (a.state === ST_INJURED) this._unlistInjured(a);
     a.state = ST_HELI; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
-    if (!limping && !lost) { a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25; }   // lying
+    if (!limping && !lost) { a.pitch = 1.35; a.roll = 0.35; a.y = g.pistes.surfaceAt(a.x, a.z) + 0.25; }   // lying
     a.heliUp = false;   // true once the winch has started (no hurt icon any more)
     if (!limping) this._feel(a, 'rescue', PATROL.MOOD_LIMPED, a.injPiste, true);   // limping skiers already lost it
     const st = dayPatrolStats(g.state);
@@ -2095,7 +2095,7 @@ export class SkierSystem {
     a.anim += dt * 4;
     if (d <= Math.max(step, 4)) { this._despawn(a, true); return; }
     a.x += dx / d * step; a.z += dz / d * step;
-    a.y = this.game.terrain.heightAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.08;
+    a.y = this.game.pistes.surfaceAt(a.x, a.z) + Math.abs(Math.sin(a.anim)) * 0.08;
     a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 4));
     a.roll = Math.sin(a.anim) * 0.16; a.pitch = 0.15;
     a.scanT -= dt;
@@ -2143,7 +2143,7 @@ export class SkierSystem {
       if (n < 0) n = gr.nearestNode(a.x, a.z, 200);
       if (n >= 0) {
         const nd = gr.nodes[n];
-        a.node = n; a.x = nd.x; a.z = nd.z; a.y = g.terrain.heightAt(nd.x, nd.z);
+        a.node = n; a.x = nd.x; a.z = nd.z; a.y = g.pistes.surfaceAt(nd.x, nd.z);
         a.state = ST_CHOOSE; a.timer = 0.5; a.goal = G_NONE; a.vis = true; a.pitch = 0; a.roll = 0;
         a.fatigue = Math.max(a.fatigue, 0.6);
         this._feel(a, 'rescue', PATROL.MOOD_HEALED, 0, true);
