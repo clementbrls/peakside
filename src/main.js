@@ -18,7 +18,7 @@ import { isProcedural, isResortMap, normalizeSite, preloadMapTerrain, randomSeed
 import { loadDomain, applyDomain } from './world/domain.js';
 import { createState } from './core/state.js';
 import { hostGame, joinGame } from './net/index.js';
-import { initPwa, requestPersistence } from './pwa/pwa.js';
+import { initPwa, requestPersistence, setIdleCheck, updateIfIdle } from './pwa/pwa.js';
 import { confirmModal } from './ui/kit.js';
 import { showCrash, hideCrash, wasDismissed, noteError, isReportable, hasWebGL } from './ui/crash.js';
 import { maybeStorageHint } from './ui/storageHint.js';
@@ -27,6 +27,7 @@ import { applyPixelRatio } from './core/quality.js';
 import './ui/power.css';
 
 applyUiScale(getSettings().uiScale);   // GUI scale (settings)
+setIdleCheck(() => !game && !!menu?.idle()); // a new version may reload the page (title screen only)
 initPwa();                             // offline play / install (service worker in production builds)
 initPower();                           // frame-rate cap, battery saver (src/core/power.js)
 const app = document.getElementById('app');
@@ -94,6 +95,7 @@ function openMenu() {
     // multiplayer: join a friend's room, then start from the host's state (src/net)
     onJoin: (code) => joinGame(code).then(({ state, net }) => start(state, { net })),
   });
+  updateIfIdle(); // a version downloaded during the game that just ended
 }
 
 /** short label of a save: "<map> · Saison 2 · Semaine 5" */

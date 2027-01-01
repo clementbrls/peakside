@@ -2,7 +2,7 @@
 // used by the in-game pause menu. Owned by the UI agent.
 import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { openModal, confirmModal, closeAllModals } from './kit.js';
+import { openModal, confirmModal, closeAllModals, modalCount, whenNoModal } from './kit.js';
 import { openSettings } from './settingsPanel.js';
 import { resortPicker } from './resortPicker.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
@@ -12,7 +12,7 @@ import { listSlots, loadGame, deleteSlot, latestSlot, importFromFile, isAutoSlot
 import { loadProgress, isMapUnlocked as objectivesUnlocked } from '../sim/objectives.js';
 import { mapDisplayScale } from '../world/altitude.js';
 import { loadProfile, saveProfile, PLAYER_COLORS, cleanCode } from '../net/index.js';
-import { pwaState, onPwaChange, applyUpdate, promptInstall, iosInstallHint } from '../pwa/pwa.js';
+import { pwaState, onPwaChange, applyUpdate, promptInstall, iosInstallHint, updateIfIdle } from '../pwa/pwa.js';
 import { APP_VERSION } from '../config/version.js';
 
 export { QUALITY_KEY };
@@ -133,7 +133,7 @@ export function pickSaveFile() {
  *   confirmStart?:(opts:object, go:()=>void, parent:HTMLElement)=>void,
  *   onJoin?:(code:string)=>Promise<void>, quality:string, onQuality:(q:string)=>void}} h
  *   mp 'host': open the game to friends once it runs (src/net); onJoin: join a friend's room (rejects with an Error)
- * @returns {{close:()=>void}}
+ * @returns {{close:()=>void, idle:()=>boolean}}
  */
 export function showMainMenu(root, h) {
   let view = 'home'; // home | new | load | mp
@@ -219,8 +219,9 @@ export function showMainMenu(root, h) {
     ]));
   }
 
-  // floating banner at the top of the title screen: a downloaded update (applied from the menu, never under a running
-  // game), else the install offer (Chromium prompt, or the iPhone / iPad "Add to Home Screen" how-to), dismissible
+  // floating banner at the top of the title screen: a downloaded update (the title screen switches to it by itself, the
+  // button only serves if that did not happen; never under a running game), else the install offer (Chromium prompt, or
+  // the iPhone / iPad "Add to Home Screen" how-to), dismissible
   let banner = null;
   function renderBanner() {
     banner?.remove();
@@ -229,6 +230,7 @@ export function showMainMenu(root, h) {
     const pwa = pwaState();
     const dismissed = installDismissed();
     if (pwa.updateReady) {
+      whenNoModal(updateIfIdle);
       banner = el('div', { class: 'menu-banner update', role: 'status' }, [
         el('span', { class: 'menu-banner-ico', html: icon('refresh', 18) }),
         el('span', { class: 'menu-banner-t', text: t('ui.pwa.updateText') }),
@@ -433,7 +435,10 @@ export function showMainMenu(root, h) {
   const offLang = onLangChange(render);
   // online / offline, update downloaded, install prompt: refresh the screens that show them (not the forms)
   const offPwa = onPwaChange(() => { if (view === 'home' || (view === 'mp' && !joining)) render(); });
-  function close() { offLang(); offPwa(); closeAllModals(); wrap.remove(); }
+  let closed = false;
+  function close() { closed = true; offLang(); offPwa(); closeAllModals(); wrap.remove(); }
   render();
-  return { close };
+  /** nothing to lose by reloading the page: title screen, no form, no dialog */
+  const idle = () => !closed && view === 'home' && modalCount() === 0;
+  return { close, idle };
 }

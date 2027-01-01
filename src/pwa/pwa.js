@@ -3,13 +3,15 @@
 const listeners = new Set();
 const st = {
   offlineReady: false,  // an active worker holds every file: the game starts without a network
-  updateReady: false,   // a newer version is downloaded and waits (applyUpdate() switches to it)
+  updateReady: false,   // a newer version is downloaded: reloading the page shows it
   canInstall: false,    // the browser offers its install prompt (Chromium; iOS: see iosInstallHint)
   online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
 };
-let reg = null;
 let installEvt = null;
+const RELOAD_KEY = 'peakside.updateReload';
 let reloading = false;
+let idle = () => false;   // may the page reload now? (see setIdleCheck)
+let fromWorker = false;   // this page came from the worker (not from the network: first visit, forced reload)
 
 const emit = () => { for (const f of listeners) f(st); };
 /** subscribe to state changes; returns the unsubscribe function */
@@ -65,23 +67,71 @@ export async function promptInstall() {
   return choice?.outcome === 'accepted';
 }
 
-/** switch to the waiting version now (reloads the page) */
+/** main.js tells when the page may reload: on the title screen, never during a game, a form or a dialog */
+export function setIdleCheck(fn) { idle = fn; }
+
+/** switch to the new version now */
 export function applyUpdate() {
-  const w = reg?.waiting;
-  if (!w) return;
-  w.postMessage('skipWaiting');
+  if (reloading) return;
+  reloading = true;
+  location.reload();
 }
 
-function watchWaiting(r) {
-  const mark = () => { if (r.waiting && navigator.serviceWorker.controller) { st.updateReady = true; emit(); } };
+/**
+ * The player is on the title screen: switch to the new version if it is there, else look for one.
+ * Called when the title screen opens and when a dialog over it closes.
+ */
+export function updateIfIdle() {
+  if (!idle()) return;
+  if (!st.updateReady) { check(); return; }
+  // never twice in a row: if a reload did not bring the new version, the menu's "Update" button stays
+  try {
+    if (Date.now() - (+sessionStorage.getItem(RELOAD_KEY) || 0) < 20e3) return;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch (e) { return; }
+  applyUpdate();
+}
+
+let checking = false;
+let lastCheck = -Infinity;
+/**
+ * Asks the worker to fetch the new version if there is one (src/pwa/sw.js refresh). This page is outdated when the
+ * files it was built from are not the ones served any more. Not during a game: nothing would be done with the answer.
+ */
+function check() {
+  const w = navigator.serviceWorker?.controller;
+  if (!import.meta.env.PROD || !fromWorker || !w || checking || !idle() || performance.now() - lastCheck < 2e3) return;
+  checking = true;
+  lastCheck = performance.now();
+  const ch = new MessageChannel();
+  ch.port1.onmessage = (e) => {
+    checking = false;
+    const served = new Set(e.data);
+    if (!served.size) return;
+    const base = new URL('./', location.href).href;
+    const mine = [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      .map((n) => n.src || n.href).filter((u) => u.startsWith(`${base}assets/`)).map((u) => u.slice(base.length));
+    if (mine.every((p) => served.has(p))) return;
+    st.updateReady = true;
+    emit();
+    updateIfIdle();
+  };
+  w.postMessage('check', [ch.port2]);
+  setTimeout(() => { checking = false; }, 60e3); // the browser may stop the worker without an answer
+}
+
+/** first install: "playable offline" once the worker holds every file */
+function watchInstall(r) {
   const track = (w) => w?.addEventListener('statechange', () => {
-    if (w.state === 'installed') mark();
     if (w.state === 'activated' && !st.offlineReady) { st.offlineReady = true; emit(); }
+    takeOver(r);
   });
-  mark();
   track(r.installing); // the first install may already be running when register() resolves
   r.addEventListener('updatefound', () => track(r.installing));
+  takeOver(r);
 }
+/** the worker's own code changed (rare): it replaces the old one under the running pages, which need no reload */
+function takeOver(r) { if (r.waiting && fromWorker) r.waiting.postMessage('skipWaiting'); }
 
 export function initPwa() {
   if (typeof window === 'undefined') return;
@@ -90,18 +140,13 @@ export function initPwa() {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; st.canInstall = true; emit(); });
   window.addEventListener('appinstalled', () => { installEvt = null; st.canInstall = false; emit(); });
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // a waiting version took over (applyUpdate): reload once onto it. The first install also claims the page,
-    // with no reload needed then (nothing changed under it).
-    if (st.updateReady && !reloading) { reloading = true; location.reload(); }
-  });
+  fromWorker = !!navigator.serviceWorker.controller; // first check: when the title screen opens (main.js)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); }); // back to the tab or the app
+  setInterval(check, 3600e3);
   navigator.serviceWorker.register('./sw.js').then((r) => {
-    reg = r;
-    watchWaiting(r);
+    watchInstall(r);
     if (r.active) { st.offlineReady = true; emit(); }
     // installed app: ask the browser to keep our storage (saves + cached game) instead of evicting it
     if (isStandalone()) requestPersistence();
-    // long sessions: look for a new version every hour
-    setInterval(() => r.update().catch(() => {}), 3600e3);
   }).catch((e) => console.warn('service worker', e));
 }

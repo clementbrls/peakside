@@ -654,7 +654,7 @@ html, body { margin: 0; height: 100%; font-size: 15px; line-height: 1.35; overfl
   display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100% - 24px)); padding: 7px 8px 7px 14px;
   border-radius: 999px; background: rgba(255, 255, 255, .92); box-shadow: 0 4px 16px rgba(60, 80, 140, .18);
   font-size: 14px; font-weight: 700; color: var(--text); animation: bannerIn .35s ease-out; }
-.menu-banner.update { background: var(--good); color: #fff; }
+.menu-banner.update { background: var(--good); color: #fff; animation-delay: 1.5s; animation-fill-mode: backwards; } /* the page usually reloads before */
 .menu-banner-ico { display: inline-flex; color: var(--accent); flex: none; }
 .menu-banner.update .menu-banner-ico { color: #fff; }
 .menu-banner-t { flex: 1; min-width: 0; line-height: 1.25; }
