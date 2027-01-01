@@ -25,7 +25,10 @@ import { findLink, findBuildingLink, LINK_RULE } from '../sim/graph.js';
 import { dispM } from '../world/altitude.js';
 import { uiPx } from '../ui/uiScale.js';
 
-const COL_LIFT = '#4a86e8';
+// a lit lift: lamp gold, a hue no piste uses (green, blue, red, black, or the red of an invalid stretch), with a dark
+// rim along the cable, so that it stays readable on top of a piste drawn right under it
+const COL_LIFT = '#ffd02e';
+const COL_LIFT_RIM = '#2a2f4a';
 const COL_HOME = '#4fae7b';
 export const LEVEL_COLORS = { ok: '#3f9a68', warn: '#e08a1e', bad: '#d94c4a' };
 const PATH_SPACING = 3.2;     // m between footprint dots
@@ -362,23 +365,27 @@ function pushRibbon(out, pts, hw, color, heightAt) {
   }
 }
 
-/** horizontal soft ribbon through 3D points [x,y,z,...] (a lift cable), half-width hw */
-function pushRibbon3(out, pts, hw, color) {
-  const m = pts.length / 3;
+// cross-section of the lit cable: [offset / half-width, 0 = rim colour | 1 = core colour, alpha]
+const CABLE_PROFILE = [[-1, 0, 0], [-0.72, 0, 0.85], [-0.5, 0, 0.95], [-0.42, 1, 1], [0.42, 1, 1], [0.5, 0, 0.95], [0.72, 0, 0.85], [1, 0, 0]];
+
+/** horizontal ribbon through 3D points [x,y,z,...] (a lift cable), half-width hw: bright core between two dark rims */
+function pushCable(out, pts, hw, core, rim) {
+  const m = pts.length / 3, w = CABLE_PROFILE.length;
   if (m < 2) return;
   const base = out.pos.length / 3;
   for (let i = 0; i < m; i++) {
     const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
     let tx = pts[i1 * 3] - pts[i0 * 3], tz = pts[i1 * 3 + 2] - pts[i0 * 3 + 2];
     const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-    for (let j = 0; j < 5; j++) {
-      out.pos.push(pts[i * 3] + tz * hw * GLOW_OFF[j], pts[i * 3 + 1], pts[i * 3 + 2] - tx * hw * GLOW_OFF[j]);
-      out.col.push(color.r, color.g, color.b, GLOW_ALPHA[j]);
+    for (const [off, isCore, alpha] of CABLE_PROFILE) {
+      const c = isCore ? core : rim;
+      out.pos.push(pts[i * 3] + tz * hw * off, pts[i * 3 + 1], pts[i * 3 + 2] - tx * hw * off);
+      out.col.push(c.r, c.g, c.b, alpha);
     }
   }
   for (let i = 0; i < m - 1; i++) {
-    for (let j = 0; j < 4; j++) {
-      const a = base + i * 5 + j, b = a + 5;
+    for (let j = 0; j < w - 1; j++) {
+      const a = base + i * w + j, b = a + w;
       out.idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
   }
@@ -697,7 +704,7 @@ export class NetworkMarkers {
         const cab = [];
         if (rt.cy && rt.n > 0) for (let i = 0; i <= rt.n; i++) cab.push(rt.ax + rt.dx * i * rt.step, rt.cy[i] + 0.3, rt.az + rt.dz * i * rt.step);
         else cab.push(rt.ax, h(rt.ax, rt.az) + 4, rt.az, rt.bx, h(rt.bx, rt.bz) + 4, rt.bz);
-        pushRibbon3(out, cab, 5, col);
+        pushCable(out, cab, 3.4, col, new THREE.Color(COL_LIFT_RIM));
         const top = tg.kind === 'liftTop';
         pushDisc(out, top ? rt.bx : rt.ax, top ? rt.bz : rt.az, 15, col, h);
       } else if (PISTE_KINDS.has(tg.kind)) {
