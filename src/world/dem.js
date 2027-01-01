@@ -74,6 +74,9 @@ export function preloadDem(id) {
   return pending.get(id);
 }
 
+/** read + decode without keeping it in memory (menu pictures); uses the cached asset when there is one */
+export async function readDem(id) { return cache.get(id) || decodeDem(await reader(id)); }
+
 export function hasDem(id) { return cache.has(id); }
 
 /** the decoded asset (must be preloaded) */

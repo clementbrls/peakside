@@ -4,6 +4,7 @@ import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
 import { openModal, confirmModal, closeAllModals } from './kit.js';
 import { openSettings } from './settingsPanel.js';
+import { resortPicker } from './resortPicker.js';
 import { MAPS, SANDBOX, getMap } from '../config/maps.js';
 import { isProcedural, isResortMap, normalizeSeed, randomSeed, SEED_MAX, RESORT_IDS } from '../world/procgen.js';
 import { t, getLang, setLang, onLangChange, hasKey } from '../core/i18n.js';
@@ -31,6 +32,11 @@ export function isMapUnlocked(map, sandbox = false) {
   if (sandbox && SANDBOX.allUnlocked) return true;
   return objectivesUnlocked(map, readProgress());
 }
+
+/** side of a (square) map in displayed (real) km, to 100 m */
+const sideKm = (map) => fmtNumber(Math.round((map.size * mapDisplayScale(map)) / 100) / 10, 1);
+/** one "label … value" line of a map card */
+const metaRow = (label, value, title) => el('div', { class: 'map-row', title }, [el('span', { text: label }), el('b', null, value)]);
 
 /** default quality: stored value, else 'low' on touch/mobile, 'high' otherwise */
 export function defaultQuality() {
@@ -280,13 +286,17 @@ export function showMainMenu(root, h) {
           onclick: (e) => { e.stopPropagation(); if (open) expanded.delete(map.id); else expanded.add(map.id); render(); },
         }) : null,
         el('div', { class: 'map-meta' }, [
-          el('span', { text: `${fmtNumber(Math.round((map.size * mapDisplayScale(map)) / 100) * 100)} m · ${t('ui.menu.market')} ${map.market}` }), // displayed (real) metres, to 100 m
-          el('span', { class: 'map-diff', title: t('panel.menu.difficulty') }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' }))),
+          metaRow(t('ui.menu.land'), t('ui.menu.landVal', { km: sideKm(map) })),
+          metaRow(t('ui.menu.market'), t('ui.menu.marketVal', { n: fmtNumber(map.market) }), t('ui.menu.marketTip')),
+          metaRow(t('panel.menu.difficulty'), el('span', { class: 'map-diff', role: 'img', 'aria-label': `${map.difficulty} / 3` }, [1, 2, 3].map((i) => el('i', { class: i <= map.difficulty ? 'on' : '' })))),
         ]),
         el('div', { class: 'map-best', html: best > 0 ? Array.from({ length: 5 }, (_, i) => starIcon(i < best, 14)).join('') : `<span class="dim">${t('panel.menu.noStars')}</span>` }),
       ]));
     }
     card.append(grid);
+    // the start button names the chosen resort: its tile may be scrolled out of view
+    const startLabel = () => (isResortMap(getMap(selected)) ? `${t('panel.menu.start')} · ${t(`map.stations.site.${site}`)}` : t('panel.menu.start'));
+    const startBtn = el('button', { class: 'btn btn-primary', text: startLabel(), onclick: () => start(selected) });
     if (isProcedural(getMap(selected))) {
       // procedural map: seed field + "New seed" (same seed = same valley)
       const inp = el('input', { type: 'number', class: 'seed-input', min: '1', max: String(SEED_MAX), step: '1', value: String(seed), 'aria-label': t('ui.menu.seed') });
@@ -300,16 +310,8 @@ export function showMainMenu(root, h) {
       ]));
     }
     if (isResortMap(getMap(selected))) {
-      // famous resorts: one select (place names only), real relief, bare ski area
-      const sel = el('select', { class: 'seed-input site-select', 'aria-label': t('ui.menu.site') },
-        RESORT_IDS.map((id) => el('option', { value: id, text: t(`map.stations.site.${id}`), ...(id === site ? { selected: 'selected' } : {}) })));
-      sel.value = site;
-      sel.onchange = () => { site = sel.value; };
-      card.append(el('div', { class: 'menu-opts menu-seed' }, [
-        el('label', { text: t('ui.menu.site') }),
-        sel,
-        el('span', { class: 'dim', text: t('ui.menu.siteHint') }),
-      ]));
+      // famous resorts: one tile per resort with its relief (resortPicker.js); picking one only renames the start button
+      card.append(resortPicker({ value: site, onChange: (id) => { site = id; startBtn.textContent = startLabel(); } }));
     }
     const sb = el('input', { type: 'checkbox', id: 'sandbox-cb' });
     sb.checked = sandbox;
@@ -317,13 +319,15 @@ export function showMainMenu(root, h) {
     card.append(
       el('div', { class: 'menu-opts' }, [el('label', { title: t('ui.menu.sandboxHint') }, [sb, `${t('ui.menu.sandbox')} — ${t('ui.menu.sandboxHint')}`])]),
       // sticky at the bottom of the screen: the button stays in view over a long map list (1440 x 900, phones)
-      el('div', { class: 'menu-actions menu-sticky' }, el('button', { class: 'btn btn-primary', text: t('panel.menu.start'), onclick: () => start(selected) })),
+      el('div', { class: 'menu-actions menu-sticky' }, startBtn),
     );
   }
 
   // a map was picked: make sure its options and the start button are on screen (phones: one card per row)
   function revealStart() {
     requestAnimationFrame(() => {
+      const picker = card.querySelector('.resort-picker'); // taller than the screen: show its top
+      if (picker) { picker.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); return; }
       const target = card.querySelector('.menu-seed') || card.querySelector('.map-card.selected');
       target?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     });
