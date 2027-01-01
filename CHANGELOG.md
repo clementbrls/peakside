@@ -4,7 +4,7 @@
 
 - **New versions show up much faster**, and by themselves: about half a second after opening the game instead of several seconds and a click on "Update". Never during a game: the switch waits for the title screen.
 - **Lakes freeze and thaw.** Ice follows the temperature at each lake's altitude and the lake's size: high lakes are frozen and snow-covered from December, the big reservoirs close later, from the shore inwards, and open again in spring. Games already started on a resort with lakes get it too.
-- **Pistes are flatter from side to side.** The ground is gently levelled across green and blue pistes (less on reds, not on blacks), with a snow bank on each side. Already-drawn pistes too; their colour, length and slope do not change. The banks are lit like the mountain around them, without dark edges.
+- **Pistes are flatter from side to side.** The ground is levelled across green and blue pistes (less on reds, not on blacks), with a snow bank on each side. Already-drawn pistes too; their colour, length and slope do not change. The banks are lit like the mountain around them, without dark edges.
 - **Goals you can act on.** The objective card shows the next thing you can build or improve; goals that only need time (a profitable season, a first investor...) move to the background and are still ticked and rewarded.
 - **The next star in words.** The objective card says what is still missing for the next star (one line on phones, tap to open it).
 - **"Show me" for the first chairlift** suggests converting a drag lift when that is cheaper than a new chairlift.

@@ -66,7 +66,7 @@ export const PISTE = {
   MAX_SLOPE: 1.0,          // > 100% is not buildable (shown red in preview)
   MIN_DESCENT: -0.03,      // a segment may climb at most 3% (skiers glide); steeper uphill = invalid
   WIDTH_MIN: 8, WIDTH_MAX: 36, WIDTH_DEFAULT: 16,
-  LEVEL: [0.4, 0.33, 0.18, 0],      // ground levelled across the piste, per colour (share of the side slope removed; drawing only, src/entities/pisteGround.js)
+  LEVEL: [0.6, 0.5, 0.27, 0],       // ground levelled across the piste, per colour (share of the side slope removed; drawing only, src/entities/pisteGround.js)
   WIDTH_PRESETS: [10, 16, 24, 34],   // piste tool: narrow / normal / wide / boulevard (default = normal)
   MIN_LENGTH: 40,
   SNAP_RADIUS: 24,         // cursor magnet (lift ends / piste ends & lines / home). Keep < WALK_LINK_RADIUS: a snapped
