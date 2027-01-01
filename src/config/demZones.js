@@ -73,4 +73,5 @@ export const DEM_RESORTS = [
   {"id":"zermatt","name":"Zermatt","region":"Valais","lat":45.99,"lon":7.76,"min":1596,"max":3570,"village":{"x":3955,"z":1388}},
   {"id":"ax3domaines","name":"Ax 3 Domaines","region":"Ariège (Pyrénées)","lat":42.69,"lon":1.8,"min":665,"max":2416,"village":{"x":5947,"z":3411}},
   {"id":"grandvalira","name":"Grandvalira","region":"Andorre (Pyrénées)","lat":42.556,"lon":1.695,"min":1643,"max":2868,"village":{"x":2542,"z":2523}},
+  {"id":"saintlary","name":"Saint-Lary-Soulan","region":"Hautes-Pyrénées","lat":42.828,"lon":0.273,"min":782,"max":2698,"village":{"x":6362,"z":6577}},
 ];

@@ -62,5 +62,6 @@ export default {
   'map.stations.site.zermatt': 'Zermatt',
   'map.stations.site.ax3domaines': 'Ax 3 Domaines',
   'map.stations.site.grandvalira': 'Grandvalira',
+  'map.stations.site.saintlary': 'Saint-Lary-Soulan',
   'map.area.sector': 'Secteur {name}',
 };
