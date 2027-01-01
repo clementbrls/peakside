@@ -166,6 +166,7 @@ export class Terrain {
 
   dispose() {
     this._offSnow?.(); this._offIce?.();
+    this._baseN?.value.dispose();
     this.group.removeFromParent();
     for (const m of [this.mesh, this.skirt, this.boulders, ...this.lakeMeshes]) {
       if (m) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
@@ -494,6 +495,7 @@ export class Terrain {
     this._writePositions(r.ix0, r.ix1, r.iz0, r.iz1);
     this._recolor(Math.max(0, r.ix0 - 1), Math.min(this.n, r.ix1 + 1), Math.max(0, r.iz0 - 1), Math.min(this.n, r.iz1 + 1));
     if (r.ix0 <= 0 || r.iz0 <= 0 || r.ix1 >= this.n || r.iz1 >= this.n) this._updateSkirtTop();
+    if (this.mesh) this._lightShaped([[r.ix0, r.ix1, r.iz0, r.iz1]]);
     this._recomputeMax();
     if (this.boulders?.count) this._placeBoulders();
     this.version++;
@@ -514,7 +516,32 @@ export class Terrain {
     const q = this._quadRect(0, n, Math.max(0, z0 - 1), Math.min(n, z1 + 1)), A = this.mesh.geometry.attributes; // one upload for all of them
     for (const k of ['position', 'color', 'ovl']) this._markRows(A[k], q[2], q[3]);
     if (edge) this._updateSkirtTop();
+    this._lightShaped(rects);
     this.version++;
+  }
+
+  /**
+   * Light of the shaped ground: near the pistes it is lit mostly like the natural ground, so the banks stay discreet.
+   * Texture, one texel per vertex: normal of this.base (x, z) and how much to use it. Rewritten in the given rectangles.
+   */
+  _lightShaped(rects) {
+    const V = this.V, n = this.n, H = this.heights, B = this.base, c2 = 2 * this.cell;
+    if (!B) return;
+    let tex = this._baseN.value;
+    if (tex.image.width !== V) {
+      tex.dispose();
+      tex = new THREE.DataTexture(new Uint8Array(V * V * 4), V, V);
+      tex.magFilter = tex.minFilter = THREE.LinearFilter;
+      this._baseN.value = tex;
+    }
+    const a = tex.image.data;
+    for (const [x0, x1, z0, z1] of rects) for (let iz = Math.max(1, z0 - 1); iz <= Math.min(n - 1, z1 + 1); iz++) for (let ix = Math.max(1, x0 - 1); ix <= Math.min(n - 1, x1 + 1); ix++) {
+      const i = iz * V + ix, o = i * 4;
+      const on = H[i] !== B[i] || H[i - 1] !== B[i - 1] || H[i + 1] !== B[i + 1] || H[i - V] !== B[i - V] || H[i + V] !== B[i + V];
+      const gx = (B[i + 1] - B[i - 1]) / c2, gz = (B[i + V] - B[i - V]) / c2, l = Math.sqrt(1 + gx * gx + gz * gz);
+      a[o] = 127.5 - (gx / l) * 127.5; a[o + 1] = 127.5 - (gz / l) * 127.5; a[o + 2] = on ? 255 : 0; a[o + 3] = 255;
+    }
+    tex.needsUpdate = true;
   }
 
   /** modifies the heights only; returns affected vertex bounds */
@@ -574,6 +601,7 @@ export class Terrain {
         for (let z = Math.max(0, iz - rs); z <= Math.min(n, iz + rs); z++) for (let x = Math.max(0, ix - rs); x <= Math.min(n, ix + rs); x++) near[z * V + x] = 1;
       }
     }
+    this._baseN = { value: noShade() };
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     addContours(mat); // 'alt' overlay: contour lines in the shader (src/world/contours.js)
     this._overlayShader(mat); // 'slope' / 'snow' / 'alt' / 'patrol' ground tints in the shader (no CPU recolour on a switch)
@@ -615,7 +643,7 @@ export class Terrain {
 
   _writePositions(ix0, ix1, iz0, iz1) {
     const pos = this.mesh.geometry.attributes.position;
-    const a = pos.array, V = this.V, n = this.m, H = this.heights, rs = this.rs, cell = this.cell * rs;
+    const a = pos.array, V = this.V, n = this.m, H = this.heights, B = this.base || H, rs = this.rs, cell = this.cell * rs;
     const [qx0, qx1, qz0, qz1] = this._quadRect(ix0, ix1, iz0, iz1);
     const away = this.fAway, fhash = this.fHash;
     for (let iz = qz0; iz <= qz1; iz++) {
@@ -629,12 +657,15 @@ export class Terrain {
           const gx = ix * rs, gz = iz * rs;
           h00 = this._drawnH(gx, gz); h10 = this._drawnH(gx + rs, gz); h01 = this._drawnH(gx, gz + rs); h11 = this._drawnH(gx + rs, gz + rs);
         }
+        // baked shade: from the ground without the shaping under the pistes, or its banks would look like dirty edges
+        const k00 = iz * rs * V + ix * rs, k10 = k00 + rs, k01 = k00 + rs * V, k11 = k01 + rs;
+        const b00 = h00 + B[k00] - H[k00], b10 = h10 + B[k10] - H[k10], b01 = h01 + B[k01] - H[k01], b11 = h11 + B[k11] - H[k11];
         if (((ix + iz) & 1) === 0) { // triangles (00 01 10) and (10 01 11)
-          away[f] = faceAway(h00, h01, h10, 0, 1, 1, 0, cell) * 255 + 0.5;
-          away[f + 1] = faceAway(h10, h01, h11, -1, 1, 0, 1, cell) * 255 + 0.5;
+          away[f] = faceAway(b00, b01, b10, 0, 1, 1, 0, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(b10, b01, b11, -1, 1, 0, 1, cell) * 255 + 0.5;
         } else {                      // (00 01 11) and (00 11 10)
-          away[f] = faceAway(h00, h01, h11, 0, 1, 1, 1, cell) * 255 + 0.5;
-          away[f + 1] = faceAway(h00, h11, h10, 1, 1, 1, 0, cell) * 255 + 0.5;
+          away[f] = faceAway(b00, b01, b11, 0, 1, 1, 1, cell) * 255 + 0.5;
+          away[f + 1] = faceAway(b00, b11, b10, 1, 1, 1, 0, cell) * 255 + 0.5;
         }
         fhash[f] = hash2(ix * 2, iz * 2 + 17) * 255 + 0.5; fhash[f + 1] = hash2(ix * 2 + 1, iz * 2 + 17) * 255 + 0.5;
         const x0 = ix * cell, x1 = x0 + cell, z0 = iz * cell, z1 = z0 + cell;
@@ -751,7 +782,7 @@ export class Terrain {
   _altCache() {
     const ver = aspectVersion();
     if (this._alt && this._altV === ver) return this._alt;
-    const V = this.V, n = this.n, H = this.heights, cell = this.cell, rs = this.rs;
+    const V = this.V, n = this.n, H = this.base || this.heights, cell = this.cell, rs = this.rs;
     const alt = this._alt || (this._alt = new Float32Array(V * V));
     for (let iz = 0; iz <= n; iz += rs) {
       for (let ix = 0; ix <= n; ix += rs) {
@@ -771,7 +802,7 @@ export class Terrain {
   _recolorVertices(ix0, ix1, iz0, iz1, snowOnly = false) {
     const dirty = this._dirty, full = SNOW_FULL_CM + 36, nzC = this._nzC, toneC = this._toneC;
     const N = this._snowNoise || (this._snowNoise = createSimplex(((this.map.seed || 1) * 7 + 4242) | 0));
-    const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.heights, cell = this.cell, n = this.n, rs = this.rs;
+    const a = this.vcol, vs = this.vslope, vd = this.vdepth, V = this.V, H = this.base || this.heights, cell = this.cell, n = this.n, rs = this.rs;
     const cov = this.vcov, offC = this._offC;
     const homes = getHomes(this.map), plazaR2 = (VILLAGE_FLAT + 6) * (VILLAGE_FLAT + 6);
     const wst = this.game.state?.weather;
@@ -904,11 +935,13 @@ export class Terrain {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 ovl;\nvarying vec3 vOvl;')
         .replace('#include <color_vertex>', '#include <color_vertex>\n  vOvl = ovl;');
+      sh.uniforms.uBaseN = this._baseN;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + OVERLAY_GLSL)
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uBaseN;\n' + OVERLAY_GLSL)
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + BASE_NORMAL_FRAG(this.cell, this.V))
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + OVERLAY_FRAG);
     };
-    mat.customProgramCacheKey = () => 'peakside-terrain-overlay-v1';
+    mat.customProgramCacheKey = () => `peakside-terrain-overlay-v2:${this.cell}:${this.V}`;
   }
 
   // ------------------------------------------------------------------ skirt (diorama edge)
@@ -995,6 +1028,16 @@ const MAX_BOULDERS = 700;
 const _bm = new THREE.Matrix4(), _bp = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(), _be = new THREE.Euler();
 const _tmpD = new THREE.Color();
 const _tmpG = new THREE.Color();
+
+const noShade = () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1); t.needsUpdate = true; return t; };
+/** see Terrain._lightShaped; the rest of the real normal keeps a hint of relief */
+const BASE_NORMAL_FRAG = (cell, V) => `
+  {
+    vec3 bn = texture2D(uBaseN, (vAltW.xz / ${cell.toFixed(6)} + 0.5) / ${V.toFixed(1)}).xyz;
+    vec2 bxz = bn.xy * 2.0 - 1.0;
+    vec3 bw = vec3(bxz.x, sqrt(max(0.0, 1.0 - dot(bxz, bxz))), bxz.y);
+    normal = normalize(mix(normal, (viewMatrix * vec4(bw, 0.0)).xyz, bn.z * 0.85));
+  }`;
 
 /** how much a triangle faces away from the baked sun, 0 lit .. 1 away; b, c given by index offsets (dx, dz) from a */
 function faceAway(ha, hb, hc, dbx, dbz, dcx, dcz, cell) {

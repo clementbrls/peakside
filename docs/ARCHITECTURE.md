@@ -511,5 +511,6 @@ Natural snow depends on altitude; each piste's snow is natural snow plus a layer
 
 - `src/entities/pisteGround.js` (`game.pistes.ground`, null headless): under each piste the ground is pulled towards the height of the centre line, with a bank on each side. Share of the side slope removed per colour: `PISTE.LEVEL` (greens most, blacks none). Derived from the pistes, never saved; the result depends only on what is built, not on the order.
 - **Drawing only.** `terrain.heights` / `heightAt` = the ground as drawn; `terrain.base` / `baseHeightAt` = the ground without it. Anything the simulation computes from the ground (piste slope, colour, length, exposure, graph, land, rock) uses `baseHeightAt`.
+- Light: the baked shade and snow cover come from `terrain.base`, and the shader lights the shaped ground mostly with the normals of `base` (`Terrain._lightShaped`, a texture with one texel per vertex), so the banks do not read as dark edges.
 - Untouched: the road corridor, lakes and dams, around buildings and lift stations. Where two arms of a fork or a hairpin overlap at different heights the levelling eases off, so there is no step.
 - Recomputed by tiles in `PisteSystem.tick` (`_shapeGround`), then `terrain:changed` with `shaped: true`: listeners that only care about the real ground ignore it. Trees are put back on the ground by `Trees.settle`.
