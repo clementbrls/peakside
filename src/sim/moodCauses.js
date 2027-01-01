@@ -8,8 +8,9 @@
 
 /** the causes with a bar of their own, in display order */
 export const MOOD_MAIN = ['queue', 'crowd', 'snow', 'food', 'level'];
-/** the other causes, told in words: weather, pass price, comfort of the lifts, rental + school, decor + lodging, lost / hurt */
-export const MOOD_OTHER = ['weather', 'ticket', 'comfort', 'service', 'welcome', 'rescue'];
+/** the other causes, told in words: weather, pass price, comfort of the lifts, rental + school, decor + lodging, lost / hurt,
+ *  missed the last lift home */
+export const MOOD_OTHER = ['weather', 'ticket', 'comfort', 'service', 'welcome', 'rescue', 'return'];
 
 /** mood points per skier: under MIN a cause does not count; STRONG = it makes or spoils the day; FULL = full bar */
 export const MOOD_SCALE_PTS = { MIN: 0.25, STRONG: 4, FULL: 10 };
@@ -34,7 +35,7 @@ export function closeMoodWeek(state) {
   else delete state.stats.lastMood;
 }
 
-/** 'great' | 'good' | 'mixed' | 'bad' | 'awful' | 'none' */
+/** 'great' | 'good' | 'mixed' | 'bad' | 'awful' | 'none' (moodBreakdown adds 'local': fine overall, a few places are not) */
 function verdictOf(up, down) {
   const { MIN, STRONG } = MOOD_SCALE_PTS;
   const isUp = up >= MIN, isDown = down >= MIN;
@@ -43,6 +44,23 @@ function verdictOf(up, down) {
   if (isUp && isDown && Math.max(up, down) < 3 * Math.min(up, down)) return 'mixed';
   if (up > down) return up >= STRONG ? 'great' : 'good';
   return down >= STRONG ? 'awful' : 'bad';
+}
+
+/** do this week's skiers, so far, hold this cause against the resort? Same totals and thresholds as the panel. */
+export function causeAnnoys(state, cause) {
+  const today = state.stats.today, c = today.moodBy && today.moodBy[cause];
+  if (!c || !(today.visitors > 0)) return false;
+  const v = verdictOf(c.up / today.visitors, c.down / today.visitors);
+  return v === 'mixed' || v === 'bad' || v === 'awful';
+}
+
+/** causes whose complaints name a place (stats.today.complaints '<prefix><id>') */
+const PLACE_COMPLAINTS = { queue: 'queue:', crowd: 'crowded:' };
+/** ids of the places complained about this week for a cause, worst first */
+function complainedPlaces(today, cause) {
+  const pre = PLACE_COMPLAINTS[cause], cmp = today.complaints;
+  if (!pre || !cmp) return [];
+  return Object.keys(cmp).filter((k) => k.startsWith(pre)).sort((a, b) => cmp[b] - cmp[a]).map((k) => Number(k.slice(pre.length)));
 }
 
 /**
@@ -61,7 +79,10 @@ export function moodBreakdown(state) {
     const c = by[id] || {}, at = c.at || {};
     const up = (c.up || 0) / n, down = (c.down || 0) / n;
     const places = down >= MOOD_SCALE_PTS.MIN ? Object.keys(at).sort((a, b) => at[b] - at[a]).map(Number) : [];
-    return { id, up, down, verdict: verdictOf(up, down), places };
+    const verdict = verdictOf(up, down);
+    // too little over the whole resort to count, but some skiers do complain about one place: say so, and where
+    const local = useToday && verdict === 'none' ? complainedPlaces(today, id) : [];
+    return local.length ? { id, up, down, verdict: 'local', places: local } : { id, up, down, verdict, places };
   };
   return { week: useToday ? 'today' : 'last', main: MOOD_MAIN.map(entry), other: MOOD_OTHER.map(entry).filter((e) => e.verdict !== 'none') };
 }

@@ -1175,6 +1175,7 @@ export class LiftSystem {
     this.simTime += simDt;
     if (this.rt.size === 0) return;
     const liftsOpen = g.clock.liftsOpen();
+    const beforeOpening = g.state.time.minutes < TIME.LIFTS_OPEN_MIN;
     const weather = g.weather;
     const skiers = g.skiers;
     let touched = 0;
@@ -1194,6 +1195,8 @@ export class LiftSystem {
       // prune finished riders (FIFO: same ride time for everybody)
       while (rt.riders.length && rt.riders[0].rideUntil < this.simTime) rt.riders.shift();
       while (rt.ridersDown.length && rt.ridersDown[0].rideUntil < this.simTime) rt.ridersDown.shift();
+      // waiting for the first chair of the morning is not a queue: everybody's wait starts when the lifts open
+      if (beforeOpening) for (const sk of rt.queue) sk.queueEnterTime = this.simTime;
       const wind = weather?.windClosed?.(rt.type);
       rt.running = simDt > 0 && ((open && liftsOpen && !wind) || rt.riders.length > 0 || rt.ridersDown.length > 0 || (rt.downQueue.length > 0 && this.downloadAllowed(rt.id)));
       if (rt.running) rt.clockT += simDt;

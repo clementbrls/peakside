@@ -83,7 +83,7 @@ export default {
   'ui.menu.quality': 'Qualité',
   'ui.menu.quality.low': 'Basse', 'ui.menu.quality.medium': 'Moyenne', 'ui.menu.quality.high': 'Haute',
   'ui.menu.land': 'Terrain', 'ui.menu.landVal': '{km} × {km} km',
-  'ui.menu.market': 'Skieurs potentiels', 'ui.menu.marketVal': '≈ {n} / jour',
+  'ui.menu.market': 'Skieurs potentiels', 'ui.menu.marketVal': '≈ {n} / semaine',
   'ui.menu.marketTip': 'Clientèle de base de la région : plus votre station est attirante, plus elle en fait venir. La saison, la météo et la taille du domaine font varier ce nombre.',
   'ui.menu.reportBug': 'Signaler un bug',
   'ui.versionBeta': 'v{v} · bêta',

@@ -6,7 +6,7 @@ import { section, cached, clamp01, feedbackPlace, showPlace } from './kit.js';
 import { moodBreakdown, MOOD_MAIN, MOOD_SCALE_PTS } from '../sim/moodCauses.js';
 import { t } from '../core/i18n.js';
 
-const TONE = { great: 'good', good: 'good', mixed: 'mixed', bad: 'bad', awful: 'bad', none: '' };
+const TONE = { great: 'good', good: 'good', mixed: 'mixed', local: 'mixed', bad: 'bad', awful: 'bad', none: '' };
 
 /** the worst place that still exists: {place, name} or null */
 function worstPlace(game, ids) {

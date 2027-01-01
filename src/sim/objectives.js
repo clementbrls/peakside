@@ -4,7 +4,7 @@ import { computeStars } from './demand.js';
 import { t } from '../core/i18n.js';
 
 const STORAGE_KEY = 'peakside.progress';
-const CHECK_INTERVAL = 0.5;       // seconds (real) between dirty-triggered checks
+const CHECK_INTERVAL = 0.5;       // seconds (real) between two checks
 const HAPPY_MOOD = 70;            // 'happyDay' mission: average satisfaction of a day
 const FOOD = { cafe: 1, restaurant: 1, summitRestaurant: 1 };
 const CHAIRS = { chair2: 1, chair4: 1, chair6: 1, gondola: 1 };
@@ -73,14 +73,12 @@ export class ObjectivesSystem {
   rebuildFromState() { this._dirty = true; }
   dispose() { for (const off of this._offs) if (typeof off === 'function') off(); this._offs.length = 0; }
 
-  /** Throttled re-check after construction events (cheap; no allocation unless something completes). */
+  /**
+   * Throttled re-check: all day long (visitors, rescued skiers... grow without any event, and a goal shown as reached
+   * must be ticked at once), and after construction events in the other phases (the night does its own check()).
+   */
   update(dt) {
-    // tutorial: "first skiers" completes as soon as the first visitor arrives (not at night)
-    if (!this._dirty) {
-      const s = this.game.state;
-      if (!s.missions.firstSkiers && s.stats.today.visitors > 0) this._dirty = true;
-      else return;
-    }
+    if (!this._dirty && this.game.state.time.phase !== 'day') return;
     this._timer += dt;
     if (this._timer < CHECK_INTERVAL) return;
     this._timer = 0;

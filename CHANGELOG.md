@@ -9,6 +9,7 @@
 - **Loading a game saved during the day: the skiers are still there**, on the pistes and at the lifts, instead of an empty resort until the evening. Older saves too.
 - **The evening no longer hangs at 18:00 on big resorts**: lifts keep carrying down the skiers who need one to get home, and the night comes after one minute at most.
 - New game: the "oldest autosave will be replaced" question opens in the middle of the screen, even when the menu is scrolled down.
+- **Messages that agree with each other.** Skiers only complain about hard snow or long waits when the Visitors panel and the lift signs say so too, and waiting for the lifts to open no longer counts as a queue. Goals are ticked as soon as they are reached, not at night. In sandbox, every marketing campaign is available and a new star no longer "unlocks" lifts you already have. The new-game screen counts skiers per week, like the rest of the game.
 - **Real lakes and dams on the Real Resorts** (Chevril, Lac de Tignes, Oule, Cleuson, Verney...), at their real place and outline, in 3D, on the resort tiles and on the piste map. New games only: games already started keep their ground.
 - **Sandbox on a real resort: start with the resort already built.** Its real lifts and pistes (OpenStreetMap) are in place from the first day, with basic services; the bare mountain is still one click away on the new-game screen.
 

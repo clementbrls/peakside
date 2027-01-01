@@ -81,7 +81,7 @@ export default {
   'ui.menu.quality': 'Quality',
   'ui.menu.quality.low': 'Low', 'ui.menu.quality.medium': 'Medium', 'ui.menu.quality.high': 'High',
   'ui.menu.land': 'Land', 'ui.menu.landVal': '{km} × {km} km',
-  'ui.menu.market': 'Potential skiers', 'ui.menu.marketVal': '≈ {n} / day',
+  'ui.menu.market': 'Potential skiers', 'ui.menu.marketVal': '≈ {n} / week',
   'ui.menu.marketTip': 'Regular skiers of the region: the more attractive your resort, the more of them come. The season, the weather and the size of your ski area change this number.',
   'ui.menu.reportBug': 'Report a bug',
   'ui.versionBeta': 'v{v} · beta',

@@ -167,7 +167,7 @@ export class Marketing {
     let why = null, readyIn = 0;
     const running = d.active.some((c) => c.kind === kind && now < c.from + c.weeks);
     const lastEnd = d.last[kind];
-    if ((s.stars || 0) < (K.stars || 0)) why = 'stars';
+    if (!s.sandbox && (s.stars || 0) < (K.stars || 0)) why = 'stars';
     else if (running) why = 'running';
     else if (lastEnd != null && now < lastEnd + K.gap) { why = 'gap'; readyIn = lastEnd + K.gap - now; }
     else if (this.game.economy && this.game.economy.canAfford && !this.game.economy.canAfford(cost)) why = 'money';

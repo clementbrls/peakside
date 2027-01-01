@@ -10,7 +10,7 @@ import {
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
 import { dayLiftStats, dayPatrolStats } from '../core/state.js';
-import { recordMood } from './moodCauses.js';
+import { recordMood, causeAnnoys, MOOD_SCALE_PTS } from './moodCauses.js';
 import { INF, BOARD_SKI_K } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
@@ -144,7 +144,7 @@ class Agent {
     // lift model (LIFT_MODEL §3.2): own village, explorer taste, beginner confidence, sectors seen (bits), favourite
     // lift, queue behaviour (abandons / ban / balks / patience / perceived wait), end-of-day return
     this.home = -1; this.explore = 0.5; this.conf = 1; this.visited = 0; this.favLift = 0; this.favGain = 0;
-    this.abandons = 0; this.banLift = 0; this.banUntil = 0; this.balkN = 0; this.balkFrom = 0; this.hasOther = false;
+    this.abandons = 0; this.snowSum = 0; this.banLift = 0; this.banUntil = 0; this.balkN = 0; this.balkFrom = 0; this.hasOther = false;
     this.returning = false; this.missed = false; this.recentPistes.fill(0); this.rpI = 0;
     this.patience = 0; this.switchT = 0; this.perceived = 0; this.lapMood0 = 0; this.runLift = 0; this.rides = 0;
     this.qDown = false; this.downloads = 0; // in the line / on the ride DOWN of eLift (graph 'down' edge)
@@ -551,7 +551,7 @@ export class SkierSystem {
     const over = wait - free;
     if (over > 0) {
       this._feel(a, 'queue', M.queuePerSecond * over, liftId);
-      if (over > 1.2) {
+      if (over > 1.2 && wait >= QUEUE.GREEN) {   // a line whose sign is still green is not "too long"
         this._think(a, 'longQueue', false, { name: this._liftName(liftId), minutes: Math.max(1, waitMinutes(wait)) });
         this._note(a, 'complaints', 'queue:' + liftId);
       }
@@ -1100,7 +1100,7 @@ export class SkierSystem {
     a.missed = true;
     const liftId = gr.homeBottleneck(a.home, a.node, this._waitOf);
     if (!liftId) return;
-    this._feel(a, 'queue', CHOICE.SHUTTLE_MOOD, liftId, true);
+    this._feel(a, 'return', CHOICE.SHUTTLE_MOOD, liftId, true);   // its own cause: there may have been no line at all
     this._think(a, 'missedReturn', false, { village: gr.homeName(a.home) });
     this._note(a, 'complaints', 'missedReturn:' + liftId);
     const day = dayLiftStats(g.state);
@@ -1845,9 +1845,12 @@ export class SkierSystem {
       this._think(a, 'greatRun', true, { name: pname });
       if (fit === 2) this._note(a, 'compliments', 'greatPiste:' + id);
     }
-    if (q < 0.35) {
-      this._think(a, 'badSnow', false);
-      this._note(a, 'complaints', 'badSnow');
+    if (q < 0.35 && frac >= 0.4) {
+      // said only when the skier's own snow total and the resort's are bad: never next to "Good snow" in Visitors
+      if (a.snowSum <= -MOOD_SCALE_PTS.MIN && causeAnnoys(g.state, 'snow')) {
+        this._think(a, 'badSnow', false);
+        this._note(a, 'complaints', 'badSnow');
+      }
     } else if (q > 0.92 && fit >= 1 && g.rng() < 0.15) this._note(a, 'compliments', 'greatSnow');
     a.mood = clamp(a.mood, 0, 100);
     if (a.runLift && a.mood - a.lapMood0 > a.favGain) { a.favGain = a.mood - a.lapMood0; a.favLift = a.runLift; }
@@ -2395,6 +2398,7 @@ export class SkierSystem {
    */
   _feel(a, cause, delta, placeId = 0, bound = false) {
     a.mood += delta;
+    if (cause === 'snow') a.snowSum += delta;
     if (bound) a.mood = clamp(a.mood, 0, 100);
     recordMood(this.game.state, cause, delta * a.w, placeId);
   }

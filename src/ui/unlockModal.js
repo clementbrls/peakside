@@ -56,6 +56,7 @@ export class UnlockModal {
   /** what a star range unlocks: [{icon, name, tag?}] */
   _unlocked(from, to) {
     const out = [];
+    if (this.game.state.sandbox) return out;   // everything is unlocked from the start: nothing new to announce
     for (const id of LIFT_ORDER) {
       const d = LIFTS[id];
       if (d && d.stars > from && d.stars <= to) out.push({ ico: 'lift', name: t(`lift.type.${id}`) });
