@@ -152,4 +152,5 @@ export default {
   'piste.invalid.station': 'Trop près d’une gare de remontée (10 m)',
   'piste.invalid.groundLift': 'Une piste ne peut pas traverser un tapis ou un téléski',
   'piste.reason.rock': 'Barre rocheuse : contournez-la ou passez par un couloir',
+  'piste.reason.water': 'Un lac ou un barrage est sur le tracé : contournez-le',
 };

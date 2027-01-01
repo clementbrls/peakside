@@ -276,6 +276,7 @@ void main() {
   vec3 c = mix(snow, ice, clamp(vAux.y, 0.0, 1.0) * 0.8);
   c = mix(c, wood, clamp(vAux.z, 0.0, 1.0) * 0.5);
   c = mix(c, rock, smoothstep(0.35, 0.7, max(vAux.x, steep)));
+  c = mix(c, vec3(0.44, 0.70, 0.87), smoothstep(1.0, 1.8, vAux.y)); // lakes
   // hollows in a blue shade, crests lit (curvature from the heightmap)
   float hollow = clamp(vCurv, 0.0, 1.0), crest = clamp(-vCurv, 0.0, 1.0);
   c = mix(c, c * vec3(0.78, 0.82, 0.95), hollow * 0.7);
@@ -294,7 +295,7 @@ const SKY_FS = /* glsl */`
 varying float vY;
 void main() { gl_FragColor = vec4(mix(vec3(0.965, 0.975, 0.99), vec3(0.70, 0.81, 0.94), smoothstep(0.25, 1.0, vY)), 1.0); }`;
 
-/** smooth relief mesh from the heightmap (exaggerated) with rock / ice / forest per vertex; chunked */
+/** smooth relief mesh from the heightmap (exaggerated) with rock / ice or lake / forest per vertex; chunked */
 async function buildRelief(game, E, tick) {
   const T = game.terrain, V = T.V, n = T.n, H = T.heights;
   const k = Math.max(1, Math.ceil(T.size / 1100 / T.cell)), s = T.cell * k;
@@ -309,7 +310,7 @@ async function buildRelief(game, E, tick) {
       pos[q * 3] = j * s; pos[q * 3 + 1] = hy[q]; pos[q * 3 + 2] = i * s;
       orig[q * 3] = j * s; orig[q * 3 + 1] = i * s; orig[q * 3 + 2] = 1;
       aux[q * 3] = T.rock ? T.rock[vi] : 0;
-      aux[q * 3 + 1] = T.glacier ? T.glacier[vi] : 0;
+      aux[q * 3 + 1] = T.lakes && T.lakeAt(j * s, i * s) ? 3 : T.glacier ? T.glacier[vi] : 0; // 3 = lake
     }
     if (i % 64 === 0 && await tick()) return null;
   }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Real lakes and dams on the Real Resorts** (Chevril, Lac de Tignes, Oule, Cleuson, Verney...), at their real place and outline, in 3D, on the resort tiles and on the piste map. New games only: games already started keep their ground.
 - **Sandbox on a real resort: start with the resort already built.** Its real lifts and pistes (OpenStreetMap) are in place from the first day, with basic services; the bare mountain is still one click away on the new-game screen.
 
 ## 0.9.0 — public beta (20 December 2026)

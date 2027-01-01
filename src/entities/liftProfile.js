@@ -88,6 +88,18 @@ export function computeLiftProfile(type, terr, ax, az, bx, bz) {
     }
   }
 
+  // --- lakes and dams: same rule (cable lifts fly over them, their towers stand on the shore when the span allows it)
+  if (terr.lakes) {
+    out.wet = new Uint8Array(n + 1);
+    for (let i = 0; i <= n; i++) if (terr.isWater(ax + dx * step * i, az + dz * step * i)) out.wet[i] = 1;
+    for (const s of [0, Lh]) {
+      const x = ax + dx * s, z = az + dz * s, r = STATION_ROCK_R;
+      if (terr.isWater(x, z) || terr.isWater(x + dx * r, z + dz * r) || terr.isWater(x - dx * r, z - dz * r)
+        || terr.isWater(x - dz * r, z + dx * r) || terr.isWater(x + dz * r, z - dx * r)) { setErr(out, 'stationOnWater', s); break; }
+    }
+    if (def.ground && !out.err) { const k = out.wet.indexOf(1); if (k >= 0) setErr(out, 'groundWater', k * step); }
+  }
+
   if (def.ground) groundProfile(type, def, out);
   else cableProfile(type, def, out);
 
@@ -182,7 +194,7 @@ function spanGap(gy, step, i0, y0, j, y1) {
 
 function cableProfile(type, def, out) {
   const P = CABLE[type] || CABLE.chair2;
-  const { n, step, gy, cy } = out;
+  const { n, step, gy, cy, wet } = out;
   const ya = out.ay + def.clearance, yb = out.by + def.clearance;
   const minS = Math.max(1, Math.round(MIN_SPAN / step));
   const spanS = Math.max(minS + 1, Math.round(P.span / step));
@@ -216,6 +228,7 @@ function cableProfile(type, def, out) {
     const scan = (relaxed) => {
       for (let j = cur + (relaxed ? 1 : minS); j <= jMax; j++) {
         if (!relaxed && n - j < minS) continue; // would leave a stub span before the top station
+        if (!relaxed && wet && wet[j]) continue; // no tower in a lake, unless nothing else fits
         const r = reqTop(gy, step, cur, yc, j);
         const y = Math.max(r, gy[j] + Math.max(MIN_PYLON, P.towerH));
         const h = y - gy[j];

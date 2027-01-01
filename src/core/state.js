@@ -67,7 +67,7 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
   const mapSeed = isProcedural(base) ? normalizeSeed(seed ?? randomSeed()) : null;
   // famous-resorts map: the resort is part of the state too
   const mapSite = isResortMap(base) ? normalizeSite(site) : null;
-  const map = resolveMap(base, { seed: mapSeed, site: mapSite });
+  const map = resolveMap(base, { seed: mapSeed, site: mapSite, lakes: mapSite != null });
   // land ownership (maps with zones, not in sandbox): only the start tiles around the village are owned
   const zones = initialZones(map, sandbox);
   let nextId = 1;
@@ -121,7 +121,7 @@ export function createState(mapId, { sandbox = false, seed, site } = {}) {
     nextId,
     options: { nightReport: true },
     ...(mapSeed != null ? { mapSeed } : {}),
-    ...(mapSite != null ? { mapSite } : {}),
+    ...(mapSite != null ? { mapSite, mapLakes: 1 } : {}), // mapLakes: the map has its real lakes (src/world/lakes.js)
     ...(zones ? { zones } : {}),
   };
 }

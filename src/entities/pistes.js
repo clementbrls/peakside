@@ -463,6 +463,20 @@ export class PisteSystem {
         }
       }
     }
+    // lakes and dams: same sampling
+    let waterHit = false;
+    if (g.terrain.lakes) {
+      const ro = 0.35 * w;
+      for (let i = 0; i < n; i++) {
+        const x = poly[i * 3], z = poly[i * 3 + 2], a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+        let tx = poly[b * 3] - poly[a * 3], tz = poly[b * 3 + 2] - poly[a * 3 + 2];
+        const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        if (!g.terrain.isWater(x, z) && !g.terrain.isWater(x - tz * ro, z + tx * ro) && !g.terrain.isWater(x + tz * ro, z - tx * ro)) continue;
+        waterHit = true;
+        if (i > 0) segBad[i - 1] = 1;
+        if (i < n - 1) segBad[i] = 1;
+      }
+    }
     // land (maps with zones, src/sim/zones.js): tiles not owned yet are bought with the piste (res.land, cost apart);
     // tiles locked by stars are red + reason below
     const land = g.zones && g.zones.enabled ? g.zones.landForPolyline(poly, n, w / 2, segBad) : null;
@@ -484,6 +498,7 @@ export class PisteSystem {
     if (!reason && land && land.locked) { reason = 'piste.invalid.land'; params = { why: land.locked.text }; }
     if (!reason && an.length < PISTE.MIN_LENGTH) { reason = 'piste.invalid.tooShort'; params = { min: dispM(PISTE.MIN_LENGTH) }; }
     if (!reason && an.minSlope < PISTE.MIN_DESCENT && an.maxClimb >= CLIMB_TOLERANCE) { reason = 'piste.invalid.uphill'; params = { pct: Math.round(-PISTE.MIN_DESCENT * 100) }; }
+    if (!reason && waterHit) reason = 'piste.reason.water';
     if (!reason && rockHit) reason = 'piste.reason.rock';
     if (!reason && an.maxSlope > PISTE.MAX_SLOPE) { reason = 'piste.invalid.tooSteep'; params = { pct: Math.round(PISTE.MAX_SLOPE * 100) }; }
     if (!reason) reason = this._liftConflict(poly, n, w / 2);

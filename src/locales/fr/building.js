@@ -49,6 +49,7 @@ export default {
   'building.invalid.piste': 'Une piste passe ici.',
   'building.invalid.lift': 'Trop près d’une remontée.',
   'building.invalid.road': 'La route passe ici.',
+  'building.invalid.water': 'Il y a un lac ou un barrage ici.',
   'building.invalid.roadFar': 'Trop loin de la route : à construire juste à côté.',
   'building.invalid.noRoad': 'Pas de route sur cette carte.',
 

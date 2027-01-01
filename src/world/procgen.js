@@ -29,6 +29,7 @@ import { mulberry32 } from '../core/rng.js';
 import { WEATHER } from '../config/balance.js';
 import { DEM_ZONES, DEM_RESORTS, DEM_RESORTS_OLD, DEM_GRID } from '../config/demZones.js';
 import { RESORT_ROADS } from '../config/resortRoads.js';
+import { lakesAt, inLake, carveLakes, skirtLakes } from './lakes.js';
 import { demGrid, orientPoint, preloadDem } from './dem.js';
 import { buildRoads } from './roads.js';
 import { glacierMask } from './glaciers.js';
@@ -75,7 +76,8 @@ function hash32(x) {
 /**
  * The real-terrain source of a game: asset id, orientation, metadata.
  * @param {object} map entry of MAPS with `dem`
- * @param {{seed?: number, site?: string, zone?: string, orient?: number}} sel zone / orient: explicit zone (tools)
+ * @param {{seed?: number, site?: string, lakes?: any, zone?: string, orient?: number}} sel lakes: state.mapLakes (real lakes,
+ *   src/world/lakes.js; games created before them keep their ground), zone / orient: explicit zone (tools)
  */
 export function demSource(map, sel = {}) {
   if (sel.zone) {
@@ -88,7 +90,7 @@ export function demSource(map, sel = {}) {
     const r = DEM_RESORTS.find((x) => x.id === id) || DEM_RESORTS_OLD.find((x) => x.id === id);
     let s = 0;
     for (let i = 0; i < id.length; i++) s = (s * 31 + id.charCodeAt(i)) % 999983;
-    return { kind: 'resort', file: `r-${id}`, orient: 0, site: id, seed: 1 + s, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: r.min, max: r.max, village: r.village, bases: r.bases || null };
+    return { kind: 'resort', file: `r-${id}`, orient: 0, site: id, seed: 1 + s, name: r.name, region: r.region, lat: r.lat, lon: r.lon, min: r.min, max: r.max, village: r.village, bases: r.bases || null, lakes: !!sel.lakes };
   }
   const seed = normalizeSeed(sel.seed ?? map.seed);
   const h = hash32(seed), z = DEM_ZONES[h % DEM_ZONES.length];
@@ -125,7 +127,7 @@ export function modelScale(map) {
  * @param {object} src demSource(map, sel)
  */
 export function procTerrain(map, src) {
-  const key = `${src.file}|${src.orient}|${map.size}|${map.cell}`;
+  const key = `${src.file}|${src.orient}|${map.size}|${map.cell}|${src.lakes ? 'lakes' : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -312,13 +314,15 @@ function place(map, src) {
   // the valley road: a resort's REAL roads (OpenStreetMap, src/config/resortRoads.js: valley road + access to the
   // village) when built, else the least-cost valley road
   const osm = src.kind === 'resort' ? RESORT_ROADS[src.site] : null;
+  const lakes = src.lakes ? lakesAt(src.lat, src.lon, ms) : []; // real lakes (src/world/lakes.js)
   const pairs = (a) => {
     const o = [];
     for (let i = 0; i + 1 < a.length; i += 2) { const p = orientPoint(a[i] * ms, a[i + 1] * ms, src.orient, S); o.push([p.x, p.z]); }
-    return o;
+    return skirtLakes(o, lakes);
   };
   const realRoad = osm && osm.valley.length >= 4 ? { valley: pairs(osm.valley), access: pairs(osm.access), deadEnd: !!osm.deadEnd } : null;
-  const { pts: road, deadEnd } = realRoad ? { pts: realRoad.valley, deadEnd: realRoad.deadEnd } : routeRoad(H, sl, V, cell, S);
+  let { pts: road, deadEnd } = realRoad ? { pts: realRoad.valley, deadEnd: realRoad.deadEnd } : routeRoad(H, sl, V, cell, S);
+  if (!realRoad && lakes.length) road = skirtLakes(road, lakes);
   const roadY = (x, z) => {
     let best = Infinity, y = 0;
     for (const p of road) { const d = dhypot(p[0] - x, p[1] - z); if (d < best) { best = d; y = H[clamp(Math.round(p[1] / cell), 0, n) * V + clamp(Math.round(p[0] / cell), 0, n)]; } }
@@ -327,6 +331,8 @@ function place(map, src) {
   // height quantiles (snowless share)
   const sorted = Float64Array.from(H).sort();
   const q = (f) => sorted[Math.min(N - 1, Math.floor(f * (N - 1)))];
+  // no base and no rock outcrop in the water
+  const wet = (x, z, r) => lakes.some((l) => inLake(l, x, z) || inLake(l, x + r, z) || inLake(l, x - r, z) || inLake(l, x, z + r) || inLake(l, x, z - r));
   // --- candidate base sites
   const rf = Math.round(FOOT_R / cell), rr = Math.round(150 / cell), ra = Math.round(220 / cell);
   const margin = Math.ceil(420 / cell);
@@ -347,6 +353,7 @@ function place(map, src) {
       }
       // strict: natural shelf / floor; loose (fallback, graded more): a gentle slope
       if (bad || mx > 0.42 || sum / c > 0.21) continue;
+      if (lakes.length && wet(ix * cell, iz * cell, 64)) continue;
       cands.push({ ix, iz, x: ix * cell, z: iz * cell, y: H[i], maxS: mx, meanS: sum / c, strict: mx <= 0.26 && sum / c <= 0.13 });
     }
   }
@@ -580,7 +587,8 @@ function place(map, src) {
   // open larch / arolla forest up to it, a few scattered firs ~100 m above
   const tt = treeTop(src.lat), treeAlt = { dense: (tt - 400 - altBase) * ms, full: (tt - 250 - altBase) * ms, top: (tt + 100 - altBase) * ms };
   const accessLine = accessPath ? [...accessPath, [bases[0].x, bases[0].z]] : [[lip.x, lip.z], [bases[0].x, bases[0].z]];
-  const rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, accessLine, mx, Math.round(110 * (S / 4800) ** 2));
+  let rockSites = placeRocks(H, V, cell, S, src.seed, glacier, road, bases, accessLine, mx, Math.round(110 * (S / 4800) ** 2));
+  if (lakes.length) rockSites = rockSites.filter((k) => !wet(k.x, k.z, 8));
   return {
     heights, n, cell, rock, glacier, moraine, road, deadEnd, rockSites,
     bases: bases.map((b) => ({ x: Math.round(b.x), z: Math.round(b.z), y: b.y, ix: b.ix, iz: b.iz })),
@@ -682,7 +690,7 @@ function placeRocks(H, V, cell, S, seed, glacier, road, bases, access, mx, maxC)
  * Other maps are returned unchanged. Runs the placement (cached). The terrain asset must be preloaded
  * (preloadMapTerrain).
  * @param {object} map entry of MAPS
- * @param {{seed?: number, site?: string}} [sel] state.mapSeed / state.mapSite
+ * @param {{seed?: number, site?: string, lakes?: any}} [sel] state.mapSeed / state.mapSite / state.mapLakes
  */
 export function resolveMap(map, sel = {}) {
   if (!isRealTerrain(map)) return map;
@@ -737,12 +745,13 @@ export function generateProceduralHeights(map) {
     n = P.n * k; cell = P.cell / k;
     microRelief(out, n + 1, cell, k, map.homes || []);
   }
+  const lakes = src.lakes ? carveLakes(out, n, cell, map, rock, glacier) : null; // before the roads: they win over the water
   const road = buildRoads(out, n, cell, map);
   if (road) for (let i = 0; i < glacier.length; i++) if (road.mask[i]) { glacier[i] = 0; moraine[i] = 0; }
   let maxH = 0;
   for (let i = 0; i < out.length; i++) if (out[i] > maxH) maxH = out[i];
   if (road) road.deadEnd = !!(map.proc && map.proc.deadEnd);
-  return { heights: out, n, cell, maxHeight: maxH, rock, road, glacier, moraine };
+  return { heights: out, n, cell, maxHeight: maxH, rock, road, glacier, moraine, lakes };
 }
 
 /** Catmull-Rom through p1 (t = 0) and p2 (t = 1) */

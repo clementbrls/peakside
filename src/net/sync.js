@@ -22,7 +22,7 @@ const MERGE = new Set(['missions', 'idSlots']);
 const GUEST_WHOLE = new Set(['zones', 'prices', 'missions', 'idSlots']);
 /** never sent by snapshots (constructions, identity of the map) */
 const NOT_SNAP = new Set(['pistes', 'lifts', 'buildings', 'decorations', 'terrainEdits', 'removedTrees', 'zones', 'nextId', 'idSlots',
-  'version', 'mapId', 'terrainVersion', 'sandbox', 'mapSeed', 'mapSite', 'options', 'stats', 'time', 'money', 'prices', 'goal']);   // goal: personal
+  'version', 'mapId', 'terrainVersion', 'sandbox', 'mapSeed', 'mapSite', 'mapLakes', 'options', 'stats', 'time', 'money', 'prices', 'goal']);   // goal: personal
 /** live fields of the entities, owned by the host's simulation */
 const LIVE = {
   pistes: ['quality', 'snowDepth', 'snowTop', 'snowExtra', 'autoClosed', 'open'],

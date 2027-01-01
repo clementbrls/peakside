@@ -62,7 +62,7 @@ export function createGame(mapIdOrState, opts = {}) {
   const base = getMap(state.mapId);
   if (!base) throw new Error(`Unknown map "${state.mapId}"`);
   // real-terrain maps are resolved with the game's seed / resort (state.mapSeed / state.mapSite): zone, villages, road
-  const map = resolveMap(base, { seed: state.mapSeed, site: state.mapSite });
+  const map = resolveMap(base, { seed: state.mapSeed, site: state.mapSite, lakes: state.mapLakes });
   setMapPace(map.pace); // big maps: faster travel and lifts that board more (balance.js "Map pace"); resets the dev travel knob
   setSnowClimate(map);  // climate on the real altitude (real-terrain maps: map.climate); relative to the village elsewhere
   setDisplay(map);      // displayed units: real altitudes and real metres (x map.displayScale on the real-terrain maps)

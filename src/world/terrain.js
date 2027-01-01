@@ -6,6 +6,8 @@ import { generateHeights, gridFor, VILLAGE_FLAT, ROCK_HOME_CLEAR } from './heigh
 import { smoothstep, clamp, createSimplex } from '../core/rng.js';
 import { PISTE } from '../config/balance.js';
 import { getHomes } from '../config/maps.js';
+import { DAM } from './lakes.js';
+import { buildLakeMeshes } from './lakeMesh.js';
 import { addContours, setContours } from './contours.js';
 import { naturalDepthAt, aspectShift, aspectVersion, SNOW_FULL_CM, SNOW_BARE_CM, glacierDepth } from '../sim/snow.js';
 
@@ -119,6 +121,8 @@ export class Terrain {
     this.glacier = null; this.moraine = null;
     this._genIce = !!(map && map.glaciers && map.glaciers.generated); // real-terrain maps: masked glaciers (see _colorize)
     this.road = null;      // {valley: [[x,z,y]...], access: [[x,z,y]...]|null, junction, hairpins, mask}
+    this.lakes = null;     // real resorts: {mask, lakes: [...]} (src/world/lakes.js), or null
+    this.lakeMeshes = [];
     this._ix0 = 0; this._ix1 = 0; this._iz0 = 0; this._iz1 = 0; // scratch
   }
 
@@ -128,6 +132,7 @@ export class Terrain {
     this._buildMesh();
     this._buildSkirt();
     this._buildBoulders();
+    this._buildLakes();
     this.game.scene.add(this.group);
     // snow by altitude: recolour when the natural snow profile changes (night, new season, load)
     this._offSnow = this.game.events?.on('snow:changed', (e) => { if (!e || e.bands !== false) this.recolorSnow(); });
@@ -153,13 +158,14 @@ export class Terrain {
     this._recolor(0, this.n, 0, this.n);
     this._updateSkirtTop();
     this._placeBoulders();
+    this._buildLakes();
     this.version++;
   }
 
   dispose() {
     this._offSnow?.();
     this.group.removeFromParent();
-    for (const m of [this.mesh, this.skirt, this.boulders]) {
+    for (const m of [this.mesh, this.skirt, this.boulders, ...this.lakeMeshes]) {
       if (m) { m.geometry.dispose(); m.material.dispose(); m.dispose?.(); }
     }
     this.mesh = this.skirt = this.boulders = null;
@@ -171,6 +177,7 @@ export class Terrain {
     this.rockMask.set(g.rock);
     this.glacier = g.glacier || null; this.moraine = g.moraine || null;
     this.road = g.road || null;
+    this.lakes = g.lakes || null;
     this.maxHeight = g.maxHeight;
     // the unedited ground, kept only while it differs: the trees are placed on it (src/world/forest.js), so a
     // flattened building site never moves a tree index; src/world/trees.js drops it once placed
@@ -240,6 +247,27 @@ export class Terrain {
     const fx = clamp(Math.floor(x / this.cell), 0, this.n - 1), fz = clamp(Math.floor(z / this.cell), 0, this.n - 1);
     const i = fz * this.V + fx;
     return m[i] === 1 || m[i + 1] === 1 || m[i + this.V] === 1 || m[i + this.V + 1] === 1;
+  }
+
+  /** true on a lake or a dam: nothing is built there, cable lifts fly over it */
+  isWater(x, z) { return this.lakes !== null && this._lakeCode(x, z) !== 0; }
+
+  /** the lake at (x, z) ({name, level, ...}) or null; dams are not lakes */
+  lakeAt(x, z) {
+    if (!this.lakes) return null;
+    const c = this._lakeCode(x, z);
+    return c && c !== DAM ? this.lakes.lakes[c - 1] : null;
+  }
+
+  _lakeCode(x, z) {
+    const ix = clamp(Math.round(x / this.cell), 0, this.n), iz = clamp(Math.round(z / this.cell), 0, this.n);
+    return this.lakes.mask[iz * this.V + ix];
+  }
+
+  _buildLakes() {
+    for (const m of this.lakeMeshes) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
+    this.lakeMeshes = this.lakes && !this.game.headless ? buildLakeMeshes(this) : [];
+    for (const m of this.lakeMeshes) this.group.add(m);
   }
 
   /** true on rock bands / cliffs: pistes may not cross them, lift stations / trees not stand on them. */

@@ -89,6 +89,7 @@ export function placeForest(terrain, map, budget) {
   const steps = Math.ceil(size / sp);
   const tScale = map.treeScale ?? 1;
   const road = terrain.road && terrain.road.mask, glac = terrain.glacier;
+  const lake = terrain.lakes && terrain.lakes.mask;
   const tn = terrain.n, tV = terrain.V, tinv = 1 / terrain.cell;
   for (let j = 0; j < steps; j++) {
     for (let i = 0; i < steps; i++) {
@@ -114,6 +115,7 @@ export function placeForest(terrain, map, budget) {
       const vx = x * tinv, vz = z * tinv;
       const cx = vx < tn - 1 ? vx | 0 : tn - 1, cz = vz < tn - 1 ? vz | 0 : tn - 1, c = cz * tV + cx;
       if (road && (road[c] === 1 || road[c + 1] === 1 || road[c + tV] === 1 || road[c + tV + 1] === 1)) continue;
+      if (lake && (lake[c] || lake[c + 1] || lake[c + tV] || lake[c + tV + 1])) continue; // lakes, dams
       if (glac && glac[(vz - cz < 0.5 ? c : c + tV) + (vx - cx < 0.5 ? 0 : 1)] > 0.15) continue;
       if (natRock(x, z)) continue;                                        // never on rock (natural ground)
       if (count === cap) grow();

@@ -22,7 +22,7 @@ export class Planner {
 
   get terr() { return this.game.terrain; }
   h(x, z) { return this.game.terrain.heightAt(x, z); }
-  rock(x, z) { const t = this.game.terrain; return !!(t.isRock && t.isRock(x, z)); }
+  rock(x, z) { const t = this.game.terrain; return !!(t.isRock && (t.isRock(x, z) || t.isWater(x, z))); }
 
   // ------------------------------------------------------------------ the network as the bot sees it
   /** bases: villages (owned land) and parkings, [{id, type, x, z, y, door, idx}] (idx = graph.homeNodes index) */

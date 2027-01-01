@@ -115,7 +115,7 @@ for (const m of MAPS) check(witnesses.some((w) => w.state.mapId === m.id), `map 
 // ------------------------------------------------------------------ 2. terrain fingerprints
 function fingerprint(state) {
   const base = getMap(state.mapId);
-  const { terrain, map } = buildWorld(base, { seed: state.mapSeed, site: state.mapSite });
+  const { terrain, map } = buildWorld(base, { seed: state.mapSeed, site: state.mapSite, lakes: state.mapLakes });
   const N = 16, h = [];
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
     const x = Math.min(map.size - 1, Math.max(1, (i / N) * map.size)), z = Math.min(map.size - 1, Math.max(1, (j / N) * map.size));
@@ -128,7 +128,7 @@ const known = fs.existsSync(TERRAIN_FILE) ? JSON.parse(fs.readFileSync(TERRAIN_F
 const fresh = {};
 const seen = new Set();
 for (const w of witnesses) {
-  const key = `${w.state.mapId}${w.state.mapSeed != null ? `#${w.state.mapSeed}` : ''}${w.state.mapSite ? `@${w.state.mapSite}` : ''}`;
+  const key = `${w.state.mapId}${w.state.mapSeed != null ? `#${w.state.mapSeed}` : ''}${w.state.mapSite ? `@${w.state.mapSite}` : ''}${w.state.mapLakes ? '+lakes' : ''}`;
   if (seen.has(key)) continue;
   seen.add(key);
   let fp;

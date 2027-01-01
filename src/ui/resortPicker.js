@@ -6,6 +6,7 @@ import { el, fmtNumber } from './dom.js';
 import { t, hasKey } from '../core/i18n.js';
 import { DEM_RESORTS, DEM_GRID } from '../config/demZones.js';
 import { readDem } from '../world/dem.js';
+import { lakesAt } from '../world/lakes.js';
 
 const W = 400, H = 250;      // picture, px: the full width of the window, cropped in height around the village
 const pictures = new Map();  // id -> finished canvas (moved from one render of the menu to the next)
@@ -60,6 +61,15 @@ function drawRelief(canvas, dem, r) {
     }
   }
   ctx.putImageData(img, 0, 0);
+  // the real lakes
+  const k = W / DEM_GRID.size, top = cropTop(r);
+  ctx.fillStyle = '#4d9fd2';
+  ctx.beginPath();
+  for (const l of lakesAt(r.lat, r.lon)) for (const R of l.rings) {
+    R.forEach(([x, z], i) => { if (i) ctx.lineTo(x * k, (z - top) * k); else ctx.moveTo(x * k, (z - top) * k); });
+    ctx.closePath();
+  }
+  ctx.fill('evenodd');
 }
 
 async function drawAll(slots, root) {

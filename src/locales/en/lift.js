@@ -32,6 +32,8 @@ export default {
   'lift.reason.terrain': 'Terrain too rugged here (tower over {max} m): shorten the line or move the top station',
   'lift.reason.stationOnRock': 'A station cannot stand on rock: move it onto snow',
   'lift.reason.groundRock': 'A carpet or T-bar cannot cross rock: go around it or use a chairlift',
+  'lift.reason.stationOnWater': 'A station cannot stand on a lake or a dam: move it to the shore',
+  'lift.reason.groundWater': 'A carpet or T-bar cannot cross a lake: go around it or use a chairlift',
   'lift.reason.overBuilding': 'Crosses a building',
   'lift.reason.cantAfford': 'Not enough funds',
   'lift.tip.length': 'Length',

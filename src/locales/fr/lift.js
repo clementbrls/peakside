@@ -35,6 +35,8 @@ export default {
   'lift.reason.terrain': 'Terrain trop accidenté ici (pylône de plus de {max} m) : raccourcissez ou déplacez l’arrivée',
   'lift.reason.stationOnRock': 'Une gare ne peut pas être posée sur la roche : déplacez-la sur la neige',
   'lift.reason.groundRock': 'Un tapis ou un téléski ne peut pas traverser la roche : contournez-la ou prenez un télésiège',
+  'lift.reason.stationOnWater': 'Une gare ne peut pas être posée sur un lac ou un barrage : déplacez-la sur la rive',
+  'lift.reason.groundWater': 'Un tapis ou un téléski ne peut pas traverser un lac : contournez-le ou prenez un télésiège',
   'lift.reason.overBuilding': 'Passe sur un bâtiment',
   'lift.reason.cantAfford': 'Fonds insuffisants',
   // infobulle / outil

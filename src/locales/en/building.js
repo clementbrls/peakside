@@ -49,6 +49,7 @@ export default {
   'building.invalid.piste': 'A piste runs through here.',
   'building.invalid.lift': 'Too close to a lift.',
   'building.invalid.road': 'The road runs through here.',
+  'building.invalid.water': 'There is a lake or a dam here.',
   'building.invalid.roadFar': 'Too far from the road: build it right next to it.',
   'building.invalid.noRoad': 'There is no road on this map.',
 

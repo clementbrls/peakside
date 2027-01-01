@@ -112,7 +112,7 @@ export class HintSystem {
   // ------------------------------------------------------------------ helpers
   _terr() { return this.game.terrain; }
   _h(x, z) { return this.game.terrain.heightAt(x, z); }
-  _rock(x, z) { const tr = this.game.terrain; return !!(tr.isRock && tr.isRock(x, z)); }
+  _rock(x, z) { const tr = this.game.terrain; return !!(tr.isRock && (tr.isRock(x, z) || tr.isWater(x, z))); }
 
   /** villages: [{id, x, z, y, door:{x,z}}], primary first */
   _homes() {

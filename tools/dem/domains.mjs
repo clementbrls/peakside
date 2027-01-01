@@ -217,13 +217,38 @@ function downhill(P, h, depth = 0) {
   return [[...P.slice(0, A.k), A.q], mid, [B.q, ...P.slice(B.k)]].flatMap((Q) => downhill(Q.filter((p, i) => !i || dist(p, Q[i - 1]) > 1), h, depth + 1));
 }
 
+/** a run mapped a few metres into a lake follows its shore instead (both ends stay) */
+function alongShore(P, width, T) {
+  const code = (q, r) => T.lakeAt(q.x, q.z) || T.lakeAt(q.x + r, q.z) || T.lakeAt(q.x - r, q.z) || T.lakeAt(q.x, q.z + r) || T.lakeAt(q.x, q.z - r);
+  if (!T.lakes) return P;
+  const r = width / 2, D = [];
+  let hit = false;
+  for (let i = 0; i < P.length; i++) {
+    const n = i + 1 < P.length ? Math.max(1, Math.ceil(dist(P[i], P[i + 1]) / 8)) : 1;
+    for (let k = 0; k < n; k++) {
+      const q = k ? { x: P[i].x + (P[i + 1].x - P[i].x) * k / n, z: P[i].z + (P[i + 1].z - P[i].z) * k / n } : { ...P[i] };
+      let wet = false;
+      if (i + k > 0 && i < P.length - 1) for (let t = 0; t < 60; t++) {
+        const l = code(q, r);
+        if (!l) break;
+        const g = l.grid, c = T.cell, s = (x, z) => g.s[Math.min(g.h - 1, Math.max(0, Math.round(z / c) - g.oz)) * g.w + Math.min(g.w - 1, Math.max(0, Math.round(x / c) - g.ox))];
+        const gx = s(q.x + 6, q.z) - s(q.x - 6, q.z), gz = s(q.x, q.z + 6) - s(q.x, q.z - 6), d = Math.hypot(gx, gz);
+        if (d < 1e-3) break;
+        q.x -= (gx / d) * 2; q.z -= (gz / d) * 2; wet = hit = true;
+      }
+      if (!k || wet) D.push(q);
+    }
+  }
+  return hit ? simplify(D, 1.5) : P;
+}
+
 function buildPistes(src, areas, game) {
   const h = (x, z) => game.terrain.heightAt(x, z), out = [];
   for (const s of chain(src)) {
     for (const P of downhill(s.P, h)) {
       const wide = areaWidth(P, areas);
       const width = Math.round(Math.max(12, Math.min(PISTE.WIDTH_MAX, wide || (s.d === 0 ? 24 : 20))));
-      out.push({ name: s.name, width, P: simplify(P, 2.5) });
+      out.push({ name: s.name, width, P: alongShore(simplify(P, 2.5), width, game.terrain) });
     }
   }
   // the same run mapped twice (parallel copies): keep the longest

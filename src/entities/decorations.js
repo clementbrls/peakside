@@ -229,6 +229,7 @@ export class DecorationSystem {
     if (!g.terrain.isInside(x, z, EDGE_MARGIN)) return 'outside';
     if (g.zones && !g.zones.ownedAt(x, z)) return 'decoLand'; // props stay on owned land (no automatic purchase)
     if (g.road && g.road.hitsRect(x, z, 0, 0.8, 0.8, 0.5)) return 'road'; // not on the road
+    if (g.terrain.isWater(x, z)) return 'water';
     const pistes = g.pistes;
     if (pistes && typeof pistes.nearestPoint === 'function') {
       const np = pistes.nearestPoint(x, z, 60);

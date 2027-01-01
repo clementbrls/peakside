@@ -250,6 +250,7 @@ async function renderTop(game, data, yaw, o) {
   const e = Math.max(T.cell, 1.2 / k); // gradient spacing (game m): smooth over a cell and a pixel
   const dxi = R[0] / k, dzi = R[1] / k;
   const PAPER_RGB = [232, 237, 246], LOW = [244, 241, 233], HIGH = [252, 253, 255], SHADOW = [160, 171, 214];
+  const LAKE = [126, 190, 226], DAMC = [150, 154, 166];
   const ROCK = [170, 162, 168], ICE = [212, 234, 246], FIR = [63, 110, 90], FIR_LIT = [104, 148, 116];
   let t0 = performance.now();
   for (let j = 0; j < mh; j++) {
@@ -278,14 +279,16 @@ async function renderTop(game, data, yaw, o) {
         const ice = T.glacierAt(x, z);
         if (ice > 0) { const f = 0.8 + 0.22 * lit; r = lerp(r, ICE[0] * f, ice * 0.8); g = lerp(g, ICE[1] * f, ice * 0.8); b = lerp(b, ICE[2] * f, ice * 0.8); }
       }
-      const tc = cov[j * mw + i];
+      const wet = T.isWater(x, z);
+      if (wet) { const c = T.lakeAt(x, z) ? LAKE : DAMC; r = c[0]; g = c[1]; b = c[2]; }
+      const tc = wet ? 0 : cov[j * mw + i];
       if (tc > 0) {
         const f = Math.min(1, tc) * 0.92, l2 = 0.55 + 0.5 * lit;
         r = lerp(r, lerp(FIR[0], FIR_LIT[0], l2 - 0.5), f); g = lerp(g, lerp(FIR[1], FIR_LIT[1], l2 - 0.5), f); b = lerp(b, lerp(FIR[2], FIR_LIT[2], l2 - 0.5), f);
       }
       // contour lines (real altitude), anti-aliased from the altitude change per pixel; none on dead-flat ground
       const gm = Math.sqrt(gx * gx + gz * gz);
-      if (gm > 0.004) {
+      if (gm > 0.004 && !wet) {
         const alt = realAlt(h), w = gm * realPerPx;
         const dMin = Math.abs(((alt / cMin) % 1 + 1.5) % 1 - 0.5) * cMin;
         const dMaj = Math.abs(((alt / cMaj) % 1 + 1.5) % 1 - 0.5) * cMaj;
@@ -434,6 +437,20 @@ async function renderTop(game, data, yaw, o) {
       const lab = placeAlong([L.a, L.b], tw, lfs, occ, F, 0.95 * lfs);
       if (lab) labels.push({ ...lab, text: L.l.name, fs: lfs, w: 700, col: LIFT_INK, style: 'italic' });
     }
+  }
+  // lake names, where they fit (after the network: it comes first)
+  for (const l of game.terrain.lakes ? game.terrain.lakes.lakes : []) {
+    if (!l.name) continue;
+    const a = toPx(l.box[0], l.box[1]), b = toPx(l.box[2], l.box[3]), fs = 10 * U;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 26 * U) continue;
+    const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+    ctx.font = font(700, fs, 'italic');
+    const tw = ctx.measureText(l.name).width + 2 * U;
+    if (x - tw / 2 < mx + fs || x + tw / 2 > mx + mw - fs || y < my + fs || y > my + mh - fs) continue;
+    const cs = lineCircles(x - tw / 2, y, x + tw / 2, y, fs * 0.6);
+    if (!occ.free(cs)) continue;
+    occ.add(cs);
+    labels.push({ x, y, ang: 0, text: l.name, fs, w: 700, col: '#2f6f9e', style: 'italic' });
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const L of labels) {

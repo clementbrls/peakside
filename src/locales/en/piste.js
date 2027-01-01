@@ -152,4 +152,5 @@ export default {
   'piste.invalid.station': 'Too close to a lift station (10 m)',
   'piste.invalid.groundLift': 'A run cannot cross a carpet or T-bar',
   'piste.reason.rock': 'Rock band: go around it or through a couloir',
+  'piste.reason.water': 'A lake or a dam is in the way: go around it',
 };

@@ -295,6 +295,11 @@ export class BuildingSystem {
       if (!g.road || !g.road.enabled) { res.reason = 'noRoad'; return res; }
       if (g.road.distanceTo(x, z) > def.road) { res.reason = 'roadFar'; return res; }
     }
+    if (terrain.lakes) {
+      let wet = false;
+      terrain._forRect(x, z, def.w, def.d, rot, (px, pz) => { if (terrain.isWater(px, pz)) wet = true; });
+      if (wet) { res.reason = 'water'; return res; }
+    }
     if (g.road && g.road.hitsRect(x, z, rot, hw, hd)) { res.reason = 'road'; return res; }
     const range = terrain.heightRange(x, z, def.w, def.d, rot);
     res.drop = range.max - range.min;
