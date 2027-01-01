@@ -579,7 +579,7 @@ function feedback(game, title, kind, list, tone) {
   if (!items.length) box.append(el('div', { class: 'dim', text: t(kind === 'complaint' ? 'panel.report.noComplaints' : 'panel.report.noCompliments') }));
   for (const e of items) {
     const txt = e.text && e.text !== e.key ? e.text : feedbackText(game, kind, e.key);
-    box.append(el('div', { class: 'frow' }, [el('span', { text: txt }), el('b', { class: 'count', text: `×${e.count}` })]));
+    box.append(el('div', { class: 'frow' }, [el('span', { text: txt }), el('b', { class: 'count', text: t(e.count > 1 ? 'panel.fb.skiers' : 'panel.fb.skier', { n: fmtNumber(e.count) }) })]));
   }
   return box;
 }

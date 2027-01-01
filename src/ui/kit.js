@@ -1,5 +1,6 @@
 // Small shared UI building blocks for the panels (modals, bars, key/value rows, segmented controls...).
 // Everything here is DOM-cheap: setters only touch the DOM when the value actually changed.
+import { isCompact } from './layout.js';
 import { localDec } from '../core/numfmt.js';
 import { el, fmtNumber } from './dom.js';
 import { t } from '../core/i18n.js';
@@ -313,6 +314,7 @@ export function feedbackPlace(game, ref) {
 export function showPlace(game, place) {
   const pos = { x: 0, z: 0 };
   if (!place || !entityPos(game, place.kind, place.id, pos)) return false;
+  if (isCompact()) game.ui?.closeDock?.();   // phones: the panel is a bottom sheet, it would hide the place
   const cc = game.cameraCtl;
   cc?.focus?.(pos.x, pos.z, Math.min(cc.tDistance || 170, 170));
   game.events.emit('select', { kind: place.kind, id: place.id });

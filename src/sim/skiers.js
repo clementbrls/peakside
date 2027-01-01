@@ -10,6 +10,7 @@ import {
 } from '../config/balance.js';
 import { t, getLang } from '../core/i18n.js';
 import { dayLiftStats, dayPatrolStats } from '../core/state.js';
+import { recordMood } from './moodCauses.js';
 import { INF, BOARD_SKI_K } from './graph.js';
 import { easeOutBack } from '../entities/celebrations.js'; // F2 juice
 
@@ -344,11 +345,12 @@ export class SkierSystem {
     a.level = level;
     a.color = (rng() * PALETTE.length) | 0;
     a.sz = 0.94 + rng() * 0.14;
-    a.mood = SKIER.START_MOOD + (opts.moodBonus || 0);
+    a.mood = SKIER.START_MOOD;
+    if (opts.moodBonus) this._feel(a, 'welcome', opts.moodBonus);
     // parking with a shuttle (BUILDING_UPGRADES.parking): a better start for the skiers arriving there
     if (!opts.lodgeId && node !== gr.homeNode) {
       const hb = gr.nodes[node] && gr.nodes[node].ref ? g.state.buildings.find((x) => x.id === gr.nodes[node].ref) : null;
-      if (hb && hb.upgrades) a.mood += upgradeSum(hb, 'mood');
+      if (hb && hb.upgrades) this._feel(a, 'welcome', upgradeSum(hb, 'mood'));
     }
     a.hunger = SKIER.HUNGER_START[0] + rng() * (SKIER.HUNGER_START[1] - SKIER.HUNGER_START[0]);
     a.cold = SKIER.COLD_START[0] + rng() * (SKIER.COLD_START[1] - SKIER.COLD_START[0]);
@@ -441,7 +443,7 @@ export class SkierSystem {
       if (a.state === ST_QUEUE || a.state === ST_RIDE) {
         a.state = ST_CHOOSE; a.timer = 0.3; a.node = -1; a.sit = false;
         a.y = this.game.terrain.heightAt(a.x, a.z);
-        a.mood = clamp(a.mood - 3, 0, 100);
+        this._feel(a, 'comfort', -3, 0, true);
         this._think(a, 'liftRemoved', false);
       }
     }
@@ -466,7 +468,7 @@ export class SkierSystem {
     const free = QUEUE.FREE_BASE + QUEUE.FREE_RIDE * (rt ? rt.rideBase : 60);
     const over = wait - free;
     if (over > 0) {
-      a.mood += M.queuePerSecond * over;
+      this._feel(a, 'queue', M.queuePerSecond * over, liftId);
       if (over > 1.2) {
         this._think(a, 'longQueue', false, { name: this._liftName(liftId), minutes: Math.max(1, waitMinutes(wait)) });
         this._note(a, 'complaints', 'queue:' + liftId);
@@ -483,9 +485,9 @@ export class SkierSystem {
       } else if (liftId === prevLift && liftId === a.favLift && g.rng() < 0.25) {
         this._think(a, 'lapping', true, { name: this._liftName(liftId) });
       }
-      a.mood += M.liftComfort * def.comfort;
+      this._feel(a, 'comfort', M.liftComfort * def.comfort);
       if (a.level === 0 && rt.type === 'tbar') {
-        a.mood += M.beginnerOnTbar;
+        this._feel(a, 'comfort', M.beginnerOnTbar, liftId);
         if (g.rng() < 0.5) this._think(a, 'tbarHard', false);
       }
       if (def.comfort >= 2 && g.rng() < 0.12) this._think(a, 'comfyLift', true);
@@ -558,7 +560,7 @@ export class SkierSystem {
       if (temp <= -5) cold *= 1.5;
       if (w.today === 'sunny') cold *= 0.6;
       a.cold += cold;
-      if (a.starving) a.mood = Math.max(0, a.mood + SKIER.MOOD.starvingPerSecond * dt);
+      if (a.starving) this._feel(a, 'food', SKIER.MOOD.starvingPerSecond * dt, 0, true);
     }
     switch (a.state) {
       case ST_TICKET:
@@ -744,7 +746,7 @@ export class SkierSystem {
     lifts.noteAbandon(id, this._n(a));
     this.flow.abandons++;
     const free = QUEUE.FREE_BASE + QUEUE.FREE_RIDE * rt.rideBase;
-    a.mood = clamp(a.mood + SKIER.MOOD.queuePerSecond * Math.max(0, waited - free) + SKIER.MOOD.abandon, 0, 100);
+    this._feel(a, 'queue', SKIER.MOOD.queuePerSecond * Math.max(0, waited - free) + SKIER.MOOD.abandon, id, true);
     this._think(a, 'impatient', false);
     this._note(a, 'complaints', 'queue:' + id);
     a.abandons++;
@@ -906,16 +908,16 @@ export class SkierSystem {
     // ticket price vs fair price
     const fair = Math.max(1, g.economy.fairTicketPrice());
     const dm = clamp((fair - price) / fair * 20, M.ticketMin, M.ticketMax);
-    a.mood += dm;
+    this._feel(a, 'ticket', dm);
     if (dm <= -6) { this._think(a, 'expensiveTicket', false); this._note(a, 'complaints', 'expensiveTicket'); }
     else if (dm >= 4) { this._think(a, 'cheapTicket', true); this._note(a, 'compliments', 'cheapTicket'); }
     // weather
     const wk = st.weather.today;
-    a.mood += M.weather[wk] || 0;
+    this._feel(a, 'weather', M.weather[wk] || 0);
     if (wk === 'storm') this._think(a, 'storm', false);
     else if (wk === 'sunny' && g.rng() < 0.4) this._think(a, 'sunny', true);
     if (g.weather && g.weather.isPowderDay && g.weather.isPowderDay()) {
-      a.mood += 5;
+      this._feel(a, 'snow', 5);
       this._think(a, 'powder', true);
       this._note(a, 'compliments', 'powder');
     }
@@ -930,7 +932,7 @@ export class SkierSystem {
       const def = BUILDINGS.rental;
       if (!this._hasRoute(a, 'rental')) {
         a.hasGear = true; // skis anyway (rented elsewhere / own old pair), but unhappy
-        a.mood = clamp(a.mood + SKIER.MOOD.noRental, 0, 100);
+        this._feel(a, 'service', SKIER.MOOD.noRental, 0, true);
         this._think(a, 'noRental', false);
         this._note(a, 'complaints', 'noRental');
       } else if (a.budget < def.price) {
@@ -943,7 +945,7 @@ export class SkierSystem {
       else if (g.state.buildings.every((b) => b.type !== 'school')) {
         this._think(a, 'noSchool', false);
         this._note(a, 'complaints', 'noSchool');
-        a.mood = clamp(a.mood - 3, 0, 100);
+        this._feel(a, 'service', -3, 0, true);
       }
     }
     a.state = ST_CHOOSE; a.timer = 0.2 + g.rng() * 0.6;
@@ -1016,7 +1018,7 @@ export class SkierSystem {
     a.missed = true;
     const liftId = gr.homeBottleneck(a.home, a.node, this._waitOf);
     if (!liftId) return;
-    a.mood = clamp(a.mood + CHOICE.SHUTTLE_MOOD, 0, 100);
+    this._feel(a, 'queue', CHOICE.SHUTTLE_MOOD, liftId, true);
     this._think(a, 'missedReturn', false, { village: gr.homeName(a.home) });
     this._note(a, 'complaints', 'missedReturn:' + liftId);
     const day = dayLiftStats(g.state);
@@ -1040,12 +1042,12 @@ export class SkierSystem {
     } else {
       a.retries++;
       if (a.retries > 4) {
-        a.mood = clamp(a.mood - 2, 0, 100);
+        this._feel(a, a.goal === G_FOOD || a.goal === G_CAFE ? 'food' : 'service', -2, node.ref, true);
         this._think(a, 'fullHouse', false);
         a.retries = 0;
         const wasGoal = a.goal;
         a.goal = G_NONE; a.noSeekUntil = this.simClock + 40;
-        if (wasGoal === G_RENTAL) { a.hasGear = true; a.mood = clamp(a.mood + SKIER.MOOD.noRental, 0, 100); }
+        if (wasGoal === G_RENTAL) { a.hasGear = true; this._feel(a, 'service', SKIER.MOOD.noRental, 0, true); }
         a.state = ST_CHOOSE; a.timer = 0.3;
       } else {
         a.inside = false; a.timer = 2 + g.rng() * 2; // wait outside, then retry
@@ -1069,13 +1071,13 @@ export class SkierSystem {
         if (a.budget >= price) {
           a.budget -= price; g.economy.earn(price * a.w, 'rental'); g.buildings.recordSale(a.bid, price * a.w);
           a.hasGear = true;
-          if (price > def.price) a.mood += upgradeSum(b, 'mood');
-        } else { a.hasGear = true; a.mood += M.noRental; this._think(a, 'noRental', false); this._note(a, 'complaints', 'noRental'); }
+          if (price > def.price) this._feel(a, 'service', upgradeSum(b, 'mood'));
+        } else { a.hasGear = true; this._feel(a, 'service', M.noRental); this._think(a, 'noRental', false); this._note(a, 'complaints', 'noRental'); }
       } else if (goal === G_SCHOOL) {
         const price = def.price;
         if (a.budget >= price) {
           a.budget -= price; g.economy.earn(price * a.w, 'school'); g.buildings.recordSale(a.bid, price * a.w);
-          a.mood += def.mood;
+          this._feel(a, 'service', def.mood);
           if (a.level === 0) a.conf = Math.min(1, a.conf + CHOICE.CONF_LESSON);
           this._think(a, 'lessonDone', true);
           this._note(a, 'compliments', 'lesson');
@@ -1088,14 +1090,14 @@ export class SkierSystem {
           this.stats.meals++;
           if (b.type === 'cafe') { a.cold = 0; a.hunger = Math.max(0, a.hunger - 0.35); }
           else { a.hunger = 0; a.cold = Math.max(0, a.cold - 0.3); }
-          a.mood += def.mood + M.foodPriceFactor * (fm - 1) + this._upgradeMood(b);
+          this._feel(a, 'food', def.mood + M.foodPriceFactor * (fm - 1) + this._upgradeMood(b), a.bid);
           if (def.mood >= 5 || g.rng() < 0.4) { this._think(a, b.type === 'cafe' ? 'goodCafe' : 'goodFood', true); }
           if (def.mood >= 5 && g.rng() < 0.5) this._note(a, 'compliments', 'goodFood');
           if (fm > 1.25) { this._think(a, 'expensiveFood', false); this._note(a, 'complaints', 'expensiveFood'); }
           a.starving = false;
         } else {
           a.noMoney = true;
-          a.mood -= 3;
+          this._feel(a, 'food', -3, a.bid);
           this._think(a, 'broke', false);
           this._note(a, 'complaints', 'expensiveFood');
         }
@@ -1171,7 +1173,7 @@ export class SkierSystem {
       a.lastDecor = a.node;
       const bonus = g.decorations.moodBonusAt(node.x, node.z);
       if (bonus > 0) {
-        a.mood = clamp(a.mood + bonus * SKIER.MOOD.decor, 0, 100);
+        this._feel(a, 'welcome', bonus * SKIER.MOOD.decor, 0, true);
         if (bonus >= 2.5 && rng() < 0.3) { this._think(a, 'cozy', true); this._note(a, 'compliments', 'cozy'); }
       }
     }
@@ -1560,7 +1562,7 @@ export class SkierSystem {
       this.stats.stuck++;
       const today = g.state.stats.today;
       today.lostSkiers = (today.lostSkiers || 0) + 1;
-      a.mood = clamp(a.mood + SKIER.MOOD.stuckWalking, 0, 100);
+      this._feel(a, 'rescue', SKIER.MOOD.stuckWalking, a.lastPiste, true);
       this._think(a, 'stuck', false);
       this._note(a, 'complaints', 'stuck');
     }
@@ -1702,7 +1704,7 @@ export class SkierSystem {
     if (tp > p && !noAlt && a.balkN < 2) {
       a.balkN++;
       lifts.noteBalk(e.liftId, this._n(a));
-      a.mood = clamp(a.mood + SKIER.MOOD.balk, 0, 100);   // a line too long to join: the lifts are what the day is made of
+      this._feel(a, 'queue', SKIER.MOOD.balk, e.liftId, true);   // a line too long to join: the lifts are what the day is made of
       this.flow.balks++;
       a.banLift = e.liftId; a.banUntil = this.simClock + QUEUE.BAN_SECONDS;
       a.balkFrom = e.liftId;
@@ -1734,18 +1736,18 @@ export class SkierSystem {
     const pname = this._pisteName(id);
     // only whole-piste endings count as a "run" for mood (junction segments still count once per segment)
     switch (fit) {
-      case 2: a.mood += M.runGoodFit * frac; break;
-      case 1: a.mood += M.runOkFit * frac; break;
-      case 0: a.mood += M.runTooEasy * frac; break;
-      case -1: a.mood += M.runTooHard * frac; break;
-      default: a.mood += M.runWayTooHard * frac; break;
+      case 2: this._feel(a, 'level', M.runGoodFit * frac, id); break;
+      case 1: this._feel(a, 'level', M.runOkFit * frac, id); break;
+      case 0: this._feel(a, 'level', M.runTooEasy * frac, id); break;
+      case -1: this._feel(a, 'level', M.runTooHard * frac, id); break;
+      default: this._feel(a, 'level', M.runWayTooHard * frac, id); break;
     }
-    a.mood += M.qualityFactor * (q - 0.5) * frac;
+    this._feel(a, 'snow', M.qualityFactor * (q - 0.5) * frac, id);
     // crowding met on the way down (CROWD): less fun, and they say where
     const crowd = a.crowdT > 0 ? a.crowdX / a.crowdT : 0;
     a.crowdX = 0; a.crowdT = 0;
     if (crowd > 0) {
-      a.mood += CROWD.MOOD * crowd * frac;
+      this._feel(a, 'crowd', CROWD.MOOD * crowd * frac, id);
       if (crowd >= CROWD.COMPLAIN && frac >= 0.25) {
         this._note(a, 'complaints', 'crowded:' + id);
         if (g.rng() < 0.5) this._think(a, 'crowded', false, { name: pname });
@@ -1829,7 +1831,7 @@ export class SkierSystem {
     a.x = x; a.z = z; a.y = g.terrain.heightAt(x, z);
     a.goal = G_HOME; a.eKind = E_NONE; a.plan = -1; a.sit = false; a.vis = true; a.inside = false; a.v = 0;
     a.state = ST_STUCK; a.stuckMode = 4; a.lostT = 0; a.rescuer = -1; a.injPiste = a.ePiste;
-    a.mood = clamp(a.mood + PATROL.MOOD_LOST, 0, 100);
+    this._feel(a, 'rescue', PATROL.MOOD_LOST, a.injPiste, true);
     const st = dayPatrolStats(g.state);
     st.lost = (st.lost || 0) + 1;
     this._think(a, 'lostOffPiste', false, { name: this._pisteName(a.injPiste) });
@@ -1849,7 +1851,7 @@ export class SkierSystem {
     if (!a.active || a.state !== ST_ESCORT) return;
     const st = dayPatrolStats(this.game.state);
     st.found = (st.found || 0) + 1;
-    a.mood = clamp(a.mood + PATROL.MOOD_FOUND, 0, 100);
+    this._feel(a, 'rescue', PATROL.MOOD_FOUND, 0, true);
     a.vis = true;
     this._think(a, 'foundByPatrol', true);
     this._note(a, 'compliments', 'foundByPatrol');
@@ -1966,7 +1968,7 @@ export class SkierSystem {
     a.injPiste = a.ePiste; a.injS = a.s; a.injT = 0; a.rescuer = -1; a.reach = 0; a.scanT = 0;
     a.v = 0; a.vis = true; a.sit = false;
     a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25;
-    a.mood = clamp(a.mood + PATROL.MOOD_INJURED, 0, 100);
+    this._feel(a, 'rescue', PATROL.MOOD_INJURED, a.injPiste, true);
     this.injured.push(a);
     const st = dayPatrolStats(g.state);
     st.injuries++;
@@ -2002,7 +2004,7 @@ export class SkierSystem {
       if (!b.active || !b.vis || b === a || b.state >= ST_INJURED || b.said.has('noPatrolSeen')) continue;
       const dx = b.x - a.x, dz = b.z - a.z;
       if (dx * dx + dz * dz > R2) continue;
-      b.mood = clamp(b.mood + PATROL.MOOD_NO_PATROL, 0, 100);
+      this._feel(b, 'rescue', PATROL.MOOD_NO_PATROL, a.injPiste, true);
       b.said.add('noPatrolSeen'); // once per skier and day
       this._think(b, 'noPatrol', false, { name: this._pisteName(a.injPiste) });
       this._note(b, 'complaints', 'noPatrol:' + a.injPiste);
@@ -2019,7 +2021,7 @@ export class SkierSystem {
     a.pitch = 0.15; a.roll = 0;
     const hn = gr.nodes[gr.nearestHome(a.x, a.z)];
     a.tx = hn ? hn.x : a.x; a.tz = hn ? hn.z : a.z;
-    a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);
+    this._feel(a, 'rescue', PATROL.MOOD_LIMPED, a.injPiste, true);
     const st = dayPatrolStats(g.state);
     st.limped++;
     st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
@@ -2069,7 +2071,7 @@ export class SkierSystem {
     a.state = ST_HELI; a.leaving = true; a.goal = G_HOME; a.eKind = E_NONE; a.vis = true; a.sit = false; a.inside = false;
     if (!limping && !lost) { a.pitch = 1.35; a.roll = 0.35; a.y = g.terrain.heightAt(a.x, a.z) + 0.25; }   // lying
     a.heliUp = false;   // true once the winch has started (no hurt icon any more)
-    if (!limping) a.mood = clamp(a.mood + PATROL.MOOD_LIMPED, 0, 100);   // limping skiers already lost it
+    if (!limping) this._feel(a, 'rescue', PATROL.MOOD_LIMPED, a.injPiste, true);   // limping skiers already lost it
     const st = dayPatrolStats(g.state);
     st.heli = (st.heli || 0) + 1;
     if (!limping) st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
@@ -2113,7 +2115,7 @@ export class SkierSystem {
     if (a.injT >= PATROL.SLOW_WAIT) st.slowByPiste[a.injPiste] = (st.slowByPiste[a.injPiste] || 0) + 1;
     a.state = ST_CARRIED; a.vis = false;
     if (a.injT < PATROL.SLOW_WAIT * 0.5) {
-      a.mood = clamp(a.mood + PATROL.MOOD_FAST, 0, 100);
+      this._feel(a, 'rescue', PATROL.MOOD_FAST, 0, true);
       this._think(a, 'patrolFast', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
       this._note(a, 'compliments', 'patrolFast');
     } else this._think(a, 'rescued', true, { name: this._pisteName(a.injPiste), min: Math.max(1, waitMinutes(a.injT)) });
@@ -2144,12 +2146,12 @@ export class SkierSystem {
         a.node = n; a.x = nd.x; a.z = nd.z; a.y = g.terrain.heightAt(nd.x, nd.z);
         a.state = ST_CHOOSE; a.timer = 0.5; a.goal = G_NONE; a.vis = true; a.pitch = 0; a.roll = 0;
         a.fatigue = Math.max(a.fatigue, 0.6);
-        a.mood = clamp(a.mood + PATROL.MOOD_HEALED, 0, 100);
+        this._feel(a, 'rescue', PATROL.MOOD_HEALED, 0, true);
         this._think(a, 'healed', true);
         return;
       }
     }
-    a.mood = clamp(a.mood + (main ? PATROL.MOOD_HEALED : PATROL.MOOD_HEALED_HOME), 0, 100);
+    this._feel(a, 'rescue', main ? PATROL.MOOD_HEALED : PATROL.MOOD_HEALED_HOME, 0, true);
     this._despawn(a, true);
   }
 
@@ -2301,6 +2303,18 @@ export class SkierSystem {
       n++;
     }
     return n;
+  }
+
+  /**
+   * Every mood change goes through here: the skier's mood, and the day's total of its cause (src/sim/moodCauses.js).
+   * @param {Agent} a @param {string} cause MOOD_MAIN / MOOD_OTHER @param {number} delta mood points
+   * @param {number} [placeId] lift / piste / building where it happened ("Show me" of the Visitors tab)
+   * @param {boolean} [bound] keep the mood in 0..100 now (callers that add several changes bound it once themselves)
+   */
+  _feel(a, cause, delta, placeId = 0, bound = false) {
+    a.mood += delta;
+    if (bound) a.mood = clamp(a.mood, 0, 100);
+    recordMood(this.game.state, cause, delta * a.w, placeId);
   }
 
   /** aggregate a complaint/compliment once per skier and key */

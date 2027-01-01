@@ -1,14 +1,14 @@
 // Station dock panel, four tabs:
 // - Resort: key numbers of the resort (km, lifts, buildings, lodging, snow), ski patrol, advice;
 // - Objectives: stars, what the next star needs, the current mission, the other missions;
-// - Visitors: attendance (expected this week and why), marketing campaigns, reputation (and where it is heading), satisfaction, queues,
-//   what skiers say (complaints / compliments);
+// - Visitors: attendance (expected this week and why), marketing campaigns, reputation (and where it is heading), mood by cause,
+//   satisfaction, queues, what skiers say (complaints / compliments);
 // - Ski area: OpenSkiMap-like statistics (domainStats.js).
 // Only the visible tab is refreshed (once a second).
 import { localDec } from '../core/numfmt.js';
 import { el, clear, fmtMoney, fmtNumber } from './dom.js';
 import { icon, starIcon } from './icons.js';
-import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
+import { kv, section, progressRow, bar, fmtKm, fmtPct, fmtWait, topFeedback, feedbackPlace, showPlace, seg, PISTE_COLORS, DIFF_IDS } from './kit.js';
 import { DomainView } from './domainStats.js';
 import { levelGauge, demandBreakdown, fmtMult, renownState } from './demandView.js';
 import { t } from '../core/i18n.js';
@@ -17,6 +17,7 @@ import { computeAdvice, adviceText } from '../sim/advice.js';
 import { dispLen } from '../world/altitude.js';
 import { pisteMapButton } from './pisteMapModal.js';
 import { marketingView } from './marketingView.js';
+import { moodView } from './moodView.js';
 
 const REFRESH = 1;
 const TABS = ['overview', 'objectives', 'visitors', 'domain'];
@@ -365,6 +366,10 @@ export class StationPanel {
     this.repNote = el('div', { class: 'hint' });
     root.append(section(t('panel.station.reputation'), [this.repBig, this.repBar.root, this.repNote]));
 
+    // why they are happy or not, by cause, with the places to fix (src/ui/moodView.js)
+    this.moodCauses = moodView(this.game);
+    root.append(this.moodCauses.root);
+
     // satisfaction + queues (lift model KPIs: waits, turned away, missed returns, comfortable capacity)
     this.kMood = kv(t('panel.station.mood'), { className: 'strong' });
     this.kAvgWait = kv(t('panel.station.avgWait'));
@@ -375,7 +380,7 @@ export class StationPanel {
     root.append(section(t('panel.vis.experience'), el('div', { class: 'kvs' }, [this.kMood.root, this.kAvgWait.root, this.kQShare.root, this.kBalks.root, this.kMissed.root, this.kCap.root])));
 
     // what skiers say
-    this.fbBox = el('div', { class: 'fb-cols' });
+    this.fbBox = el('div', { class: 'fb-list' });
     root.append(section(t('panel.station.feedback'), this.fbBox));
   }
 
@@ -383,7 +388,14 @@ export class StationPanel {
     clear(this.fbBox);
     const col = (title, list, tone, empty) => el('div', { class: `fbox ${tone}` }, [
       el('div', { class: 'sec-title', text: title }),
-      ...(list.length ? list.map((e) => el('div', { class: 'frow' }, [el('span', { text: e.text }), el('b', { class: 'count', text: `×${e.count}` })])) : [el('div', { class: 'dim', text: empty })]),
+      ...(list.length ? list.map((e) => {
+        const place = feedbackPlace(this.game, { key: e.key });
+        return el('div', { class: 'frow' }, [
+          el('span', { class: 'fb-txt', text: e.text }),
+          el('b', { class: 'count', text: t(e.count > 1 ? 'panel.fb.skiers' : 'panel.fb.skier', { n: fmtNumber(e.count) }) }),
+          place ? el('button', { class: 'btn', type: 'button', text: t('tutorial.showMe'), onclick: () => showPlace(this.game, place) }) : null,
+        ]);
+      }) : [el('div', { class: 'dim', text: empty })]),
     ]);
     this.fbBox.append(col(t('panel.report.complaints'), bad, 'bad', t('panel.report.noComplaints')), col(t('panel.report.compliments'), good, 'good', t('panel.report.noCompliments')));
   }
@@ -408,6 +420,8 @@ export class StationPanel {
     this.kBest.set(fmtNumber(Math.max(s.stats.bestDayVisitors || 0, td.visitors)));
     this._upWhy(g);
     this.mkt.update();
+
+    this.moodCauses.update();
 
     // satisfaction + queues (stats.today.lift may be missing -> 0)
     this.kMood.set(mood != null ? fmtPct(mood / 100) : '—');

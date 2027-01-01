@@ -23,6 +23,9 @@ ski-resort builders) is done; what is left is the list below, which leads to 1.0
 - **Performance**: fixed pool of simulated skiers (the quality only sets how many are drawn), `tools/perfprobe.js`,
   `tools/quality-check.js`.
 
+## Done since the 0.9 beta
+- **Mood breakdown**: Resort > Visitors shows what pleases or annoys skiers, by cause, with the places to fix.
+
 ## Next (after the beta, towards 1.0)
 1. **Map size per resort**: the real-terrain maps all use the same 9.6 km square; size it to each resort (small
    family resorts vs. big linked domains), with the land prices and the start money to match.
@@ -30,11 +33,9 @@ ski-resort builders) is done; what is left is the list below, which leads to 1.0
    projects with a reward (see `docs/REVIEW.md`).
 3. **Next-star card**: always show what the next star needs (and how far the resort is), not only in the Objectives
    tab.
-4. **Mood breakdown**: why skiers are happy or not, by cause (queues, crowding, snow, food, prices…), with the
-   places to fix.
-5. **Visible investors**: the lodgings investors build appear on the map with their guests and what they bring,
+4. **Visible investors**: the lodgings investors build appear on the map with their guests and what they bring,
    offers easier to compare.
-6. **Highlights ("moments forts")**: replay-like moments of the week (first full lift, record day, a rescue, a
+5. **Highlights ("moments forts")**: replay-like moments of the week (first full lift, record day, a rescue, a
    celebrity), in the weekly report and the journal.
 
 ## Nice to have

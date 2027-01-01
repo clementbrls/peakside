@@ -374,7 +374,7 @@ export class NetSync {
     const g = this.game, s = g.state, out = {};
     for (const k of Object.keys(s)) if (!NOT_SNAP.has(k)) out[k] = s[k];
     const st = s.stats;
-    const stats = { today: st.today, seasonNet: st.seasonNet, bestDayVisitors: st.bestDayVisitors, histLen: st.history.length };
+    const stats = { today: st.today, lastMood: st.lastMood || null, seasonNet: st.seasonNet, bestDayVisitors: st.bestDayVisitors, histLen: st.history.length };
     if (history) stats.history = st.history;
     const live = {};
     for (const k of Object.keys(LIVE)) {
@@ -428,6 +428,7 @@ export class NetSync {
       if (m.prices) s.prices = m.prices;
       if (m.stats) {
         s.stats.today = m.stats.today;
+        if (m.stats.lastMood) s.stats.lastMood = m.stats.lastMood; else delete s.stats.lastMood;
         s.stats.seasonNet = m.stats.seasonNet;
         s.stats.bestDayVisitors = m.stats.bestDayVisitors;
         if (Array.isArray(m.stats.history)) s.stats.history = m.stats.history;
