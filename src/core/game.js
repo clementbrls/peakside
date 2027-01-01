@@ -152,6 +152,7 @@ export function createGame(mapIdOrState, opts = {}) {
       game.pistes._refreshSnow(p); // the real snow at its altitude, as for a piste just drawn
     }
     game.trees._regenClearings(); // cuts the forest along the pistes, the lift lines and around the buildings
+    game.objectives.skipDone();
   }
 
   if (opts.net) opts.net.install(game);

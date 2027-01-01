@@ -202,6 +202,12 @@ export class ObjectivesSystem {
     return undefined;
   }
 
+  /** a new game that starts with a built resort: the missions it already meets are ticked, without reward or fanfare */
+  skipDone() {
+    const s = this.game.state, c = this._gather();
+    for (const m of MISSIONS) if (!s.missions[m.id] && this._progress(m.id, c) >= 1) s.missions[m.id] = true;
+  }
+
   /**
    * Re-evaluates stars and every mission; pays rewards for the ones newly completed.
    * Called by the simulation at night, after construction events (throttled) and by the economy.
