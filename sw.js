@@ -1,52 +1,84 @@
-// Service worker (offline play). NOT bundled by Vite: tools/pwa-plugin.mjs copies it to dist/sw.js at build time
-// and replaces the two placeholders below with the build id and the precache list ([path, revision] of every file
-// in dist/: code, styles, fonts, icons and all the real-terrain files).
-//   - install: downloads every file not already cached at its revision (an update only fetches what changed);
-//     the new worker then WAITS, so a running game never loses its lazy chunks under it; it takes over on the next
-//     launch, or at once when the menu's "Update" button posts 'skipWaiting'.
-//   - fetch: same-origin GETs of precached files are served from the cache (network if missing); any navigation
-//     in scope gets the cached index.html. Everything else (PeerJS server, WebRTC) goes straight to the network.
-const BUILD = "d323199e97b9";
-const PRECACHE = /** @type {[string, string][]} */ ([["THIRD_PARTY_LICENSES.txt","b9aeaab880e1"],["assets/bundler-BFAcLDg8.js","a9daf5310e23"],["assets/devPanel-D8eibGgL.js","efef4784d9e4"],["assets/index-BAemuhWV.css","5e130e1d019f"],["assets/index-Bt2fL6Vu.js","282a9e0855eb"],["assets/nunito-cyrillic-400-normal-xAOo5cBP.woff2","e44e669faccf"],["assets/nunito-cyrillic-600-normal-DJGQ2h05.woff2","e61eb97bb541"],["assets/nunito-cyrillic-700-normal-DP36NgGt.woff2","8fcefcc97082"],["assets/nunito-cyrillic-800-normal-D3igD7Kl.woff2","d80292de3776"],["assets/nunito-cyrillic-900-normal-CWPcV0_V.woff2","50f32003ea66"],["assets/nunito-cyrillic-ext-400-normal-CuPM9foi.woff2","20d73ae7142f"],["assets/nunito-cyrillic-ext-600-normal-CWPPjBOD.woff2","d53e9851637c"],["assets/nunito-cyrillic-ext-700-normal-BuR0mlCG.woff2","5936f6acf42c"],["assets/nunito-cyrillic-ext-800-normal-B-cvGohL.woff2","796cf7bd0e64"],["assets/nunito-cyrillic-ext-900-normal-BLeVovcl.woff2","f5e6b53540d2"],["assets/nunito-latin-400-normal-r8SDr6Up.woff2","a5906e15ceb6"],["assets/nunito-latin-600-normal-Br8yIETf.woff2","45f437de32ff"],["assets/nunito-latin-700-normal-Dort48En.woff2","fa89300b9bbb"],["assets/nunito-latin-800-normal-Dz8SOQK_.woff2","2363d3ed0372"],["assets/nunito-latin-900-normal-BVB1fGs6.woff2","9ca32f5d8334"],["assets/nunito-latin-ext-400-normal-i-8OOpdj.woff2","67250a41de21"],["assets/nunito-latin-ext-600-normal-Dd9Zuxh1.woff2","a7ba5f4fa4cb"],["assets/nunito-latin-ext-700-normal-BWeMsAzO.woff2","0a4e4a02e13c"],["assets/nunito-latin-ext-800-normal-CtU8tJOV.woff2","39f54b55b835"],["assets/nunito-latin-ext-900-normal-Dllsvgjo.woff2","f7e97aafcd3a"],["assets/nunito-vietnamese-400-normal-BHkVbP3T.woff2","2a755616268a"],["assets/nunito-vietnamese-600-normal-BY8O6Cug.woff2","cf95b95d712b"],["assets/nunito-vietnamese-700-normal-Ch8EUCfz.woff2","0e29c28c9a44"],["assets/nunito-vietnamese-800-normal-D_CZYdm9.woff2","fac6740eb7a0"],["assets/nunito-vietnamese-900-normal-D6LWQAy_.woff2","97f0651f7260"],["assets/start-d-UH5RF1.js","c825866970ce"],["domains/alpedhuez-2.json","3c6a3b986b8d"],["domains/ax3domaines-2.json","0029977c34be"],["domains/courchevel-2.json","ffba6e387fc9"],["domains/grandvalira-2.json","bddcfab02c9e"],["domains/laplagne-2.json","80b070dcbed7"],["domains/lesarcs-2.json","a2b231cab363"],["domains/meribel-2.json","59c253149350"],["domains/saintlary-2.json","3327830ee89a"],["domains/tignes-2.json","cebe98587950"],["domains/valdisere-2.json","95e941fa176a"],["domains/valthorens-2.json","0fdc3fe76fbe"],["domains/verbier-2.json","a6229b90965b"],["domains/zermatt-2.json","9fff7dfb1f36"],["favicon.svg","55e75b6dd8ef"],["icons/apple-touch-icon.png","4bd8ba757344"],["icons/icon-192.png","0f28d8aad87b"],["icons/icon-512.png","a833b6e497b5"],["icons/icon-maskable-512.png","ec123d60139c"],["index.html","23a8dca33bd9"],["logo.svg","55da7f359f8b"],["manifest.webmanifest","69904c6f2f39"],["terrain/r-alpedhuez-2.bin","e6df2002d757"],["terrain/r-alpedhuez.bin","4d2edaf3a1f2"],["terrain/r-ax3domaines-2.bin","335f89ad8813"],["terrain/r-ax3domaines.bin","f1f2b7c7d947"],["terrain/r-courchevel-2.bin","8491adfab44b"],["terrain/r-courchevel.bin","1a410cf03437"],["terrain/r-grandvalira-2.bin","1496676eb8e1"],["terrain/r-grandvalira.bin","0226a2de1016"],["terrain/r-laplagne-2.bin","a0ec5cc59c64"],["terrain/r-laplagne.bin","adf8b45bce9f"],["terrain/r-lesarcs-2.bin","f85b6ff48e89"],["terrain/r-lesarcs.bin","a9fe72bef312"],["terrain/r-meribel-2.bin","588c07b4933e"],["terrain/r-meribel.bin","8a2ed99cf477"],["terrain/r-saintlary-2.bin","b3c6a9211ae7"],["terrain/r-saintlary.bin","e88e5b62ff95"],["terrain/r-tignes-2.bin","4368b08d830e"],["terrain/r-tignes.bin","1664fab2c973"],["terrain/r-valdisere-2.bin","e0696fb637dc"],["terrain/r-valdisere.bin","d7a39b354c63"],["terrain/r-valthorens-2.bin","155cdc08ec8e"],["terrain/r-valthorens.bin","eba328c93582"],["terrain/r-verbier-2.bin","07f5d243ecb3"],["terrain/r-verbier.bin","eeff8c629034"],["terrain/r-zermatt-2.bin","757f1bb9ab8c"],["terrain/r-zermatt.bin","b0255c51c6fd"],["terrain/z01.bin","13528fbb4366"],["terrain/z02.bin","140335a67505"],["terrain/z03.bin","b3e3ce1404a1"],["terrain/z04.bin","3d9f177e03f1"],["terrain/z05.bin","78b62b48354f"],["terrain/z06.bin","78719aeea545"],["terrain/z07.bin","d86e433567ea"],["terrain/z08.bin","7d816d9821b9"],["terrain/z09.bin","140cc0c4f004"],["terrain/z10.bin","1c13ad8bf9ec"],["terrain/z11.bin","6900452ad0ee"],["terrain/z12.bin","1b123e1dcc90"],["terrain/z13.bin","72251adde0bf"],["terrain/z14.bin","fb4134c8a9c8"],["terrain/z15.bin","389babc1f147"],["terrain/z16.bin","305ec02d6cee"],["terrain/z17.bin","47f78b75436a"],["terrain/z18.bin","1ffc86ee8c12"],["terrain/z19.bin","67d818b13c6a"],["terrain/z20.bin","9d5fee1ef46b"],["terrain/z21.bin","fddf8e40fdec"],["terrain/z22.bin","f67aa0729646"],["terrain/z23.bin","d067dd89f7d0"],["terrain/z24.bin","60c2bf5e96b5"],["terrain/z25.bin","cc546a5098cb"],["terrain/z26.bin","17a6d3e1003f"],["terrain/z27.bin","d6283106af98"],["terrain/z28.bin","47472f2bd0d7"],["terrain/z29.bin","b3f28f287694"],["terrain/z30.bin","8f7b7c5fbc57"],["terrain/z31.bin","c17b26db96a7"],["terrain/z32.bin","bf2c3f7de217"],["terrain/z33.bin","dce9ca7bda74"],["terrain/z34.bin","1f6714ea70de"],["terrain/z35.bin","f882894f6e92"],["terrain/z36.bin","51ff6b35df5d"],["terrain/z37.bin","1c82b7e81e2a"],["terrain/z38.bin","0b6caaebb8a2"],["terrain/z39.bin","c6e80ed805fb"],["terrain/z40.bin","bf153f7168ed"],["terrain/z41.bin","c5a388961c24"],["terrain/z42.bin","364dd1c1aaa9"],["terrain/z43.bin","a85819929bea"],["terrain/z44.bin","eee23aa33343"],["terrain/z45.bin","38a39e8c01af"],["terrain/z46.bin","2bf0136ac605"],["terrain/z47.bin","570aa1e61b9d"],["terrain/z48.bin","fd1123dcff25"],["terrain/z49.bin","13aec3ab6626"],["terrain/z50.bin","e69ad3279aeb"]]);
+// Service worker (offline play). NOT bundled by Vite: tools/pwa-plugin.mjs copies it to dist/sw.js at build time, next
+// to files.json: the list ([path, revision]) of every file of the build (code, styles, fonts, icons, real terrains).
+//
+// This script is the same from one version of the game to the next: a new version is only a new files.json. Updating
+// through the browser's own worker replacement cost about 3 seconds (Chrome waits before fetching the script, then
+// before activating it); reading a list and the few files that changed takes a fraction of that.
+//   - refresh(): reads files.json, downloads what is missing (content checked against its revision), and only then
+//     makes the new list the current one: a cut in the middle leaves the previous version whole. Runs when a page
+//     opens and when a page asks ('check', src/pwa/pwa.js), which then decides when to reload.
+//   - fetch: same-origin GETs of listed files come from the cache (network if missing); any navigation in scope gets
+//     the cached index.html. Everything else (PeerJS server, WebRTC) goes straight to the network.
+//   - files of replaced versions stay one day: a game still running keeps its lazy chunks.
 const CACHE = 'peakside-precache';
-const REV = new Map(PRECACHE);
 const SCOPE = new URL(self.registration.scope).pathname; // e.g. '/peakside/'
-const key = (path) => `${SCOPE}${path}?__rev=${REV.get(path)}`;
+const CURRENT = `${SCOPE}__current`; // cache entry: the files.json being served
+const STALE = `${SCOPE}__stale`;     // cache entry: {key: time it was replaced}
+const KEEP_MS = 24 * 3600e3;
+const key = (path, rev) => `${SCOPE}${path}?__rev=${rev}`;
+const keyOf = (req) => { const u = new URL(req.url); return u.pathname + u.search; };
 
-self.addEventListener('install', (e) => {
-  e.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    const queue = [];
-    for (const [path] of PRECACHE) if (!(await cache.match(key(path)))) queue.push(path);
-    // a few downloads at a time; any failure fails the install (retried on the next visit, keeping what was stored)
-    let next = 0;
-    const worker = async () => {
-      while (next < queue.length) {
-        const path = queue[next++];
-        const res = await fetch(`${SCOPE}${path}`, { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-        await cache.put(key(path), res);
-      }
-    };
-    await Promise.all(Array.from({ length: 6 }, worker));
-  })());
-});
+const readJson = async (cache, k) => { const r = await cache.match(k); return r ? r.json() : null; };
+const writeJson = (cache, k, v) => cache.put(k, new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } }));
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    const keep = new Set(PRECACHE.map(([p]) => key(p)));
-    const cache = await caches.open(CACHE);
-    for (const req of await cache.keys()) {
-      const u = new URL(req.url);
-      if (!keep.has(u.pathname + u.search)) await cache.delete(req);
-    }
-    await self.clients.claim();
-  })());
-});
+let revs = null; // promise of the current Map(path -> revision); empty before the first install
+function current() {
+  if (!revs) revs = caches.open(CACHE).then((c) => readJson(c, CURRENT)).then((l) => new Map(l ? l.files : []));
+  revs.catch(() => { revs = null; });
+  return revs;
+}
+
+async function download(cache, path, rev) {
+  const res = await fetch(`${SCOPE}${path}`, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  const body = await res.arrayBuffer();
+  const sha = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+  const hex = Array.from(sha.subarray(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (hex !== rev) throw new Error(`${path}: not the announced version`); // deployment in progress: next time
+  await cache.put(key(path, rev), new Response(body, { headers: { 'content-type': res.headers.get('content-type') || '' } }));
+}
+
+async function doRefresh() {
+  const res = await fetch(`${SCOPE}files.json`, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`files.json: HTTP ${res.status}`);
+  const list = await res.json();
+  const cache = await caches.open(CACHE);
+  const keys = (await cache.keys()).map(keyOf);
+  const have = new Set(keys);
+  const queue = list.files.filter(([p, r]) => !have.has(key(p, r)));
+  // a few downloads at a time; any failure stops here (retried at the next check, keeping what was stored)
+  let next = 0;
+  const worker = async () => { while (next < queue.length) await download(cache, ...queue[next++]); };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const cur = await readJson(cache, CURRENT);
+  if (cur?.build === list.build) return;
+  await writeJson(cache, CURRENT, list);
+  revs = Promise.resolve(new Map(list.files));
+  // replaced files: dated now, deleted by the first update after their day is over
+  const keep = new Set([CURRENT, STALE, ...list.files.map(([p, r]) => key(p, r))]);
+  const before = (await readJson(cache, STALE)) || {}, stale = {}, now = Date.now();
+  for (const k of keys) {
+    if (keep.has(k)) continue;
+    const since = before[k] ?? now;
+    if (now - since > KEEP_MS) await cache.delete(k); else stale[k] = since;
+  }
+  await writeJson(cache, STALE, stale);
+}
+let running = null; // one refresh at a time, shared by the pages that ask
+function refresh() {
+  if (!running) running = doRefresh().finally(() => { running = null; });
+  return running;
+}
+
+self.addEventListener('install', (e) => e.waitUntil(refresh()));
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('message', (e) => {
   if (e.data === 'skipWaiting') self.skipWaiting();
-  else if (e.data === 'build' && e.source) e.source.postMessage({ build: BUILD });
+  else if (e.data === 'check' && e.ports[0]) {
+    // answers the paths of the version now served, updated or not (offline)
+    e.waitUntil(refresh().catch(() => {}).then(current).then((m) => e.ports[0].postMessage([...m.keys()])));
+  }
 });
 
 self.addEventListener('fetch', (e) => {
@@ -55,10 +87,17 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(SCOPE)) return;
   let path = decodeURIComponent(url.pathname.slice(SCOPE.length));
-  if (req.mode === 'navigate') path = 'index.html';
-  if (!REV.has(path)) return;
-  e.respondWith((async () => {
-    const hit = await caches.match(key(path), { cacheName: CACHE });
+  if (path === 'files.json' || path === 'sw.js') return;
+  const nav = req.mode === 'navigate';
+  if (nav) path = 'index.html';
+  const answer = (async () => {
+    const rev = (await current()).get(path);
+    // not listed: maybe a chunk of a replaced version, asked by a game started before the update
+    const hit = rev ? await caches.match(key(path, rev), { cacheName: CACHE })
+      : path.startsWith('assets/') ? await caches.match(`${SCOPE}${path}`, { cacheName: CACHE, ignoreSearch: true }) : null;
     return hit || fetch(req);
-  })());
+  })();
+  e.respondWith(answer);
+  // the page being opened is served first; the look for a new version starts without waiting for its code
+  if (nav) e.waitUntil(answer.then(refresh).catch(() => {}));
 });
